@@ -2,7 +2,7 @@ import { APP_HTML } from "./site.js";
 
 const SESSION_COOKIE = "creamyu_session";
 const SESSION_DAYS = 30;
-const PASSWORD_ITERATIONS = 210000;
+const PASSWORD_ITERATIONS = 100000;
 const MAX_SLIP_BYTES = 5 * 1024 * 1024;
 const enc = new TextEncoder();
 
