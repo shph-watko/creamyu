@@ -235,7 +235,7 @@ async function sendGmailOtp(env,to,otp) {
     await smtpCommand(session,"RCPT TO:<"+to+">",[250,251]);
     await smtpCommand(session,"DATA",[354]);
     const subject="รหัส OTP สำหรับผูกอีเมล CREAMYU";
-    const body="สวัสดีครับ\\n\\nรหัส OTP สำหรับยืนยันการผูกอีเมลกับบัญชี CREAMYU คือ\\n\\n"+otp+"\\n\\nรหัสนี้ใช้ได้ 10 นาที และใช้ได้เพียงครั้งเดียว\\nห้ามเปิดเผยรหัสนี้แก่ผู้อื่น หากคุณไม่ได้เป็นผู้ร้องขอ สามารถละเว้นอีเมลฉบับนี้ได้\\n\\nCREAMYU";
+    const body="สวัสดีครับ\n\nรหัส OTP สำหรับยืนยันการผูกอีเมลกับบัญชี CREAMYU คือ\n\n"+otp+"\n\nรหัสนี้ใช้ได้ 10 นาที และใช้ได้เพียงครั้งเดียว\nห้ามเปิดเผยรหัสนี้แก่ผู้อื่น หากคุณไม่ได้เป็นผู้ร้องขอ สามารถละเว้นอีเมลฉบับนี้ได้\n\nCREAMYU";
     const bodyEncoded=smtpBase64(enc.encode(body)).match(/.{1,76}/g).join("\r\n");
     const message=[
       "From: CREAMYU <"+from+">",
