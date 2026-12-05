@@ -482,7 +482,7 @@ async function api(request, env) {
     const admin = await adminRequired(request,env);
     if (path === "/api/admin/overview" && method === "GET") {
       const c = await env.DB.prepare("SELECT COUNT(*) AS total_orders,SUM(CASE WHEN payment_status='pending_review' THEN 1 ELSE 0 END) AS pending_review FROM orders").first();
-      const r = await env.DB.prepare("SELECT COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved'").first();
+      const r = await env.DB.prepare("SELECT COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved' AND NOT EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='refund:'||orders.id)").first();
       const n = await env.DB.prepare("SELECT COUNT(*) AS unread FROM admin_notifications WHERE is_read=0").first();
       const d = await env.DB.prepare("SELECT COUNT(*) AS pending FROM wallet_deposits WHERE status='pending_review' AND slip_key IS NOT NULL").first();
       const a = await env.DB.prepare("SELECT COUNT(*) AS pending FROM users WHERE agent_status='pending'").first();
@@ -645,8 +645,8 @@ async function api(request, env) {
       await audit(env,admin.id,"store.settings.update","settings","public"); return json({success:true});
     }
     if (path === "/api/admin/reports" && method === "GET") {
-      const summary=await env.DB.prepare("SELECT COUNT(*) AS orders,COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved'").first();
-      const daily=await env.DB.prepare("SELECT date(created_at) AS day,COUNT(*) AS orders,COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved' GROUP BY date(created_at) ORDER BY day DESC LIMIT 30").all();
+      const summary=await env.DB.prepare("SELECT COUNT(*) AS orders,COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved' AND NOT EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='refund:'||orders.id)").first();
+      const daily=await env.DB.prepare("SELECT date(created_at) AS day,COUNT(*) AS orders,COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved' AND NOT EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='refund:'||orders.id) GROUP BY date(created_at) ORDER BY day DESC LIMIT 30").all();
       return json({success:true,summary, daily:daily.results||[]});
     }
     if (path === "/api/admin/notifications" && method === "GET") {
