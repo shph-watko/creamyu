@@ -400,7 +400,7 @@ async function api(request, env) {
     }
     const topup = path.match(/^\/api\/admin\/orders\/([^/]+)\/24term$/);
     if (topup && method === "POST") {
-      if (!env["24TERM_API_KEY"]) throw new HttpError("ยังไม่ได้ตั้งค่า 24Term API Key",503);
+      if (!env["TERM24_API_KEY"]) throw new HttpError("ยังไม่ได้ตั้งค่า 24Term API Key",503);
       const oid = decodeURIComponent(topup[1]);
       const o = await env.DB.prepare("SELECT o.*,p.provider_product_code,p.provider_package_id FROM orders o JOIN packages p ON p.id=o.package_id WHERE o.id=?").bind(oid).first();
       if (!o || o.payment_status!=="approved") throw new HttpError("ต้องอนุมัติการชำระเงินก่อนส่งเติมเกม");
@@ -411,7 +411,7 @@ async function api(request, env) {
       let response;
       try {
         response = await fetch("https://24term.in.th/api/v1/topup",{
-          method:"POST",headers:{"X-API-Key":env["24TERM_API_KEY"],"Content-Type":"application/json"},
+          method:"POST",headers:{"X-API-Key":env["TERM24_API_KEY"],"Content-Type":"application/json"},
           body:JSON.stringify({product_code:o.provider_product_code,package_id:o.provider_package_id,uid:o.player_id,reference:o.order_no}),
           signal:AbortSignal.timeout(15000)
         });
@@ -438,11 +438,11 @@ async function api(request, env) {
     }
     const topupStatus = path.match(/^\/api\/admin\/orders\/([^/]+)\/24term\/status$/);
     if (topupStatus && method === "POST") {
-      if (!env["24TERM_API_KEY"]) throw new HttpError("ยังไม่ได้ตั้งค่า 24Term API Key",503);
+      if (!env["TERM24_API_KEY"]) throw new HttpError("ยังไม่ได้ตั้งค่า 24Term API Key",503);
       const oid = decodeURIComponent(topupStatus[1]);
       const o = await env.DB.prepare("SELECT provider_order_id FROM orders WHERE id=? AND provider='24term'").bind(oid).first();
       if (!o || !o.provider_order_id) throw new HttpError("ยังไม่มีเลขคำสั่งซื้อจาก 24Term ให้ตรวจสอบ");
-      const res = await fetch("https://24term.in.th/api/v1/order/"+encodeURIComponent(o.provider_order_id),{headers:{"X-API-Key":env["24TERM_API_KEY"]},signal:AbortSignal.timeout(10000)});
+      const res = await fetch("https://24term.in.th/api/v1/order/"+encodeURIComponent(o.provider_order_id),{headers:{"X-API-Key":env["TERM24_API_KEY"]},signal:AbortSignal.timeout(10000)});
       let data={}; try { data=await res.json(); } catch {}
       if (!res.ok || data.success===false) throw new HttpError("ไม่สามารถตรวจสอบสถานะจากผู้ให้บริการได้",502);
       const status = String((data.data&&data.data.order&&data.data.order.status)||data.status||"").toLowerCase();
@@ -515,8 +515,8 @@ async function api(request, env) {
       await audit(env,admin.id,"store.settings.update","settings","public"); return json({success:true});
     }
     if (path==="/api/admin/integrations/24term/products" && method==="GET") {
-      if (!env["24TERM_API_KEY"]) throw new HttpError("ยังไม่ได้ตั้งค่า 24Term API Key",503);
-      const res=await fetch("https://24term.in.th/api/v1/products",{headers:{"X-API-Key":env["24TERM_API_KEY"]},signal:AbortSignal.timeout(12000)});
+      if (!env["TERM24_API_KEY"]) throw new HttpError("ยังไม่ได้ตั้งค่า 24Term API Key",503);
+      const res=await fetch("https://24term.in.th/api/v1/products",{headers:{"X-API-Key":env["TERM24_API_KEY"]},signal:AbortSignal.timeout(12000)});
       let data={}; try { data=await res.json(); } catch {}
       if (!res.ok || data.success!==true || !Array.isArray(data.data)) { console.error("24term_products_failed",res.status); throw new HttpError("ไม่สามารถดึงรายการเกมจากผู้ให้บริการได้",502); }
       return json({success:true,products:data.data.map(p=>({product_code:String(p.product_code),name:p.name,description:p.description||"",image:p.image||"",min_price:p.min_price||0,popular:!!p.popular}))});
