@@ -468,7 +468,7 @@ async function api(request, env) {
     const u = await userRequired(request,env), oid = decodeURIComponent(orderRoute[1]);
     const o = await env.DB.prepare("SELECT * FROM orders WHERE id=? AND user_id=?").bind(oid,u.id).first();
     if (!o) throw new HttpError("ไม่พบคำสั่งซื้อ",404);
-    if (!orderRoute[2] && method === "GET") return json({success:true,order:o});
+    if (!orderRoute[2] && method === "GET") return json({success:true,order:{id:o.id,order_no:o.order_no,game_name_snapshot:o.game_name_snapshot,package_name_snapshot:o.package_name_snapshot,player_id:o.player_id,player_note:o.player_note,total_satang:o.total_satang,payment_status:o.payment_status,order_status:o.order_status,fulfillment_status:o.fulfillment_status,created_at:o.created_at,updated_at:o.updated_at}});
     if (orderRoute[2] === "qr" && method === "POST") {
       const pp = String(await setting(env,"promptpay_id")).replace(/\D/g,"");
       if (!env.THUNDER_API_KEY || !pp) throw new HttpError("ระบบ QR พร้อมเพย์ยังไม่ได้ตั้งค่า กรุณาติดต่อแอดมิน",503);
@@ -726,6 +726,32 @@ async function api(request, env) {
       await audit(env,admin.id,"member.wallet."+action,"user",uid,{amount_satang:amount,note:description});
       return json({success:true});
     }
+    if(path==="/api/admin/24term/sync" && method==="POST"){
+      if(!env["TERM24_API_KEY"]) throw new HttpError("ยังไม่ได้ตั้งค่า 24Term API Key",503);
+      const pending=await env.DB.prepare("SELECT id,provider_order_id FROM orders WHERE provider='24term' AND payment_status='approved' AND fulfillment_status='processing' AND provider_order_id IS NOT NULL ORDER BY updated_at ASC LIMIT 10").all();
+      const outcomes=await Promise.all((pending.results||[]).map(async order=>{
+        try{
+          const response=await fetch("https://24term.in.th/api/v1/order/"+encodeURIComponent(order.provider_order_id),{
+            headers:{"X-API-Key":env["TERM24_API_KEY"]},signal:AbortSignal.timeout(7000)
+          });
+          const data=await response.json();
+          if(!response.ok || data.success!==true) return {id:order.id,status:"unknown"};
+          const status=String(data.data?.order?.status||data.data?.status||data.status||"").toLowerCase();
+          const done=status==="success"||status==="completed";
+          const failed=status==="canceled"||status==="cancelled"||status==="failed";
+          if(!done&&!failed) return {id:order.id,status:status||"processing"};
+          const result=await env.DB.prepare("UPDATE orders SET fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note=?,updated_at=datetime('now') WHERE id=? AND fulfillment_status='processing'")
+            .bind(done?"completed":"failed",done?"completed":"failed",done?"completed":"", "24Term status: "+status,order.id).run();
+          const refund=failed && result.meta.changes ? await issueRefund(env,order.id) : null;
+          return {id:order.id,status:done?"completed":"failed",refunded:!!refund?.refunded};
+        }catch(error){
+          console.error("creamyu_24term_sync_failed",order.id);
+          return {id:order.id,status:"unknown"};
+        }
+      }));
+      await audit(env,admin.id,"24term.sync","orders",null,{checked:outcomes.length});
+      return json({success:true,checked:outcomes.length,completed:outcomes.filter(x=>x.status==="completed").length,failed:outcomes.filter(x=>x.status==="failed").length,pending:outcomes.filter(x=>!["completed","failed"].includes(x.status)).length,results:outcomes});
+    }
     if (path === "/api/admin/reports" && method === "GET") {
       const summary=await env.DB.prepare("SELECT COUNT(*) AS orders,COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved' AND NOT EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='refund:'||orders.id)").first();
       const daily=await env.DB.prepare("SELECT date(created_at) AS day,COUNT(*) AS orders,COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved' AND NOT EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='refund:'||orders.id) GROUP BY date(created_at) ORDER BY day DESC LIMIT 30").all();
@@ -794,16 +820,22 @@ async function api(request, env) {
       const b=await readJson(request),title=String(b.title||"").trim().slice(0,100);
       if(!title) throw new HttpError("กรุณากรอกชื่อแบนเนอร์");
       const bid=randomId();
+      const imageUrl=String(b.image_url||"").trim().slice(0,500),linkUrl=String(b.link_url||"").trim().slice(0,500);
+      if(imageUrl && !/^https:\/\/[^\s]+$/i.test(imageUrl)) throw new HttpError("URL รูปภาพต้องเป็น HTTPS");
+      if(linkUrl && !/^https:\/\/[^\s]+$/i.test(linkUrl)) throw new HttpError("ลิงก์แบนเนอร์ต้องเป็น HTTPS");
       await env.DB.prepare("INSERT INTO banners(id,title,subtitle,image_url,link_url,active,sort_order) VALUES(?,?,?,?,?,?,?)")
-        .bind(bid,title,String(b.subtitle||"").slice(0,200),String(b.image_url||"").slice(0,500),String(b.link_url||"").slice(0,500),b.active===false?0:1,Number(b.sort_order||0)).run();
+        .bind(bid,title,String(b.subtitle||"").slice(0,200),imageUrl,linkUrl,b.active===false?0:1,Number(b.sort_order||0)).run();
       await audit(env,admin.id,"banner.create","banner",bid); return json({success:true,id:bid},201);
     }
     const bannerRoute=path.match(/^\/api\/admin\/banners\/([^/]+)$/);
     if(bannerRoute && method==="PUT"){
       const bid=decodeURIComponent(bannerRoute[1]),b=await readJson(request),title=String(b.title||"").trim().slice(0,100);
       if(!title) throw new HttpError("กรุณากรอกชื่อแบนเนอร์");
+      const imageUrl=String(b.image_url||"").trim().slice(0,500),linkUrl=String(b.link_url||"").trim().slice(0,500);
+      if(imageUrl && !/^https:\/\/[^\s]+$/i.test(imageUrl)) throw new HttpError("URL รูปภาพต้องเป็น HTTPS");
+      if(linkUrl && !/^https:\/\/[^\s]+$/i.test(linkUrl)) throw new HttpError("ลิงก์แบนเนอร์ต้องเป็น HTTPS");
       await env.DB.prepare("UPDATE banners SET title=?,subtitle=?,image_url=?,link_url=?,active=?,sort_order=?,updated_at=datetime('now') WHERE id=?")
-        .bind(title,String(b.subtitle||"").slice(0,200),String(b.image_url||"").slice(0,500),String(b.link_url||"").slice(0,500),b.active===false?0:1,Number(b.sort_order||0),bid).run();
+        .bind(title,String(b.subtitle||"").slice(0,200),imageUrl,linkUrl,b.active===false?0:1,Number(b.sort_order||0),bid).run();
       await audit(env,admin.id,"banner.update","banner",bid); return json({success:true});
     }
     if(bannerRoute && method==="DELETE"){
