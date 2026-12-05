@@ -1,5 +1,7 @@
 # CREAMYU
 
+**Deployed preview:** https://creamyu.hr-phonixcenter.workers.dev/
+
 ร้านเติมเกมออนไลน์ สร้างด้วย Cloudflare Workers, D1 และ R2
 
 ## โครงสร้าง
@@ -24,7 +26,7 @@ Optional Worker variable:
 Never commit API keys or the bootstrap key to GitHub.
 
 ## First setup
-1. Set `BOOTSTRAP_ADMIN_KEY` as a Worker secret.
+1. The one-time `BOOTSTRAP_ADMIN_KEY` is already stored as a Worker secret. Use the value shared by the project owner; never commit it to GitHub.
 2. Open `/admin` and create the first administrator.
 3. Configure PromptPay phone number and the contact link in the admin panel.
 4. Set `GOOGLE_CLIENT_ID` after configuring the Google OAuth client and authorized domain.
