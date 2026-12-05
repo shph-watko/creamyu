@@ -4,6 +4,7 @@ const SESSION_COOKIE = "creamyu_session";
 const SESSION_DAYS = 30;
 const PASSWORD_ITERATIONS = 100000;
 const MAX_SLIP_BYTES = 5 * 1024 * 1024;
+const MAX_ANNOUNCEMENT_FILE_BYTES = 20 * 1024 * 1024;
 const enc = new TextEncoder();
 
 class HttpError extends Error {
@@ -157,6 +158,27 @@ function sanitizeHtml(value) {
     return "<" + name + ">";
   });
 }
+
+function sanitizeAnnouncementHtml(value) {
+  let html=String(value||"").slice(0,60000);
+  html=html.replace(/<!--[\s\S]*?-->/g,"");
+  html=html.replace(/<(script|style|iframe|object|embed|svg|math|form|input|button|textarea|select|video|audio)[^>]*>[\s\S]*?<\/\1\s*>/gi,"");
+  html=html.replace(/<(script|style|iframe|object|embed|svg|math|form|input|button|textarea|select|video|audio)\b[^>]*\/?>/gi,"");
+  const allowed=["h1","h2","h3","h4","p","br","hr","strong","b","em","i","u","ul","ol","li","blockquote","a","code","pre","table","thead","tbody","tr","th","td"];
+  return html.replace(/<\/?([a-zA-Z0-9-]+)([^>]*)>/g,function(full,raw,attrs){
+    const name=raw.toLowerCase(); if(!allowed.includes(name)) return "";
+    if(full.startsWith("</")) return "</"+name+">";
+    if(name==="a"){const m=String(attrs).match(/\bhref\s*=\s*(['"])(.*?)\1/i),href=m?m[2].trim():"";if(/^https:\/\//i.test(href)||/^mailto:/i.test(href)||/^\/(?!\/)/.test(href)||/^#/.test(href))return '<a href="'+href.replace(/"/g,"&quot;")+'" target="_blank" rel="noopener noreferrer">';return "<a>";}
+    return "<"+name+">";
+  });
+}
+function announcementMime(file) {
+  const name=String(file?.name||"").toLowerCase(),ext=name.includes(".")?name.split(".").pop():"";
+  const types={pdf:"application/pdf",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",xls:"application/vnd.ms-excel",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",ppt:"application/vnd.ms-powerpoint",pptx:"application/vnd.openxmlformats-officedocument.presentationml.presentation",txt:"text/plain",csv:"text/csv"};
+  const mime=types[ext];if(!mime)throw new HttpError("รองรับเฉพาะ PDF, รูปภาพ, Word, Excel, PowerPoint, TXT และ CSV");
+  if(file.type&&file.type!=="application/octet-stream"&&file.type!==mime)throw new HttpError("ชนิดไฟล์ไม่ตรงกับนามสกุลไฟล์");return mime;
+}
+
 async function rateKey(env, key) {
   const hash = await digest(key);
   const row = await env.DB.prepare("SELECT attempts,window_started_at FROM auth_rate_limits WHERE key_hash=?").bind(hash).first();
@@ -279,7 +301,7 @@ async function api(request, env) {
   if (path === "/api/healthz" && method === "GET") return json({success:true, service:"creamyu"});
   if (path === "/api/config" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env)),google_client_id:env.GOOGLE_CLIENT_ID || ""});
   if (path === "/api/auth/me" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env))});
-  if (path === "/api/public-settings" && method === "GET") return json({success:true,contact_url:await setting(env,"store_contact_url"),announcement:await setting(env,"announcement")});
+  if (path === "/api/public-settings" && method === "GET") return json({success:true,contact_url:await setting(env,"store_contact_url")});
 
   if (path === "/api/auth/register" && method === "POST") {
     const b = await readJson(request), username = usernameCheck(b.username), password = String(b.password || ""), email = emailCheck(b.email);
@@ -345,8 +367,30 @@ async function api(request, env) {
 
   if (path === "/api/banners" && method === "GET") {
     const rows = await env.DB.prepare("SELECT id,title,subtitle,image_url,link_url,sort_order FROM banners WHERE active=1 ORDER BY sort_order,id LIMIT 12").all();
-    return json({success:true,banners:rows.results||[],announcement:await setting(env,"announcement")});
+    return json({success:true,banners:rows.results||[]});
   }
+  
+  if (path === "/api/announcements" && method === "GET") {
+    const rows=await env.DB.prepare("SELECT id,title,active,created_at,updated_at FROM announcements WHERE active=1 ORDER BY updated_at DESC,created_at DESC LIMIT 100").all();
+    return json({success:true,announcements:rows.results||[]});
+  }
+  const publicAnnouncement=path.match(/^\/api\/announcements\/([^/]+)$/);
+  if (publicAnnouncement && method === "GET") {
+    const id=decodeURIComponent(publicAnnouncement[1]),announcement=await env.DB.prepare("SELECT id,title,html_content,active,created_at,updated_at FROM announcements WHERE id=? AND active=1").bind(id).first();
+    if(!announcement)throw new HttpError("ไม่พบประกาศ",404);
+    const files=await env.DB.prepare("SELECT id,file_name,mime_type,file_size,created_at FROM announcement_attachments WHERE announcement_id=? ORDER BY created_at,id").bind(id).all();
+    return json({success:true,announcement,attachments:files.results||[]});
+  }
+  const announcementFile=path.match(/^\/api\/announcement-files\/([^/]+)$/);
+  if (announcementFile && method === "GET") {
+    const file=await env.DB.prepare("SELECT f.object_key,f.file_name,f.mime_type,a.active FROM announcement_attachments f JOIN announcements a ON a.id=f.announcement_id WHERE f.id=?").bind(decodeURIComponent(announcementFile[1])).first();
+    if(!file)throw new HttpError("ไม่พบไฟล์แนบ",404);
+    if(!file.active){const viewer=await currentUser(request,env);if(viewer?.role!=="admin")throw new HttpError("ไม่พบไฟล์แนบ",404);}
+    const object=await env.ASSETS.get(file.object_key);if(!object)throw new HttpError("ไม่พบไฟล์ในพื้นที่จัดเก็บ",404);
+    const download=url.searchParams.get("download")==="1",safeName=String(file.file_name||"download").replace(/["\\\r\n]/g,"_");
+    return new Response(object.body,{headers:{"content-type":file.mime_type,"content-disposition":(download?"attachment":"inline")+'; filename="'+safeName+'"; filename*=UTF-8\\'\\''+encodeURIComponent(file.file_name||"download"),"cache-control":"private, no-store","x-content-type-options":"nosniff","content-security-policy":"default-src 'none'; frame-ancestors 'self'"}});
+  }
+
   if (path === "/api/agent/status" && method === "GET") {
     const u = await userRequired(request,env);
     return json({success:true,status:u.agent_status||"none",is_agent:u.agent_status==="approved"});
@@ -546,6 +590,66 @@ async function api(request, env) {
 
   if (path.startsWith("/api/admin/")) {
     const admin = await adminRequired(request,env);
+
+    if (path === "/api/admin/uploads/images" && method === "POST") {
+      const form=await request.formData(),file=form.get("file");
+      if(!(file instanceof File)||file.size<1||file.size>MAX_SLIP_BYTES)throw new HttpError("กรุณาเลือกรูปภาพขนาดไม่เกิน 5 MB");
+      const bytes=new Uint8Array(await file.arrayBuffer()),mime=await slipMime(bytes);if(!mime)throw new HttpError("รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP");
+      const id=randomId(),ext=mime==="image/png"?"png":mime==="image/webp"?"webp":"jpg",key="images/"+id+"."+ext;
+      await env.ASSETS.put(key,bytes,{httpMetadata:{contentType:mime,cacheControl:"public, max-age=31536000, immutable"}});
+      await audit(env,admin.id,"asset.image.upload","image",id,{mime_type:mime,size:bytes.length});return json({success:true,url:"/media/"+id});
+    }
+    if (path === "/api/admin/announcements" && method === "GET") {
+      const rows=await env.DB.prepare("SELECT a.id,a.title,a.active,a.created_at,a.updated_at,(SELECT COUNT(*) FROM announcement_attachments f WHERE f.announcement_id=a.id) AS attachment_count FROM announcements a ORDER BY a.updated_at DESC,a.created_at DESC").all();
+      return json({success:true,announcements:(rows.results||[]).map(x=>Object.assign({},x,{active:!!x.active}))});
+    }
+    if (path === "/api/admin/announcements" && method === "POST") {
+      const body=await readJson(request),title=String(body.title||"").trim().slice(0,160);if(!title)throw new HttpError("กรุณากรอกหัวข้อประกาศ");
+      const id=randomId(),html=sanitizeAnnouncementHtml(body.html_content);
+      await env.DB.prepare("INSERT INTO announcements(id,title,html_content,active,created_by) VALUES(?,?,?,?,?)").bind(id,title,html,body.active?1:0,admin.id).run();
+      await audit(env,admin.id,"announcement.create","announcement",id);return json({success:true,id},201);
+    }
+    const announcementAdmin=path.match(/^\/api\/admin\/announcements\/([^/]+)$/);
+    if (announcementAdmin && method === "GET") {
+      const id=decodeURIComponent(announcementAdmin[1]),announcement=await env.DB.prepare("SELECT id,title,html_content,active,created_at,updated_at FROM announcements WHERE id=?").bind(id).first();
+      if(!announcement)throw new HttpError("ไม่พบประกาศ",404);
+      const files=await env.DB.prepare("SELECT id,file_name,mime_type,file_size,created_at FROM announcement_attachments WHERE announcement_id=? ORDER BY created_at,id").bind(id).all();
+      return json({success:true,announcement:Object.assign({},announcement,{active:!!announcement.active}),attachments:files.results||[]});
+    }
+    if (announcementAdmin && method === "PUT") {
+      const id=decodeURIComponent(announcementAdmin[1]),body=await readJson(request),title=String(body.title||"").trim().slice(0,160);if(!title)throw new HttpError("กรุณากรอกหัวข้อประกาศ");
+      const result=await env.DB.prepare("UPDATE announcements SET title=?,html_content=?,active=?,updated_at=datetime('now') WHERE id=?").bind(title,sanitizeAnnouncementHtml(body.html_content),body.active?1:0,id).run();
+      if(!result.meta.changes)throw new HttpError("ไม่พบประกาศ",404);
+      await audit(env,admin.id,"announcement.update","announcement",id);return json({success:true});
+    }
+    if (announcementAdmin && method === "DELETE") {
+      const id=decodeURIComponent(announcementAdmin[1]),files=await env.DB.prepare("SELECT object_key FROM announcement_attachments WHERE announcement_id=?").bind(id).all();
+      for(const file of files.results||[])await env.ASSETS.delete(file.object_key);
+      const result=await env.DB.prepare("DELETE FROM announcements WHERE id=?").bind(id).run();if(!result.meta.changes)throw new HttpError("ไม่พบประกาศ",404);
+      await audit(env,admin.id,"announcement.delete","announcement",id);return json({success:true});
+    }
+    const announcementAttachmentList=path.match(/^\/api\/admin\/announcements\/([^/]+)\/attachments$/);
+    if (announcementAttachmentList && method === "POST") {
+      const announcementId=decodeURIComponent(announcementAttachmentList[1]),exists=await env.DB.prepare("SELECT id FROM announcements WHERE id=?").bind(announcementId).first();
+      if(!exists)throw new HttpError("ไม่พบประกาศ",404);
+      const form=await request.formData(),file=form.get("file");if(!(file instanceof File)||file.size<1||file.size>MAX_ANNOUNCEMENT_FILE_BYTES)throw new HttpError("กรุณาเลือกไฟล์ขนาดไม่เกิน 20 MB");
+      const mime=announcementMime(file),name=String(file.name||"ไฟล์แนบ").replace(/[\/\\\r\n\0]/g,"_").slice(0,180),id=randomId(),ext=name.includes(".")?name.split(".").pop().toLowerCase():"";
+      if(mime==="application/pdf"){const check=new Uint8Array(await file.slice(0,5).arrayBuffer());if(String.fromCharCode(...check)!=="%PDF-")throw new HttpError("ไฟล์ PDF ไม่ถูกต้อง");}
+      const bytes=new Uint8Array(await file.arrayBuffer()),key="announcements/"+announcementId+"/"+id+(ext?"."+ext:"");
+      await env.ASSETS.put(key,bytes,{httpMetadata:{contentType:mime,cacheControl:"private, no-store"},customMetadata:{announcementId,attachmentId:id}});
+      try{await env.DB.prepare("INSERT INTO announcement_attachments(id,announcement_id,object_key,file_name,mime_type,file_size) VALUES(?,?,?,?,?,?)").bind(id,announcementId,key,name,mime,bytes.length).run();}
+      catch(error){await env.ASSETS.delete(key);throw error;}
+      await audit(env,admin.id,"announcement.attachment.upload","announcement_attachment",id,{announcement_id:announcementId,size:bytes.length});
+      return json({success:true,id,file_name:name,mime_type:mime,file_size:bytes.length},201);
+    }
+    const announcementAttachment=path.match(/^\/api\/admin\/announcements\/([^/]+)\/attachments\/([^/]+)$/);
+    if (announcementAttachment && method === "DELETE") {
+      const announcementId=decodeURIComponent(announcementAttachment[1]),fileId=decodeURIComponent(announcementAttachment[2]),file=await env.DB.prepare("SELECT object_key FROM announcement_attachments WHERE id=? AND announcement_id=?").bind(fileId,announcementId).first();
+      if(!file)throw new HttpError("ไม่พบไฟล์แนบ",404);
+      await env.ASSETS.delete(file.object_key);await env.DB.prepare("DELETE FROM announcement_attachments WHERE id=? AND announcement_id=?").bind(fileId,announcementId).run();
+      await audit(env,admin.id,"announcement.attachment.delete","announcement_attachment",fileId);return json({success:true});
+    }
+
     if (path === "/api/admin/overview" && method === "GET") {
       const c = await env.DB.prepare("SELECT COUNT(*) AS total_orders,SUM(CASE WHEN payment_status='pending_review' THEN 1 ELSE 0 END) AS pending_review FROM orders").first();
       const r = await env.DB.prepare("SELECT COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved' AND NOT EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='refund:'||orders.id)").first();
@@ -723,16 +827,15 @@ async function api(request, env) {
     }
     if (path==="/api/admin/settings" && method==="GET") {
       const rows=await env.DB.prepare("SELECT key,value FROM site_settings").all(), s=Object.fromEntries((rows.results||[]).map(r=>[r.key,r.value]));
-      return json({success:true,settings:{promptpay_id:s.promptpay_id||"",contact_url:s.store_contact_url||"",announcement:s.announcement||""}});
+      return json({success:true,settings:{promptpay_id:s.promptpay_id||"",contact_url:s.store_contact_url||""}});
     }
     if (path==="/api/admin/settings" && method==="PUT") {
-      const b=await readJson(request), pp=String(b.promptpay_id||"").replace(/\D/g,""), contact=String(b.contact_url||"").trim().slice(0,500), announce=String(b.announcement||"").slice(0,1000);
+      const b=await readJson(request), pp=String(b.promptpay_id||"").replace(/\D/g,""), contact=String(b.contact_url||"").trim().slice(0,500);
       if (pp && !/^0\d{9}$/.test(pp)) throw new HttpError("PromptPay ID ต้องเป็นเบอร์โทรศัพท์ 10 หลัก");
       if (contact && !/^https:\/\/[^\s]+$/i.test(contact)) throw new HttpError("ลิงก์ติดต่อควรเริ่มต้นด้วย https://");
       await env.DB.batch([
         env.DB.prepare("INSERT INTO site_settings(key,value,updated_by,updated_at) VALUES('promptpay_id',?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=datetime('now')").bind(pp,admin.id),
-        env.DB.prepare("INSERT INTO site_settings(key,value,updated_by,updated_at) VALUES('store_contact_url',?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=datetime('now')").bind(contact,admin.id),
-        env.DB.prepare("INSERT INTO site_settings(key,value,updated_by,updated_at) VALUES('announcement',?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=datetime('now')").bind(announce,admin.id)
+        env.DB.prepare("INSERT INTO site_settings(key,value,updated_by,updated_at) VALUES('store_contact_url',?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=datetime('now')").bind(contact,admin.id)
       ]);
       await audit(env,admin.id,"store.settings.update","settings","public"); return json({success:true});
     }
@@ -855,7 +958,7 @@ async function api(request, env) {
       if(!title) throw new HttpError("กรุณากรอกชื่อแบนเนอร์");
       const bid=randomId();
       const imageUrl=String(b.image_url||"").trim().slice(0,500),linkUrl=String(b.link_url||"").trim().slice(0,500);
-      if(imageUrl && !/^https:\/\/[^\s]+$/i.test(imageUrl)) throw new HttpError("URL รูปภาพต้องเป็น HTTPS");
+      if(imageUrl && !/^https:\/\/[^\s]+$/i.test(imageUrl) && !/^\/media\/[0-9a-f-]{36}$/i.test(imageUrl)) throw new HttpError("รูปภาพต้องเป็นไฟล์ที่อัปโหลดหรือ URL HTTPS");
       if(linkUrl && !/^https:\/\/[^\s]+$/i.test(linkUrl)) throw new HttpError("ลิงก์แบนเนอร์ต้องเป็น HTTPS");
       await env.DB.prepare("INSERT INTO banners(id,title,subtitle,image_url,link_url,active,sort_order) VALUES(?,?,?,?,?,?,?)")
         .bind(bid,title,String(b.subtitle||"").slice(0,200),imageUrl,linkUrl,b.active===false?0:1,Number(b.sort_order||0)).run();
@@ -866,7 +969,7 @@ async function api(request, env) {
       const bid=decodeURIComponent(bannerRoute[1]),b=await readJson(request),title=String(b.title||"").trim().slice(0,100);
       if(!title) throw new HttpError("กรุณากรอกชื่อแบนเนอร์");
       const imageUrl=String(b.image_url||"").trim().slice(0,500),linkUrl=String(b.link_url||"").trim().slice(0,500);
-      if(imageUrl && !/^https:\/\/[^\s]+$/i.test(imageUrl)) throw new HttpError("URL รูปภาพต้องเป็น HTTPS");
+      if(imageUrl && !/^https:\/\/[^\s]+$/i.test(imageUrl) && !/^\/media\/[0-9a-f-]{36}$/i.test(imageUrl)) throw new HttpError("รูปภาพต้องเป็นไฟล์ที่อัปโหลดหรือ URL HTTPS");
       if(linkUrl && !/^https:\/\/[^\s]+$/i.test(linkUrl)) throw new HttpError("ลิงก์แบนเนอร์ต้องเป็น HTTPS");
       await env.DB.prepare("UPDATE banners SET title=?,subtitle=?,image_url=?,link_url=?,active=?,sort_order=?,updated_at=datetime('now') WHERE id=?")
         .bind(title,String(b.subtitle||"").slice(0,200),imageUrl,linkUrl,b.active===false?0:1,Number(b.sort_order||0),bid).run();
@@ -989,6 +1092,17 @@ export default {
     try {
       const url = new URL(request.url);
       if (url.pathname.startsWith("/api/")) return await api(request,env);
+
+      if (url.pathname.startsWith("/media/")) {
+        const id=decodeURIComponent(url.pathname.slice("/media/".length));
+        if(!/^[0-9a-f-]{36}$/i.test(id))return new Response("Not Found",{status:404});
+        const prefix="images/"+id+".",listed=await env.ASSETS.list({prefix,limit:1}),key=listed.objects?.[0]?.key;
+        if(!key)return new Response("Not Found",{status:404});
+        const object=await env.ASSETS.get(key);if(!object)return new Response("Not Found",{status:404});
+        const headers=new Headers();object.writeHttpMetadata(headers);headers.set("cache-control","public, max-age=31536000, immutable");headers.set("x-content-type-options","nosniff");
+        return new Response(request.method==="HEAD"?null:object.body,{headers});
+      }
+
       if (request.method!=="GET" && request.method!=="HEAD") return new Response("Method Not Allowed",{status:405});
       const headers={
         "content-type":"text/html; charset=utf-8",
