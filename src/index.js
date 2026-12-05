@@ -478,8 +478,11 @@ async function api(request, env) {
     const admin = await adminRequired(request,env);
     if (path === "/api/admin/overview" && method === "GET") {
       const c = await env.DB.prepare("SELECT COUNT(*) AS total_orders,SUM(CASE WHEN payment_status='pending_review' THEN 1 ELSE 0 END) AS pending_review FROM orders").first();
-      const r = await env.DB.prepare("SELECT COALESCE(SUM(total_satang),0) AS revenue_satang FROM orders WHERE payment_status='approved'").first();
-      return json({success:true,stats:{total_orders:Number(c.total_orders||0),pending_review:Number(c.pending_review||0),revenue_satang:Number(r.revenue_satang||0)}});
+      const r = await env.DB.prepare("SELECT COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved'").first();
+      const n = await env.DB.prepare("SELECT COUNT(*) AS unread FROM admin_notifications WHERE is_read=0").first();
+      const d = await env.DB.prepare("SELECT COUNT(*) AS pending FROM wallet_deposits WHERE status='pending_review' AND slip_key IS NOT NULL").first();
+      const a = await env.DB.prepare("SELECT COUNT(*) AS pending FROM users WHERE agent_status='pending'").first();
+      return json({success:true,stats:{total_orders:Number(c.total_orders||0),pending_review:Number(c.pending_review||0),revenue_satang:Number(r.revenue_satang||0),cost_satang:Number(r.cost_satang||0),profit_satang:Number(r.profit_satang||0),unread_notifications:Number(n.unread||0),pending_deposits:Number(d.pending||0),pending_agents:Number(a.pending||0)}});
     }
     if (path === "/api/admin/orders" && method === "GET") {
       const rows = await env.DB.prepare("SELECT o.*,u.username,(SELECT p.id FROM payments p WHERE p.order_id=o.id ORDER BY p.created_at DESC LIMIT 1) AS payment_id FROM orders o JOIN users u ON u.id=o.user_id ORDER BY o.created_at DESC LIMIT 200").all();
@@ -633,6 +636,145 @@ async function api(request, env) {
         env.DB.prepare("INSERT INTO site_settings(key,value,updated_by,updated_at) VALUES('announcement',?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=datetime('now')").bind(announce,admin.id)
       ]);
       await audit(env,admin.id,"store.settings.update","settings","public"); return json({success:true});
+    }
+    if (path === "/api/admin/reports" && method === "GET") {
+      const summary=await env.DB.prepare("SELECT COUNT(*) AS orders,COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved'").first();
+      const daily=await env.DB.prepare("SELECT date(created_at) AS day,COUNT(*) AS orders,COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved' GROUP BY date(created_at) ORDER BY day DESC LIMIT 30").all();
+      return json({success:true,summary, daily:daily.results||[]});
+    }
+    if (path === "/api/admin/notifications" && method === "GET") {
+      const rows=await env.DB.prepare("SELECT id,type,title,message,entity_type,entity_id,is_read,created_at FROM admin_notifications ORDER BY created_at DESC LIMIT 100").all();
+      return json({success:true,notifications:rows.results||[]});
+    }
+    const notificationRead=path.match(/^\/api\/admin\/notifications\/([^/]+)\/read$/);
+    if (notificationRead && method==="POST") {
+      await env.DB.prepare("UPDATE admin_notifications SET is_read=1 WHERE id=?").bind(decodeURIComponent(notificationRead[1])).run();
+      return json({success:true});
+    }
+    if (path === "/api/admin/wallet/deposits" && method === "GET") {
+      const rows=await env.DB.prepare("SELECT d.id,d.user_id,u.username,d.amount_satang,d.status,d.slip_key,d.review_note,d.created_at FROM wallet_deposits d JOIN users u ON u.id=d.user_id ORDER BY CASE WHEN d.status='pending_review' AND d.slip_key IS NOT NULL THEN 0 ELSE 1 END,d.created_at DESC LIMIT 200").all();
+      return json({success:true,deposits:(rows.results||[]).map(x=>Object.assign({},x,{has_slip:!!x.slip_key}))});
+    }
+    const walletSlipAdmin=path.match(/^\/api\/admin\/wallet\/deposits\/([^/]+)\/slip$/);
+    if (walletSlipAdmin && method==="GET") {
+      const d=await env.DB.prepare("SELECT id,amount_satang,slip_key FROM wallet_deposits WHERE id=?").bind(decodeURIComponent(walletSlipAdmin[1])).first();
+      if(!d||!d.slip_key) throw new HttpError("ไม่พบหลักฐานการเติมเครดิต",404);
+      const obj=await env.ASSETS.get(d.slip_key); if(!obj) throw new HttpError("ไม่พบไฟล์หลักฐานการเติมเครดิต",404);
+      return json({success:true,amount_satang:d.amount_satang,url:"data:"+(obj.httpMetadata.contentType||"image/jpeg")+";base64,"+toB64(new Uint8Array(await obj.arrayBuffer()))});
+    }
+    const walletReview=path.match(/^\/api\/admin\/wallet\/deposits\/([^/]+)$/);
+    if (walletReview && method==="PATCH") {
+      const did=decodeURIComponent(walletReview[1]),b=await readJson(request);
+      if(!["approve","reject"].includes(b.action)) throw new HttpError("คำสั่งไม่ถูกต้อง");
+      if(b.action==="reject"){
+        const r=await env.DB.prepare("UPDATE wallet_deposits SET status='rejected',reviewer_id=?,review_note=?,reviewed_at=datetime('now') WHERE id=? AND status='pending_review' AND slip_key IS NOT NULL")
+          .bind(admin.id,String(b.note||"").slice(0,500),did).run();
+        if(!r.meta.changes) throw new HttpError("รายการนี้ถูกตรวจสอบแล้ว หรือยังไม่มีสลิป",409);
+      }else{
+        const results=await env.DB.batch([
+          env.DB.prepare("UPDATE wallet_deposits SET status='approved',reviewer_id=?,review_note=?,reviewed_at=datetime('now') WHERE id=? AND status='pending_review' AND slip_key IS NOT NULL")
+            .bind(admin.id,String(b.note||"").slice(0,500),did),
+          env.DB.prepare("INSERT OR IGNORE INTO wallet_transactions(id,user_id,type,amount_satang,status,reference,description) SELECT ?,user_id,'deposit',amount_satang,'completed','deposit:'||id,'เติมเครดิตผ่านการโอนเงิน' FROM wallet_deposits WHERE id=? AND status='approved' AND slip_key IS NOT NULL")
+            .bind(randomId(),did),
+          env.DB.prepare("UPDATE wallets SET balance_satang=balance_satang+(SELECT amount_satang FROM wallet_transactions WHERE reference=? AND type='deposit'),updated_at=datetime('now') WHERE user_id=(SELECT user_id FROM wallet_deposits WHERE id=?) AND changes()=1")
+            .bind("deposit:"+did,did)
+        ]);
+        if(!results[1].meta.changes && !await env.DB.prepare("SELECT id FROM wallet_transactions WHERE reference=?").bind("deposit:"+did).first()) throw new HttpError("ไม่สามารถเพิ่มเครดิตได้ กรุณาตรวจสอบรายการอีกครั้ง",409);
+      }
+      await audit(env,admin.id,"wallet.deposit."+b.action,"wallet_deposit",did);
+      return json({success:true});
+    }
+    if (path === "/api/admin/agents" && method === "GET") {
+      const rows=await env.DB.prepare("SELECT id,username,email,agent_status,created_at FROM users WHERE agent_status IN ('pending','approved','rejected') ORDER BY CASE agent_status WHEN 'pending' THEN 0 ELSE 1 END,created_at DESC LIMIT 200").all();
+      return json({success:true,agents:rows.results||[]});
+    }
+    const agentReview=path.match(/^\/api\/admin\/agents\/([^/]+)$/);
+    if(agentReview && method==="PATCH"){
+      const uid=decodeURIComponent(agentReview[1]),b=await readJson(request);
+      if(!["approved","rejected"].includes(b.status)) throw new HttpError("สถานะไม่ถูกต้อง");
+      const r=await env.DB.prepare("UPDATE users SET agent_status=?,updated_at=datetime('now') WHERE id=? AND agent_status IN ('pending','approved','rejected')").bind(b.status,uid).run();
+      if(!r.meta.changes) throw new HttpError("ไม่พบคำขอตัวแทน",404);
+      await audit(env,admin.id,"agent."+b.status,"user",uid);
+      return json({success:true});
+    }
+    if (path === "/api/admin/banners" && method === "GET") {
+      const rows=await env.DB.prepare("SELECT * FROM banners ORDER BY sort_order,id").all();
+      return json({success:true,banners:(rows.results||[]).map(x=>Object.assign({},x,{active:!!x.active}))});
+    }
+    if (path === "/api/admin/banners" && method === "POST") {
+      const b=await readJson(request),title=String(b.title||"").trim().slice(0,100);
+      if(!title) throw new HttpError("กรุณากรอกชื่อแบนเนอร์");
+      const bid=randomId();
+      await env.DB.prepare("INSERT INTO banners(id,title,subtitle,image_url,link_url,active,sort_order) VALUES(?,?,?,?,?,?,?)")
+        .bind(bid,title,String(b.subtitle||"").slice(0,200),String(b.image_url||"").slice(0,500),String(b.link_url||"").slice(0,500),b.active===false?0:1,Number(b.sort_order||0)).run();
+      await audit(env,admin.id,"banner.create","banner",bid); return json({success:true,id:bid},201);
+    }
+    const bannerRoute=path.match(/^\/api\/admin\/banners\/([^/]+)$/);
+    if(bannerRoute && method==="PUT"){
+      const bid=decodeURIComponent(bannerRoute[1]),b=await readJson(request),title=String(b.title||"").trim().slice(0,100);
+      if(!title) throw new HttpError("กรุณากรอกชื่อแบนเนอร์");
+      await env.DB.prepare("UPDATE banners SET title=?,subtitle=?,image_url=?,link_url=?,active=?,sort_order=?,updated_at=datetime('now') WHERE id=?")
+        .bind(title,String(b.subtitle||"").slice(0,200),String(b.image_url||"").slice(0,500),String(b.link_url||"").slice(0,500),b.active===false?0:1,Number(b.sort_order||0),bid).run();
+      await audit(env,admin.id,"banner.update","banner",bid); return json({success:true});
+    }
+    if(bannerRoute && method==="DELETE"){
+      const bid=decodeURIComponent(bannerRoute[1]);
+      await env.DB.prepare("DELETE FROM banners WHERE id=?").bind(bid).run();
+      await audit(env,admin.id,"banner.delete","banner",bid); return json({success:true});
+    }
+    if (path === "/api/admin/games" && method === "GET") {
+      const rows = await env.DB.prepare("SELECT * FROM games ORDER BY sort_order,id").all();
+      return json({success:true,games:(rows.results||[]).map(g=>Object.assign({},g,{is_active:!!g.is_active,is_featured:!!g.is_featured}))});
+    }
+    const fieldList=path.match(/^\/api\/admin\/games\/([^/]+)\/fields$/);
+    if(fieldList && method==="GET"){
+      const rows=await env.DB.prepare("SELECT * FROM game_input_fields WHERE game_id=? ORDER BY sort_order,id").bind(decodeURIComponent(fieldList[1])).all();
+      return json({success:true,fields:(rows.results||[]).map(x=>Object.assign({},x,{required:!!x.required,is_sensitive:!!x.is_sensitive,active:!!x.active}))});
+    }
+    if(fieldList && method==="POST"){
+      const gid=decodeURIComponent(fieldList[1]),b=await readJson(request),key=String(b.field_key||"").trim().toLowerCase(),label=String(b.label||"").trim().slice(0,80),type=["text","password","email","number"].includes(b.input_type)?b.input_type:"text";
+      if(!/^[a-z][a-z0-9_]{1,39}$/.test(key)||!label) throw new HttpError("กรุณากรอกรหัสช่องข้อมูลและชื่อช่องให้ถูกต้อง");
+      if(type==="password"&&!/^[0-9a-fA-F]{64}$/.test(String(env.PLAYER_DATA_ENCRYPTION_KEY||""))) throw new HttpError("ต้องตั้งค่า PLAYER_DATA_ENCRYPTION_KEY ก่อนเพิ่มช่องรหัสผ่าน");
+      const fid=randomId();
+      await env.DB.prepare("INSERT INTO game_input_fields(id,game_id,field_key,label,input_type,placeholder,required,is_sensitive,active,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .bind(fid,gid,key,label,type,String(b.placeholder||"").slice(0,120),b.required===false?0:1,type==="password"?1:0,b.active===false?0:1,Number(b.sort_order||0)).run();
+      await audit(env,admin.id,"game.field.create","game_field",fid); return json({success:true,id:fid},201);
+    }
+    const fieldRoute=path.match(/^\/api\/admin\/games\/([^/]+)\/fields\/([^/]+)$/);
+    if(fieldRoute && method==="PUT"){
+      const gid=decodeURIComponent(fieldRoute[1]),fid=decodeURIComponent(fieldRoute[2]),b=await readJson(request),key=String(b.field_key||"").trim().toLowerCase(),label=String(b.label||"").trim().slice(0,80),type=["text","password","email","number"].includes(b.input_type)?b.input_type:"text";
+      if(!/^[a-z][a-z0-9_]{1,39}$/.test(key)||!label) throw new HttpError("กรุณากรอกรหัสช่องข้อมูลและชื่อช่องให้ถูกต้อง");
+      if(type==="password"&&!/^[0-9a-fA-F]{64}$/.test(String(env.PLAYER_DATA_ENCRYPTION_KEY||""))) throw new HttpError("ต้องตั้งค่า PLAYER_DATA_ENCRYPTION_KEY ก่อนเพิ่มช่องรหัสผ่าน");
+      await env.DB.prepare("UPDATE game_input_fields SET field_key=?,label=?,input_type=?,placeholder=?,required=?,is_sensitive=?,active=?,sort_order=? WHERE id=? AND game_id=?")
+        .bind(key,label,type,String(b.placeholder||"").slice(0,120),b.required===false?0:1,type==="password"?1:0,b.active===false?0:1,Number(b.sort_order||0),fid,gid).run();
+      await audit(env,admin.id,"game.field.update","game_field",fid); return json({success:true});
+    }
+    if(fieldRoute && method==="DELETE"){
+      const fid=decodeURIComponent(fieldRoute[2]);
+      await env.DB.prepare("DELETE FROM game_input_fields WHERE id=? AND game_id=?").bind(fid,decodeURIComponent(fieldRoute[1])).run();
+      return json({success:true});
+    }
+    const playerDataRoute=path.match(/^\/api\/admin\/orders\/([^/]+)\/player-data$/);
+    if(playerDataRoute && method==="GET"){
+      const o=await env.DB.prepare("SELECT id,order_no,player_id,player_data_enc FROM orders WHERE id=?").bind(decodeURIComponent(playerDataRoute[1])).first();
+      if(!o) throw new HttpError("ไม่พบคำสั่งซื้อ",404);
+      const values=await decryptPlayerData(env,o.player_data_enc);
+      return json({success:true,order_no:o.order_no,player_id:o.player_id,player_data:values});
+    }
+    const refundRoute=path.match(/^\/api\/admin\/orders\/([^/]+)\/refund$/);
+    if(refundRoute && method==="POST"){
+      const oid=decodeURIComponent(refundRoute[1]),o=await env.DB.prepare("SELECT id,user_id,total_satang,payment_status,fulfillment_status FROM orders WHERE id=?").bind(oid).first();
+      if(!o||o.payment_status!=="approved"||o.fulfillment_status!=="failed") throw new HttpError("คืนเครดิตได้เฉพาะออเดอร์ที่ชำระแล้วและยืนยันว่าเติมไม่สำเร็จ");
+      const ref="refund:"+oid;
+      const result=await env.DB.batch([
+        env.DB.prepare("INSERT OR IGNORE INTO wallet_transactions(id,user_id,type,amount_satang,status,reference,description) SELECT ?,user_id,'refund',total_satang,'completed',?,'คืนเครดิตจากออเดอร์ที่เติมไม่สำเร็จ' FROM orders WHERE id=? AND payment_status='approved' AND fulfillment_status='failed'")
+          .bind(randomId(),ref,oid),
+        env.DB.prepare("UPDATE wallets SET balance_satang=balance_satang+(SELECT amount_satang FROM wallet_transactions WHERE reference=?),updated_at=datetime('now') WHERE user_id=? AND changes()=1")
+          .bind(ref,o.user_id)
+      ]);
+      if(!result[0].meta.changes) throw new HttpError("ออเดอร์นี้ได้รับเครดิตคืนแล้ว หรือไม่เข้าเงื่อนไข",409);
+      await audit(env,admin.id,"order.refund","order",oid);
+      return json({success:true,refunded_satang:o.total_satang});
     }
     if (path==="/api/admin/integrations/24term/products" && method==="GET") {
       if (!env["TERM24_API_KEY"]) throw new HttpError("ยังไม่ได้ตั้งค่า 24Term API Key",503);
