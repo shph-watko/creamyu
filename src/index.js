@@ -325,6 +325,8 @@ async function api(request, env) {
         Number(t.exp || 0)*1000 <= Date.now() || t.email_verified !== "true" || !t.sub) throw new HttpError("บัญชี Google ไม่ผ่านการตรวจสอบ",401);
     let u = await env.DB.prepare("SELECT id,username,email,role,agent_status FROM users WHERE google_sub=?").bind(t.sub).first();
     if (!u) {
+      if (b.accept_terms !== true || b.accept_privacy !== true) throw new HttpError("กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัวก่อนลงทะเบียนด้วย Google");
+      const terms = await pageData(env,"terms"), privacy = await pageData(env,"privacy");
       const email = emailCheck(t.email);
       const existing = email ? await env.DB.prepare("SELECT id FROM users WHERE email=? COLLATE NOCASE").bind(email).first() : null;
       if (existing) throw new HttpError("อีเมลนี้มีบัญชีอยู่แล้ว กรุณาเข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่านก่อน",409);
@@ -335,7 +337,7 @@ async function api(request, env) {
         if (!exists) break;
         username = base + String(1000 + Math.floor(Math.random()*9000));
       }
-      const uid = await createUser(env,{username,email,googleSub:t.sub});
+      const uid = await createUser(env,{username,email,googleSub:t.sub,termsVersion:terms?.version||"1.0",privacyVersion:privacy?.version||"1.0"});
       u = await env.DB.prepare("SELECT id,username,email,role,agent_status FROM users WHERE id=?").bind(uid).first();
     }
     return json({success:true,user:exposeUser(u)},200,{"set-cookie":await createSession(request,env,u.id)});
