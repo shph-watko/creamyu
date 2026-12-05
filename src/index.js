@@ -216,6 +216,46 @@ function satang(v) {
   if (!Number.isInteger(n) || n < 0 || n > 100000000) throw new HttpError("กรุณาตรวจสอบราคาสินค้า");
   return n;
 }
+async function submit24TermOrder(env, orderId) {
+  if(!env["TERM24_API_KEY"]) return {submitted:false,reason:"not_configured"};
+  const order=await env.DB.prepare("SELECT o.*,p.provider_product_code,p.provider_package_id FROM orders o JOIN packages p ON p.id=o.package_id WHERE o.id=?").bind(orderId).first();
+  if(!order || order.payment_status!=="approved" || order.provider!=="24term") return {submitted:false};
+  if(!order.provider_product_code || !order.provider_package_id || !order.player_id) return {submitted:false,reason:"missing_mapping"};
+  await env.DB.prepare("UPDATE orders SET fulfillment_status='sending',order_status='processing',updated_at=datetime('now') WHERE id=? AND payment_status='approved'").bind(orderId).run();
+  let response;
+  try {
+    response=await fetch("https://24term.in.th/api/v1/topup",{
+      method:"POST",
+      headers:{"X-API-Key":env["TERM24_API_KEY"],"Content-Type":"application/json"},
+      body:JSON.stringify({product_code:order.provider_product_code,package_id:order.provider_package_id,uid:order.player_id,reference:order.order_no}),
+      signal:AbortSignal.timeout(30000)
+    });
+  }catch(error){
+    await env.DB.prepare("UPDATE orders SET fulfillment_status='unknown',admin_note='ไม่สามารถยืนยันผลตอบกลับจาก 24Term ได้ กรุณาตรวจสอบด้วยเลขอ้างอิงเดิม',updated_at=datetime('now') WHERE id=?").bind(orderId).run();
+    return {submitted:false,reason:"unknown"};
+  }
+  let result={};try{result=await response.json()}catch{}
+  const info=result.data?.order||result.order||{},providerId=info.id||info.order_id||null,status=String(info.status||"").toLowerCase();
+  if(response.ok && (result.success===true||result.statusCode===200||result.code==="OK")){
+    await env.DB.prepare("UPDATE orders SET provider_order_id=?,fulfillment_status='processing',order_status='processing',admin_note='ส่งคำสั่งไปยัง 24Term แล้ว',updated_at=datetime('now') WHERE id=?").bind(providerId?String(providerId):null,orderId).run();
+    return {submitted:true,provider_order_id:providerId};
+  }
+  if(response.status===409||result.code==="DUPLICATE_REFERENCE"||result.code==="duplicate_reference"){
+    const done=status==="success"||status==="completed",failed=status==="canceled"||status==="cancelled"||status==="failed";
+    await env.DB.prepare("UPDATE orders SET provider_order_id=?,fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note='ตรวจพบเลขอ้างอิงเดิมจาก 24Term',updated_at=datetime('now') WHERE id=?")
+      .bind(providerId?String(providerId):null,done?"completed":failed?"failed":"processing",done?"completed":failed?"failed":"processing",done?"completed":"",orderId).run();
+    const refund=failed?await issueRefund(env,orderId):null;
+    return {submitted:!failed,duplicate_reference:true,provider_order_id:providerId,refund:!!refund?.refunded};
+  }
+  const rejected=["TOPUP_REJECTED","PRODUCT_NOT_FOUND","PACKAGE_NOT_FOUND","VALIDATION_ERROR","PROVIDER_NOT_SUPPORTED","INSUFFICIENT_BALANCE","DEBIT_FAILED"];
+  if(rejected.includes(String(result.code||""))){
+    await env.DB.prepare("UPDATE orders SET fulfillment_status='failed',order_status='failed',admin_note='24Term rejected: '+?,updated_at=datetime('now') WHERE id=?").bind(String(result.code),orderId).run();
+    const refund=await issueRefund(env,orderId);
+    return {submitted:false,reason:String(result.code),refund:!!refund.refunded};
+  }
+  await env.DB.prepare("UPDATE orders SET fulfillment_status='unknown',admin_note='24Term ตอบกลับไม่ชัดเจน กรุณาตรวจสอบก่อนส่งซ้ำ',updated_at=datetime('now') WHERE id=?").bind(orderId).run();
+  return {submitted:false,reason:"unknown"};
+}
 async function api(request, env) {
   checkOrigin(request);
   const url = new URL(request.url), path = url.pathname, method = request.method;
@@ -419,7 +459,9 @@ async function api(request, env) {
       throw new HttpError("เครดิตคงเหลือไม่เพียงพอ กรุณาเติมเครดิตก่อนสั่งซื้อ",409);
     }
     await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)").bind(randomId(),useWallet?"wallet_order":"new_order",useWallet?"สั่งซื้อด้วยเครดิต":"มีคำสั่งซื้อใหม่","เลขออเดอร์ "+no+" · "+p.game_name+" · "+player,"order",oid).run();
-    return json({success:true,order:{id:oid,order_no:no,total_satang:price,payment_method:useWallet?"wallet":"promptpay",payment_status:paymentStatus}},201);
+    let fulfillment=null;
+    if(useWallet && p.provider==="24term") fulfillment=await submit24TermOrder(env,oid);
+    return json({success:true,order:{id:oid,order_no:no,total_satang:price,payment_method:useWallet?"wallet":"promptpay",payment_status:paymentStatus,fulfillment:fulfillment?.submitted?"processing":fulfillment?.reason||null}},201);
   }
   const orderRoute = path.match(/^\/api\/orders\/([^/]+)(?:\/(qr|slip))?$/);
   if (orderRoute) {
