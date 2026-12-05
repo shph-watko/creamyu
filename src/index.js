@@ -186,6 +186,27 @@ function toB64(bytes) {
   for (let i=0;i<bytes.length;i+=size) out += String.fromCharCode(...bytes.subarray(i, Math.min(i+size,bytes.length)));
   return btoa(out);
 }
+async function encryptPlayerData(env, value) {
+  if (!value || !Object.keys(value).length) return "";
+  const hexKey = String(env.PLAYER_DATA_ENCRYPTION_KEY || "");
+  if (!/^[0-9a-fA-F]{64}$/.test(hexKey)) throw new HttpError("ระบบจัดเก็บข้อมูลผู้เล่นยังไม่พร้อม กรุณาติดต่อแอดมิน",503);
+  const raw = Uint8Array.from(hexKey.match(/../g), x => parseInt(x,16));
+  const key = await crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc.encode(JSON.stringify(value)));
+  return "v1."+b64(iv)+"."+b64(new Uint8Array(cipher));
+}
+async function decryptPlayerData(env, value) {
+  if (!value) return {};
+  const hexKey = String(env.PLAYER_DATA_ENCRYPTION_KEY || "");
+  if (!/^[0-9a-fA-F]{64}$/.test(hexKey)) throw new HttpError("ไม่สามารถเปิดข้อมูลผู้เล่นได้ เนื่องจากยังไม่ได้ตั้งค่ากุญแจเข้ารหัส",503);
+  const parts = String(value).split(".");
+  if (parts.length!==3 || parts[0]!=="v1") throw new HttpError("รูปแบบข้อมูลผู้เล่นไม่ถูกต้อง",500);
+  const raw = Uint8Array.from(hexKey.match(/../g), x=>parseInt(x,16));
+  const key = await crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["decrypt"]);
+  const plain = await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(parts[1])},key,unb64(parts[2]));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
 function satang(v) {
   const n = Number(v);
   if (!Number.isInteger(n) || n < 0 || n > 100000000) throw new HttpError("กรุณาตรวจสอบราคาสินค้า");
@@ -277,8 +298,11 @@ async function api(request, env) {
   if (game && method === "GET") {
     const g = await env.DB.prepare("SELECT id,slug,name,description,image_url,is_featured,is_active FROM games WHERE id=? AND is_active=1").bind(decodeURIComponent(game[1])).first();
     if (!g) throw new HttpError("ไม่พบเกมที่เลือก",404);
-    const ps = await env.DB.prepare("SELECT id,name,detail,retail_price_satang FROM packages WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(g.id).all();
-    return json({success:true,game:g,packages:ps.results || []});
+    const viewer = await currentUser(request,env);
+    const isAgent = !!(viewer && viewer.agent_status==="approved");
+    const ps = await env.DB.prepare("SELECT id,name,detail,retail_price_satang,agent_price_satang,CASE WHEN ?=1 AND agent_price_satang>0 THEN agent_price_satang ELSE retail_price_satang END AS price_satang FROM packages WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(isAgent?1:0,g.id).all();
+    const fields = await env.DB.prepare("SELECT field_key,label,input_type,placeholder,required,sort_order FROM game_input_fields WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(g.id).all();
+    return json({success:true,game:g,is_agent:isAgent,packages:ps.results || [],fields:(fields.results||[]).map(x=>Object.assign({},x,{required:!!x.required}))});
   }
 
   if (path === "/api/orders" && method === "GET") {
@@ -292,10 +316,36 @@ async function api(request, env) {
     if (!packageId || !player || player.length>100) throw new HttpError("กรุณากรอกแพ็กเกจและ UID ผู้เล่นให้ถูกต้อง");
     const p = await env.DB.prepare("SELECT p.*,g.id AS gid,g.name AS game_name FROM packages p JOIN games g ON g.id=p.game_id WHERE p.id=? AND p.active=1 AND g.is_active=1").bind(packageId).first();
     if (!p) throw new HttpError("แพ็กเกจนี้ไม่พร้อมจำหน่าย",404);
-    const oid = randomId(), no = orderNumber();
-    await env.DB.prepare("INSERT INTO orders(id,order_no,user_id,game_id,package_id,game_name_snapshot,package_name_snapshot,player_id,player_note,total_satang,provider,provider_reference) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
-      .bind(oid,no,u.id,p.gid,p.id,p.game_name,p.name,player,note,p.retail_price_satang,p.provider,no).run();
-    return json({success:true,order:{id:oid,order_no:no,total_satang:p.retail_price_satang}},201);
+    const fields = await env.DB.prepare("SELECT field_key,label,input_type,required FROM game_input_fields WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(p.game_id).all();
+    const input = b.player_data && typeof b.player_data==="object" && !Array.isArray(b.player_data) ? b.player_data : {};
+    const allowed = new Set((fields.results||[]).map(x=>x.field_key));
+    for (const field of (fields.results||[])) {
+      const value = String(input[field.field_key] || "").trim();
+      if (field.required && !value) throw new HttpError("กรุณากรอก"+field.label);
+      if (value.length>500) throw new HttpError("ข้อมูล"+field.label+"ยาวเกินไป");
+    }
+    for (const key of Object.keys(input)) if (!allowed.has(key)) throw new HttpError("พบข้อมูลผู้เล่นที่ไม่ถูกต้อง");
+    const playerDataEnc = await encryptPlayerData(env,input);
+    const isAgent = u.agent_status==="approved";
+    const price = isAgent && p.agent_price_satang>0 ? p.agent_price_satang : p.retail_price_satang;
+    const oid = randomId(), no = orderNumber(), useWallet = b.pay_with_wallet===true;
+    const paymentStatus = useWallet ? "approved" : "unpaid";
+    const orderStatus = useWallet ? "paid" : "awaiting_payment";
+    const statements = [];
+    if (useWallet) {
+      statements.push(env.DB.prepare("UPDATE wallets SET balance_satang=balance_satang-?,updated_at=datetime('now') WHERE user_id=? AND balance_satang>=?").bind(price,u.id,price));
+      statements.push(env.DB.prepare("INSERT INTO wallet_transactions(id,user_id,type,amount_satang,status,reference,description) SELECT ?,?,'purchase',?,'completed',?,'ชำระคำสั่งซื้อด้วยเครดิต' WHERE changes()=1").bind(randomId(),u.id,price,"purchase:"+no));
+      statements.push(env.DB.prepare("INSERT INTO orders(id,order_no,user_id,game_id,package_id,game_name_snapshot,package_name_snapshot,player_id,player_note,player_data_enc,total_satang,cost_satang,payment_status,order_status,provider,provider_reference) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM wallet_transactions WHERE reference=? AND type='purchase')").bind(oid,no,u.id,p.gid,p.id,p.game_name,p.name,player,note,playerDataEnc,price,p.cost_satang,paymentStatus,orderStatus,p.provider,no,"purchase:"+no));
+    } else {
+      statements.push(env.DB.prepare("INSERT INTO orders(id,order_no,user_id,game_id,package_id,game_name_snapshot,package_name_snapshot,player_id,player_note,player_data_enc,total_satang,cost_satang,payment_status,order_status,provider,provider_reference) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(oid,no,u.id,p.gid,p.id,p.game_name,p.name,player,note,playerDataEnc,price,p.cost_satang,paymentStatus,orderStatus,p.provider,no));
+    }
+    const results = await env.DB.batch(statements);
+    if (useWallet && (!results[0].meta.changes || !results[1].meta.changes || !results[2].meta.changes)) {
+      throw new HttpError("เครดิตคงเหลือไม่เพียงพอ กรุณาเติมเครดิตก่อนสั่งซื้อ",409);
+    }
+    await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)").bind(randomId(),useWallet?"wallet_order":"new_order",useWallet?"สั่งซื้อด้วยเครดิต":"มีคำสั่งซื้อใหม่","เลขออเดอร์ "+no+" · "+p.game_name+" · "+player,"order",oid).run();
+    return json({success:true,order:{id:oid,order_no:no,total_satang:price,payment_method:useWallet?"wallet":"promptpay",payment_status:paymentStatus}},201);
   }
   const orderRoute = path.match(/^\/api\/orders\/([^/]+)(?:\/(qr|slip))?$/);
   if (orderRoute) {
