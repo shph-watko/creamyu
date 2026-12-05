@@ -432,7 +432,7 @@ async function api(request, env) {
     if (!g) throw new HttpError("ไม่พบเกมที่เลือก",404);
     const viewer = await currentUser(request,env);
     const isAgent = !!(viewer && viewer.agent_status==="approved");
-    const ps = await env.DB.prepare("SELECT id,name,detail,retail_price_satang,agent_price_satang,CASE WHEN ?=1 AND agent_price_satang>0 THEN agent_price_satang ELSE retail_price_satang END AS price_satang FROM packages WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(isAgent?1:0,g.id).all();
+    const ps = await env.DB.prepare("SELECT id,name,detail,retail_price_satang,agent_price_satang,promo_price_satang,promo_active,promo_starts_at,promo_ends_at,CASE WHEN ?=1 AND agent_price_satang>0 THEN agent_price_satang WHEN promo_active=1 AND promo_price_satang>0 AND (promo_starts_at IS NULL OR promo_starts_at<=datetime('now')) AND (promo_ends_at IS NULL OR promo_ends_at>=datetime('now')) THEN promo_price_satang ELSE retail_price_satang END AS price_satang,CASE WHEN promo_active=1 AND promo_price_satang>0 AND (promo_starts_at IS NULL OR promo_starts_at<=datetime('now')) AND (promo_ends_at IS NULL OR promo_ends_at>=datetime('now')) THEN 1 ELSE 0 END AS is_promo FROM packages WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(isAgent?1:0,g.id).all();
     const fields = await env.DB.prepare("SELECT field_key,label,input_type,placeholder,required,sort_order FROM game_input_fields WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(g.id).all();
     return json({success:true,game:g,is_agent:isAgent,packages:ps.results || [],fields:(fields.results||[]).map(x=>Object.assign({},x,{required:!!x.required}))});
   }
@@ -459,7 +459,11 @@ async function api(request, env) {
     for (const key of Object.keys(input)) if (!allowed.has(key)) throw new HttpError("พบข้อมูลผู้เล่นที่ไม่ถูกต้อง");
     const playerDataEnc = await encryptPlayerData(env,input,fields.results||[]);
     const isAgent = u.agent_status==="approved";
-    const price = isAgent && p.agent_price_satang>0 ? p.agent_price_satang : p.retail_price_satang;
+    const currentUtc=nowSql();
+    const promoActive=Number(p.promo_active)===1 && Number(p.promo_price_satang||0)>0 &&
+      (!p.promo_starts_at || String(p.promo_starts_at)<=currentUtc) &&
+      (!p.promo_ends_at || String(p.promo_ends_at)>=currentUtc);
+    const price = isAgent && p.agent_price_satang>0 ? p.agent_price_satang : promoActive ? p.promo_price_satang : p.retail_price_satang;
     const oid = randomId(), no = orderNumber(), useWallet = b.pay_with_wallet===true;
     const paymentStatus = useWallet ? "approved" : "unpaid";
     const orderStatus = useWallet ? "paid" : "awaiting_payment";
@@ -686,12 +690,23 @@ async function api(request, env) {
       const gid=decodeURIComponent(packageRoute[1]), pid=packageRoute[2]?decodeURIComponent(packageRoute[2]):randomId(), b=await readJson(request), name=String(b.name||"").trim().slice(0,100);
       if (!name) throw new HttpError("กรุณากรอกชื่อแพ็กเกจ");
       const retail=satang(b.retail_price_satang), agentPrice=satang(Number(b.agent_price_satang||0)), cost=satang(Number(b.cost_satang||0)), provider=b.provider==="24term"?"24term":"manual";
+      const promoPrice=b.promo_price_satang===null || b.promo_price_satang==="" || b.promo_price_satang===undefined ? null : satang(b.promo_price_satang);
+      const promoActive=b.promo_active===true && promoPrice!==null && promoPrice>0;
+      if(promoActive && promoPrice>=retail) throw new HttpError("ราคาโปรโมชั่นต้องต่ำกว่าราคาปกติ");
+      const normalizePromoDate=(value)=>{
+        if(!value) return null;
+        const date=new Date(String(value));
+        if(!Number.isFinite(date.getTime())) throw new HttpError("รูปแบบวันเวลาโปรโมชั่นไม่ถูกต้อง");
+        return date.toISOString().slice(0,19).replace("T"," ");
+      };
+      const promoStarts=normalizePromoDate(b.promo_starts_at),promoEnds=normalizePromoDate(b.promo_ends_at);
+      if(promoStarts && promoEnds && promoStarts>=promoEnds) throw new HttpError("วันสิ้นสุดโปรโมชั่นต้องอยู่หลังวันเริ่มต้น");
       if (method==="POST") {
-        await env.DB.prepare("INSERT INTO packages(id,game_id,name,detail,retail_price_satang,agent_price_satang,cost_satang,provider,provider_product_code,provider_package_id,active) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
-          .bind(pid,gid,name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1).run();
+        await env.DB.prepare("INSERT INTO packages(id,game_id,name,detail,retail_price_satang,agent_price_satang,cost_satang,provider,provider_product_code,provider_package_id,active,promo_price_satang,promo_active,promo_starts_at,promo_ends_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(pid,gid,name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1,promoPrice,promoActive?1:0,promoStarts,promoEnds).run();
       } else {
-        await env.DB.prepare("UPDATE packages SET name=?,detail=?,retail_price_satang=?,agent_price_satang=?,cost_satang=?,provider=?,provider_product_code=?,provider_package_id=?,active=?,updated_at=datetime('now') WHERE id=? AND game_id=?")
-          .bind(name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1,pid,gid).run();
+        await env.DB.prepare("UPDATE packages SET name=?,detail=?,retail_price_satang=?,agent_price_satang=?,cost_satang=?,provider=?,provider_product_code=?,provider_package_id=?,active=?,promo_price_satang=?,promo_active=?,promo_starts_at=?,promo_ends_at=?,updated_at=datetime('now') WHERE id=? AND game_id=?")
+          .bind(name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1,promoPrice,promoActive?1:0,promoStarts,promoEnds,pid,gid).run();
       }
       await audit(env,admin.id,"package."+method.toLowerCase(),"package",pid); return json({success:true,id:pid},method==="POST"?201:200);
     }
