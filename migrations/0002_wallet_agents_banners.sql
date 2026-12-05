@@ -53,5 +53,3 @@ CREATE TABLE IF NOT EXISTS game_input_fields (
  UNIQUE(game_id,field_key)
 );
 CREATE INDEX IF NOT EXISTS idx_game_fields_game ON game_input_fields(game_id,active,sort_order);
-
-ALTER TABLE orders ADD COLUMN player_data_enc TEXT NOT NULL DEFAULT '';
