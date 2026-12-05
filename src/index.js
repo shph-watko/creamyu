@@ -535,6 +535,7 @@ async function api(request, env) {
       if (!o || o.payment_status!=="approved") throw new HttpError("ต้องอนุมัติการชำระเงินก่อนส่งเติมเกม");
       if (o.fulfillment_status==="completed") throw new HttpError("ออเดอร์นี้เติมสำเร็จแล้ว");
       if (o.provider!=="24term" || !o.provider_product_code || !o.provider_package_id || !o.player_id) throw new HttpError("แพ็กเกจนี้ยังไม่ได้ตั้งค่าข้อมูล 24Term ครบถ้วน");
+      if (String(o.player_id).length>50 || !/^[\x20-\x7E]+$/.test(String(o.player_id))) throw new HttpError("UID สำหรับ 24Term ต้องเป็นตัวอักษร ASCII ไม่เกิน 50 ตัว");
       if (!["not_started","manual","failed","unknown","sending","processing"].includes(o.fulfillment_status)) throw new HttpError("ออเดอร์นี้อยู่ในสถานะที่ไม่สามารถส่งเติมได้");
       await env.DB.prepare("UPDATE orders SET fulfillment_status='sending',order_status='processing',provider_reference=?,updated_at=datetime('now') WHERE id=? AND payment_status='approved'").bind(o.order_no,oid).run();
       let response;
@@ -558,8 +559,13 @@ async function api(request, env) {
         return json({success:true,provider_order_id:providerId,provider_status:info.status||"pending"});
       }
       if (response.status===409 || result.code==="DUPLICATE_REFERENCE" || result.code==="duplicate_reference") {
-        await env.DB.prepare("UPDATE orders SET provider_order_id=?,fulfillment_status='processing',order_status='processing',admin_note='พบเลขอ้างอิงเดิม กำลังตรวจสอบสถานะ',updated_at=datetime('now') WHERE id=?").bind(providerId?String(providerId):null,oid).run();
-        return json({success:true,provider_order_id:providerId,provider_status:info.status||"processing",duplicate_reference:true});
+        const oldStatus=String(info.status||"").toLowerCase();
+        const alreadyDone=oldStatus==="success" || oldStatus==="completed";
+        const alreadyFailed=oldStatus==="canceled" || oldStatus==="cancelled" || oldStatus==="failed";
+        await env.DB.prepare("UPDATE orders SET provider_order_id=?,fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note='พบเลขอ้างอิงเดิมจาก 24Term กำลังใช้สถานะเดิม',updated_at=datetime('now') WHERE id=?")
+          .bind(providerId?String(providerId):null,alreadyDone?"completed":alreadyFailed?"failed":"processing",alreadyDone?"completed":alreadyFailed?"failed":"processing",alreadyDone?"completed":"",oid).run();
+        const refund=alreadyFailed?await issueRefund(env,oid):null;
+        return json({success:true,provider_order_id:providerId,provider_status:alreadyDone?"success":alreadyFailed?"canceled":oldStatus||"processing",duplicate_reference:true,refund:refund?.refunded?{amount_satang:refund.amount_satang}:null});
       }
       const rejectionCodes=["TOPUP_REJECTED","PRODUCT_NOT_FOUND","PACKAGE_NOT_FOUND","VALIDATION_ERROR","PROVIDER_NOT_SUPPORTED"];
       if(rejectionCodes.includes(String(result.code||"")) || (response.status===409 && String(info.status||"").toLowerCase()==="canceled")){
