@@ -542,7 +542,7 @@ async function api(request, env) {
         response = await fetch("https://24term.in.th/api/v1/topup",{
           method:"POST",headers:{"X-API-Key":env["TERM24_API_KEY"],"Content-Type":"application/json"},
           body:JSON.stringify({product_code:o.provider_product_code,package_id:o.provider_package_id,uid:o.player_id,reference:o.order_no}),
-          signal:AbortSignal.timeout(15000)
+          signal:AbortSignal.timeout(30000)
         });
       } catch(e) {
         await env.DB.prepare("UPDATE orders SET fulfillment_status='unknown',admin_note='ไม่สามารถยืนยันผลตอบกลับได้ กรุณาตรวจสอบโดยใช้เลขอ้างอิงเดิม',updated_at=datetime('now') WHERE id=?").bind(oid).run();
@@ -560,6 +560,14 @@ async function api(request, env) {
       if (response.status===409 || result.code==="DUPLICATE_REFERENCE" || result.code==="duplicate_reference") {
         await env.DB.prepare("UPDATE orders SET provider_order_id=?,fulfillment_status='processing',order_status='processing',admin_note='พบเลขอ้างอิงเดิม กำลังตรวจสอบสถานะ',updated_at=datetime('now') WHERE id=?").bind(providerId?String(providerId):null,oid).run();
         return json({success:true,provider_order_id:providerId,provider_status:info.status||"processing",duplicate_reference:true});
+      }
+      const rejectionCodes=["TOPUP_REJECTED","PRODUCT_NOT_FOUND","PACKAGE_NOT_FOUND","VALIDATION_ERROR","PROVIDER_NOT_SUPPORTED"];
+      if(rejectionCodes.includes(String(result.code||"")) || (response.status===409 && String(info.status||"").toLowerCase()==="canceled")){
+        await env.DB.prepare("UPDATE orders SET provider_order_id=?,fulfillment_status='failed',order_status='failed',admin_note=?,updated_at=datetime('now') WHERE id=?")
+          .bind(providerId?String(providerId):null,"24Term rejected: "+String(result.code||info.status||"canceled"),oid).run();
+        const refund=await issueRefund(env,oid);
+        await audit(env,admin.id,"fulfillment.24term_rejected","order",oid,{code:result.code||null,refund:!!refund.refunded});
+        return json({success:true,provider_status:"failed",refund:refund.refunded?{amount_satang:refund.amount_satang}:null});
       }
       await env.DB.prepare("UPDATE orders SET fulfillment_status='unknown',admin_note='ผู้ให้บริการตอบกลับไม่ชัดเจน กรุณาตรวจสอบก่อนทำรายการซ้ำ',updated_at=datetime('now') WHERE id=?").bind(oid).run();
       console.error("24term_response",response.status,result.code||"unknown");
@@ -782,6 +790,18 @@ async function api(request, env) {
       if(!result[0].meta.changes) throw new HttpError("ออเดอร์นี้ได้รับเครดิตคืนแล้ว หรือไม่เข้าเงื่อนไข",409);
       await audit(env,admin.id,"order.refund","order",oid);
       return json({success:true,refunded_satang:o.total_satang});
+    }
+    if (path==="/api/admin/integrations/24term/products/detail" && method==="GET") {
+      if (!env["TERM24_API_KEY"]) throw new HttpError("ยังไม่ได้ตั้งค่า 24Term API Key",503);
+      const productCode=String(url.searchParams.get("product_code")||"").trim();
+      if(!productCode || productCode.length>40 || !/^[A-Za-z0-9_-]+$/.test(productCode)) throw new HttpError("รหัสเกมจากผู้ให้บริการไม่ถูกต้อง");
+      const res=await fetch("https://24term.in.th/api/v1/products/detail?product_code="+encodeURIComponent(productCode),{headers:{"X-API-Key":env["TERM24_API_KEY"]},signal:AbortSignal.timeout(12000)});
+      let data={};try{data=await res.json()}catch{}
+      if(!res.ok || data.success!==true || !data.data?.product || !Array.isArray(data.data.product_detail)){
+        console.error("24term_product_detail_failed",res.status,data.code||"unknown");
+        throw new HttpError("ไม่สามารถดึงแพ็กเกจของเกมนี้จากผู้ให้บริการได้",502);
+      }
+      return json({success:true,product:{product_code:String(data.data.product.product_code),name:data.data.product.name,image:data.data.product.image||"",description:data.data.product.description||""},packages:data.data.product_detail.map(p=>({package_id:String(p.package_id),name:p.name,price:Number(p.price)}))});
     }
     if (path==="/api/admin/integrations/24term/products" && method==="GET") {
       if (!env["TERM24_API_KEY"]) throw new HttpError("ยังไม่ได้ตั้งค่า 24Term API Key",503);
