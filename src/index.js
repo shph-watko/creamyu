@@ -207,6 +207,18 @@ async function decryptPlayerData(env, value) {
   const plain = await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(parts[1])},key,unb64(parts[2]));
   return JSON.parse(new TextDecoder().decode(plain));
 }
+async function issueRefund(env, orderId) {
+  const order=await env.DB.prepare("SELECT id,user_id,total_satang FROM orders WHERE id=? AND payment_status='approved' AND fulfillment_status='failed'").bind(orderId).first();
+  if(!order) return {refunded:false,amount_satang:0};
+  const reference="refund:"+orderId;
+  const rows=await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO wallet_transactions(id,user_id,type,amount_satang,status,reference,description) SELECT ?,user_id,'refund',total_satang,'completed',?,'คืนเครดิตอัตโนมัติจากออเดอร์ที่เติมไม่สำเร็จ' FROM orders WHERE id=? AND payment_status='approved' AND fulfillment_status='failed'")
+      .bind(randomId(),reference,orderId),
+    env.DB.prepare("UPDATE wallets SET balance_satang=balance_satang+(SELECT amount_satang FROM wallet_transactions WHERE reference=?),updated_at=datetime('now') WHERE user_id=? AND changes()=1")
+      .bind(reference,order.user_id)
+  ]);
+  return {refunded:!!rows[0].meta.changes,amount_satang:rows[0].meta.changes?order.total_satang:0};
+}
 function satang(v) {
   const n = Number(v);
   if (!Number.isInteger(n) || n < 0 || n > 100000000) throw new HttpError("กรุณาตรวจสอบราคาสินค้า");
@@ -518,8 +530,10 @@ async function api(request, env) {
       const result = await env.DB.prepare("UPDATE orders SET fulfillment_status=?,order_status=?,admin_note=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,updated_at=datetime('now') WHERE id=? AND payment_status='approved' AND order_status NOT IN ('completed','cancelled')")
         .bind(b.status,b.status==="processing"?"processing":b.status,String(b.note||"").slice(0,500),b.status,oid).run();
       if (!result.meta.changes) throw new HttpError("ไม่สามารถเปลี่ยนสถานะออเดอร์นี้ได้",409);
-      await audit(env,admin.id,"fulfillment."+b.status,"order",oid);
-      return json({success:true});
+      let refund=null;
+      if(b.status==="failed") refund=await issueRefund(env,oid);
+      await audit(env,admin.id,"fulfillment."+b.status,"order",oid,{refund:!!refund?.refunded});
+      return json({success:true,refund:refund?.refunded?{amount_satang:refund.amount_satang}:null});
     }
     const topup = path.match(/^\/api\/admin\/orders\/([^/]+)\/24term$/);
     if (topup && method === "POST") {
@@ -572,7 +586,8 @@ async function api(request, env) {
       const done = status==="completed" || status==="success", failed = status==="failed" || status==="canceled" || status==="cancelled";
       await env.DB.prepare("UPDATE orders SET fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note=?,updated_at=datetime('now') WHERE id=?")
         .bind(done?"completed":failed?"failed":"processing",done?"completed":failed?"failed":"processing",done?"completed":"", "24Term status: "+(status||"unknown"),oid).run();
-      return json({success:true,provider_status:status||"unknown"});
+      const refund=failed?await issueRefund(env,oid):null;
+      return json({success:true,provider_status:status||"unknown",refund:refund?.refunded?{amount_satang:refund.amount_satang}:null});
     }
     if (path === "/api/admin/games" && method === "GET") {
       const rows = await env.DB.prepare("SELECT * FROM games ORDER BY sort_order,id").all();
