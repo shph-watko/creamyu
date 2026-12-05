@@ -31,6 +31,9 @@
       "bucket_name": "creamyu-assets"
     }
   ],
+  "vars": {
+    "GOOGLE_CLIENT_ID": "104845859871-eo0h6opjd7m0ia63gq1fppagkmf7dhmt.apps.googleusercontent.com"
+  },
   "triggers": {
     "crons": ["*/5 * * * *"]
   }
