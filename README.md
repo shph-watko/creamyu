@@ -18,7 +18,7 @@
 Set these through Cloudflare Worker settings or `npx wrangler secret put NAME`:
 - `BOOTSTRAP_ADMIN_KEY` — one-time key for creating the first store administrator
 - `THUNDER_API_KEY` — Thunder QR generation API key
-- `24TERM_API_KEY` — 24Term game top-up API key
+- `TERM24_API_KEY` — 24Term game top-up API key
 
 Optional Worker variable:
 - `GOOGLE_CLIENT_ID` — Google OAuth Web client ID
