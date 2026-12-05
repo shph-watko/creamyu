@@ -818,12 +818,40 @@ async function api(request, env) {
       await env.DB.prepare("UPDATE games SET slug=?,name=?,description=?,image_url=?,is_featured=?,is_active=?,updated_at=datetime('now') WHERE id=?").bind(slug,name,String(b.description||"").slice(0,300),String(b.image_url||"").slice(0,500),b.is_featured?1:0,b.is_active===false?0:1,gid).run();
       await audit(env,admin.id,"game.update","game",gid); return json({success:true});
     }
+    if (gameAdmin && method==="DELETE") {
+      const gid=decodeURIComponent(gameAdmin[1]);
+      const game=await env.DB.prepare("SELECT id,name FROM games WHERE id=?").bind(gid).first();
+      if(!game) throw new HttpError("ไม่พบเกมที่ต้องการลบ",404);
+      const refs=await env.DB.prepare("SELECT (SELECT COUNT(*) FROM orders WHERE game_id=?) AS game_orders,(SELECT COUNT(*) FROM orders o JOIN packages p ON p.id=o.package_id WHERE p.game_id=?) AS package_orders").bind(gid,gid).first();
+      const orderCount=Number(refs?.game_orders||0)+Number(refs?.package_orders||0);
+      if(orderCount>0) throw new HttpError("ไม่สามารถลบเกมนี้ได้ เนื่องจากมีประวัติคำสั่งซื้อ "+orderCount+" รายการ เพื่อรักษาประวัติการซื้อ กรุณาปิดขายเกมแทน",409);
+      const packageCount=await env.DB.prepare("SELECT COUNT(*) AS total FROM packages WHERE game_id=?").bind(gid).first();
+      const fieldCount=await env.DB.prepare("SELECT COUNT(*) AS total FROM game_input_fields WHERE game_id=?").bind(gid).first();
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM packages WHERE game_id=?").bind(gid),
+        env.DB.prepare("DELETE FROM game_input_fields WHERE game_id=?").bind(gid),
+        env.DB.prepare("DELETE FROM games WHERE id=?").bind(gid)
+      ]);
+      await audit(env,admin.id,"game.delete","game",gid,{name:game.name,packages_deleted:Number(packageCount?.total||0),fields_deleted:Number(fieldCount?.total||0)});
+      return json({success:true,deleted_packages:Number(packageCount?.total||0),deleted_fields:Number(fieldCount?.total||0)});
+    }
     const packageList=path.match(/^\/api\/admin\/games\/([^/]+)\/packages$/);
     if (packageList && method==="GET") {
       const rows=await env.DB.prepare("SELECT * FROM packages WHERE game_id=? ORDER BY sort_order,id").bind(decodeURIComponent(packageList[1])).all();
       return json({success:true,packages:(rows.results||[]).map(p=>Object.assign({},p,{active:!!p.active}))});
     }
     const packageRoute=path.match(/^\/api\/admin\/games\/([^/]+)\/packages(?:\/([^/]+))?$/);
+    if (packageRoute && packageRoute[2] && method==="DELETE") {
+      const gid=decodeURIComponent(packageRoute[1]),pid=decodeURIComponent(packageRoute[2]);
+      const pkg=await env.DB.prepare("SELECT id,name FROM packages WHERE id=? AND game_id=?").bind(pid,gid).first();
+      if(!pkg) throw new HttpError("ไม่พบแพ็กเกจที่ต้องการลบ",404);
+      const refs=await env.DB.prepare("SELECT COUNT(*) AS total FROM orders WHERE package_id=?").bind(pid).first();
+      const orderCount=Number(refs?.total||0);
+      if(orderCount>0) throw new HttpError("ไม่สามารถลบแพ็กเกจนี้ได้ เนื่องจากมีประวัติคำสั่งซื้อ "+orderCount+" รายการ เพื่อรักษาประวัติการซื้อ กรุณาปิดใช้งานแพ็กเกจแทน",409);
+      await env.DB.prepare("DELETE FROM packages WHERE id=? AND game_id=?").bind(pid,gid).run();
+      await audit(env,admin.id,"package.delete","package",pid,{game_id:gid,name:pkg.name});
+      return json({success:true});
+    }
     if (packageRoute && ["POST","PUT"].includes(method)) {
       const gid=decodeURIComponent(packageRoute[1]), pid=packageRoute[2]?decodeURIComponent(packageRoute[2]):randomId(), b=await readJson(request), name=String(b.name||"").trim().slice(0,100);
       if (!name) throw new HttpError("กรุณากรอกชื่อแพ็กเกจ");
