@@ -41,6 +41,22 @@ export const APP_HTML = String.raw`<!doctype html>
 .announcement-attachment{border:1px solid var(--line);border-radius:14px;padding:12px;margin:12px 0;background:#fff}
 .announcement-attachment iframe{display:block;width:100%;height:min(68vh,720px);border:0;border-radius:9px;background:#f5f5f5}
 .announcement-attachment img{display:block;max-width:100%;max-height:70vh;object-fit:contain;margin:8px auto;border-radius:9px}
+
+.pdf-viewer{margin-top:9px;border:1px solid #e9e3ea;border-radius:14px;overflow:hidden;background:#f7f6f8}
+.pdf-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px;background:#fff;border-bottom:1px solid #e9e3ea}
+.pdf-page-controls,.pdf-zoom-controls{display:flex;align-items:center;gap:6px}
+.pdf-control{width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #e9e1e8;border-radius:9px;background:#fff;color:#8f5878}
+.pdf-control:disabled{opacity:.45}
+.pdf-page-input{width:48px;height:34px;border:1px solid #e9e1e8;border-radius:8px;text-align:center;font:inherit;color:#453b49;padding:3px}
+.pdf-zoom-label{min-width:48px;text-align:center;font-size:13px;font-variant-numeric:tabular-nums;color:#493d4b}
+.pdf-fit-control{height:34px;padding:0 10px;border:1px solid #eadde5;border-radius:9px;background:#fbf2f7;color:#945d7b;font:inherit;font-size:12px}
+.pdf-viewer-status{padding:8px 12px;text-align:center;color:#847b87;font-size:12px;background:#f7f6f8}
+.pdf-viewer-status:empty{display:none}
+.pdf-stage{height:min(68vh,760px);min-height:280px;overflow:auto;overscroll-behavior:contain;background:#e9e8ec;padding:12px 8px}
+.pdf-canvas-wrap{width:max-content;min-width:100%;display:flex;justify-content:center}
+.pdf-canvas-wrap canvas{display:block;max-width:none;background:#fff;box-shadow:0 2px 10px rgba(30,25,35,.16)}
+@media(max-width:520px){.pdf-toolbar{justify-content:center}.pdf-page-controls,.pdf-zoom-controls{justify-content:center}.pdf-stage{height:62vh;min-height:260px;padding:10px 6px}}
+
 @media(max-width:760px){
  body{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
  .bottom-nav{position:fixed;z-index:45;left:12px;right:12px;bottom:calc(9px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(4,1fr);align-items:center;gap:3px;padding:8px 6px;border:1px solid rgba(255,255,255,.8);border-radius:24px;background:rgba(255,255,255,.84);backdrop-filter:blur(22px) saturate(1.35);-webkit-backdrop-filter:blur(22px) saturate(1.35);box-shadow:0 9px 30px rgba(52,34,48,.14)}
@@ -237,7 +253,102 @@ function goToGames(){if(location.pathname!=='/'){go('home');setTimeout(()=>docum
 function menuGo(page){closeModal();go(page)}
 function showMoreMenu(){const links=[['announcements','fa-bullhorn','ประกาศ'],['wallet','fa-wallet','กระเป๋าเครดิต'],['orders','fa-receipt','ประวัติออเดอร์'],['account','fa-user','บัญชีของฉัน'],['agent','fa-store','สมัครตัวแทน']];if(state.user&&state.user.role==='admin')links.push(['admin','fa-screwdriver-wrench','จัดการร้าน']);const rows=links.map(x=>'<button class="btn btn-outline" style="width:100%;justify-content:flex-start;margin:4px 0" onclick="menuGo(\''+x[0]+'\')"><i class="fa-solid '+x[1]+'" style="width:22px"></i>'+x[2]+'</button>').join('');showModal('<h2>เมนูเพิ่มเติม</h2><p class="modal-desc">เลือกส่วนที่ต้องการเข้าใช้งาน</p>'+rows+(state.user?'<button class="btn btn-danger" style="width:100%;margin-top:8px" onclick="closeModal();logout()"><i class="fa-solid fa-right-from-bracket"></i> ออกจากระบบ</button>':'<button class="btn btn-primary" style="width:100%;margin-top:8px" onclick="menuGo(\'signin\')">เข้าสู่ระบบ</button>'))}
 async function announcementsPage(){app.innerHTML='<div class="page-shell"><div class="wrap"><div class="content-card"><div class="section-head"><div><div class="section-kicker">CREAMYU</div><h2>ประกาศ</h2><p class="section-sub">ข่าวสารและรายละเอียดจากร้านค้า</p></div></div><div id="public-announcements"><div class="empty">กำลังโหลดประกาศ...</div></div></div></div></div>';try{const d=await api('/api/announcements');const box=document.getElementById('public-announcements');if(!box)return;box.innerHTML=d.announcements.length?d.announcements.map(x=>'<button class="announce-list-item" style="display:block;width:100%;text-align:left" onclick="openAnnouncement(\''+esc(x.id)+'\')"><strong>'+esc(x.title)+'</strong><div class="help" style="margin-top:5px">'+esc(x.updated_at||x.created_at||'')+'</div><span class="text-link" style="display:inline-block;margin-top:7px">อ่านประกาศ <i class="fa-solid fa-arrow-right"></i></span></button>').join(''):'<div class="empty">ยังไม่มีประกาศในขณะนี้</div>'}catch(e){document.getElementById('public-announcements').textContent='ไม่สามารถโหลดประกาศได้'}}
-async function openAnnouncement(id){try{const d=await api('/api/announcements/'+encodeURIComponent(id)),a=d.announcement,files=d.attachments||[];const fileHtml=files.map(x=>{const url='/api/announcement-files/'+encodeURIComponent(x.id);let preview='';if(x.mime_type==='application/pdf')preview='<iframe loading="lazy" title="'+esc(x.file_name)+'" src="'+url+'"></iframe>';else if(String(x.mime_type||'').startsWith('image/'))preview='<img loading="lazy" src="'+url+'" alt="'+esc(x.file_name)+'">';else preview='<div class="notice-box">ไฟล์นี้ไม่รองรับการแสดงตัวอย่างในเบราว์เซอร์ กรุณาดาวน์โหลดเพื่อเปิดดู</div>';return '<div class="announcement-attachment"><strong>'+esc(x.file_name)+'</strong>'+preview+'<a class="btn btn-soft btn-small" style="margin-top:9px" href="'+url+'?download=1"><i class="fa-solid fa-download"></i> ดาวน์โหลด</a></div>'}).join('');showModal('<div class="section-kicker">ประกาศจาก CREAMYU</div><h2>'+esc(a.title)+'</h2><div class="help" style="margin-bottom:15px">'+esc(a.updated_at||a.created_at||'')+'</div><div class="announce-preview">'+a.html_content+'</div>'+(files.length?'<h3 style="margin-top:20px">เอกสารแนบ</h3>'+fileHtml:''));document.querySelector('#modal-root .modal').style.width='min(900px,100%)'}catch(e){notify(e.message)}}
+async function openAnnouncement(id){
+ try{
+  const d=await api('/api/announcements/'+encodeURIComponent(id)),a=d.announcement,files=d.attachments||[];
+  const fileHtml=files.map(x=>{
+   const url='/api/announcement-files/'+encodeURIComponent(x.id);
+   let preview='';
+   if(x.mime_type==='application/pdf'){
+    const vid='creamyu-pdf-'+x.id;
+    preview='<div class="pdf-viewer" id="'+vid+'" data-pdf-url="'+url+'">'+
+     '<div class="pdf-toolbar">'+
+      '<div class="pdf-page-controls"><button type="button" class="pdf-control" aria-label="หน้าก่อนหน้า" onclick="creamyuPdfPage(\''+vid+'\',-1)"><i class="fa-solid fa-chevron-left"></i></button>'+
+      '<input class="pdf-page-input" id="'+vid+'-page" type="number" min="1" value="1" aria-label="เลขหน้า" onchange="creamyuPdfGoPage(\''+vid+'\',this.value)">'+
+      '<span id="'+vid+'-pages">/ --</span><button type="button" class="pdf-control" aria-label="หน้าถัดไป" onclick="creamyuPdfPage(\''+vid+'\',1)"><i class="fa-solid fa-chevron-right"></i></button></div>'+
+      '<div class="pdf-zoom-controls"><button type="button" class="pdf-control" aria-label="ซูมออก" onclick="creamyuPdfZoom(\''+vid+'\',-10)"><i class="fa-solid fa-minus"></i></button>'+
+      '<strong class="pdf-zoom-label" id="'+vid+'-zoom">100%</strong>'+
+      '<button type="button" class="pdf-control" aria-label="ซูมเข้า" onclick="creamyuPdfZoom(\''+vid+'\',10)"><i class="fa-solid fa-plus"></i></button>'+
+      '<button type="button" class="pdf-fit-control" onclick="creamyuPdfFit(\''+vid+'\')">พอดีหน้าจอ</button></div>'+
+     '</div><div class="pdf-viewer-status" id="'+vid+'-status">กำลังเตรียมตัวอ่าน PDF...</div>'+
+     '<div class="pdf-stage" id="'+vid+'-stage"><div class="pdf-canvas-wrap" id="'+vid+'-canvas"></div></div></div>';
+   }else if(String(x.mime_type||'').startsWith('image/'))preview='<img loading="lazy" src="'+url+'" alt="'+esc(x.file_name)+'">';
+   else preview='<div class="notice-box">ไฟล์นี้ไม่รองรับการแสดงตัวอย่างในเบราว์เซอร์ กรุณาดาวน์โหลดเพื่อเปิดดู</div>';
+   return '<div class="announcement-attachment"><strong>'+esc(x.file_name)+'</strong>'+preview+'<a class="btn btn-soft btn-small" style="margin-top:9px" href="'+url+'?download=1"><i class="fa-solid fa-download"></i> ดาวน์โหลด</a></div>';
+  }).join('');
+  showModal('<div class="section-kicker">ประกาศจาก CREAMYU</div><h2>'+esc(a.title)+'</h2><div class="help" style="margin-bottom:15px">'+esc(a.updated_at||a.created_at||'')+'</div><div class="announce-preview">'+a.html_content+'</div>'+(files.length?'<h3 style="margin-top:20px">เอกสารแนบ</h3>'+fileHtml:''));
+  document.querySelector('#modal-root .modal').style.width='min(960px,100%)';
+  files.filter(x=>x.mime_type==='application/pdf').forEach(x=>creamyuPdfLoad('creamyu-pdf-'+x.id,'/api/announcement-files/'+encodeURIComponent(x.id)));
+ }catch(e){notify(e.message)}
+}
+window.CREAMYU_PDF_VIEWERS=window.CREAMYU_PDF_VIEWERS||{};
+async function creamyuPdfLibrary(){
+ if(window.CREAMYU_PDFJS)return window.CREAMYU_PDFJS;
+ if(!window.__creamYuPdfReadyWait){
+  window.__creamYuPdfReadyWait=new Promise((resolve,reject)=>{
+   const started=Date.now();
+   const check=()=>{if(window.CREAMYU_PDFJS){resolve(window.CREAMYU_PDFJS);return}if(Date.now()-started>20000){reject(new Error('โหลดระบบอ่าน PDF ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่'));return}setTimeout(check,120)};
+   check();
+  });
+ }
+ return window.__creamYuPdfReadyWait;
+}
+async function creamyuPdfLoad(id,url){
+ const host=document.getElementById(id),status=document.getElementById(id+'-status');if(!host||!status)return;
+ const state={id,url,pdf:null,page:1,zoom:1,fitScale:1,renderTask:null};window.CREAMYU_PDF_VIEWERS[id]=state;
+ status.textContent='กำลังโหลดเอกสาร PDF...';
+ try{
+  const pdfjs=await creamyuPdfLibrary();
+  const response=await fetch(url,{credentials:'same-origin',cache:'no-store'});
+  if(!response.ok)throw new Error('ไม่สามารถเปิดเอกสารได้ ('+response.status+')');
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  if(bytes.length<5||new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-')throw new Error('ไฟล์ที่ได้รับไม่ใช่เอกสาร PDF ที่ถูกต้อง');
+  const task=pdfjs.getDocument({data:bytes,isEvalSupported:false,enableXfa:false});
+  state.loadingTask=task;state.pdf=await task.promise;
+  const pageCount=document.getElementById(id+'-pages');if(pageCount)pageCount.textContent='/ '+state.pdf.numPages;
+  const input=document.getElementById(id+'-page');if(input){input.max=state.pdf.numPages;input.value=1}
+  await creamyuPdfRender(id);
+ }catch(error){
+  console.error('creamyu_pdf_preview_failed',error);
+  if(status)status.textContent=error.message||'ไม่สามารถแสดงตัวอย่าง PDF ได้';
+ }
+}
+async function creamyuPdfRender(id){
+ const s=window.CREAMYU_PDF_VIEWERS[id],stage=document.getElementById(id+'-stage'),canvasBox=document.getElementById(id+'-canvas'),status=document.getElementById(id+'-status');
+ if(!s?.pdf||!stage||!canvasBox)return;
+ try{
+  if(s.renderTask){try{s.renderTask.cancel()}catch{}s.renderTask=null}
+  const page=await s.pdf.getPage(s.page),raw=page.getViewport({scale:1});
+  const available=Math.max(180,stage.clientWidth-24);
+  s.fitScale=available/raw.width;
+  const viewport=page.getViewport({scale:s.fitScale*s.zoom});
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{alpha:false});
+  canvas.width=Math.ceil(viewport.width*dpr);canvas.height=Math.ceil(viewport.height*dpr);
+  canvas.style.width=Math.ceil(viewport.width)+'px';canvas.style.height=Math.ceil(viewport.height)+'px';
+  canvas.setAttribute('role','img');canvas.setAttribute('aria-label','เอกสาร PDF หน้า '+s.page);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  canvasBox.replaceChildren(canvas);
+  if(status)status.textContent='กำลังแสดงหน้า '+s.page+' จาก '+s.pdf.numPages;
+  const task=page.render({canvasContext:ctx,viewport});s.renderTask=task;
+  await task.promise;if(s.renderTask===task)s.renderTask=null;
+  if(status)status.textContent='';
+  const input=document.getElementById(id+'-page');if(input)input.value=s.page;
+  const zoom=document.getElementById(id+'-zoom');if(zoom)zoom.textContent=Math.round(s.zoom*100)+'%';
+ }catch(error){
+  if(error?.name==='RenderingCancelledException')return;
+  console.error('creamyu_pdf_render_failed',error);
+  if(status)status.textContent='แสดงหน้าเอกสารไม่สำเร็จ กรุณาลองใหม่';
+ }
+}
+function creamyuPdfZoom(id,delta){
+ const s=window.CREAMYU_PDF_VIEWERS[id];if(!s?.pdf)return;
+ s.zoom=Math.max(.5,Math.min(3,s.zoom+delta/100));creamyuPdfRender(id);
+}
+function creamyuPdfFit(id){const s=window.CREAMYU_PDF_VIEWERS[id];if(!s?.pdf)return;s.zoom=1;creamyuPdfRender(id)}
+function creamyuPdfPage(id,delta){const s=window.CREAMYU_PDF_VIEWERS[id];if(!s?.pdf)return;s.page=Math.max(1,Math.min(s.pdf.numPages,s.page+delta));creamyuPdfRender(id)}
+function creamyuPdfGoPage(id,value){const s=window.CREAMYU_PDF_VIEWERS[id];if(!s?.pdf)return;const n=Number(value);if(!Number.isInteger(n))return;s.page=Math.max(1,Math.min(s.pdf.numPages,n));creamyuPdfRender(id)}
+
 async function loadAdminAnnouncements(){const box=document.getElementById('admin-announcements-list');if(!box)return;try{const d=await api('/api/admin/announcements');box.innerHTML=d.announcements.length?d.announcements.map(x=>'<div class="contact-card" style="margin:9px 0"><div><strong>'+esc(x.title)+'</strong><div class="help">'+(x.active?'เผยแพร่แล้ว':'ฉบับร่าง')+' · ไฟล์แนบ '+Number(x.attachment_count||0)+' รายการ</div></div><div style="display:flex;gap:6px"><button class="btn btn-soft btn-small" onclick="announcementEditor(\''+esc(x.id)+'\')">แก้ไข</button><button class="btn btn-danger btn-small" onclick="deleteAnnouncement(\''+esc(x.id)+'\')">ลบ</button></div></div>').join(''):'<div class="empty">ยังไม่มีประกาศ</div>'}catch(e){box.textContent='โหลดประกาศไม่ได้'}}
 let editingAnnouncementId='';
 async function announcementEditor(id){let a={title:'',html_content:'',active:0},files=[];if(id){const d=await api('/api/admin/announcements/'+encodeURIComponent(id));a=d.announcement;files=d.attachments||[]}editingAnnouncementId=id||'';const attachments=files.map(x=>'<div class="contact-card" style="padding:10px;margin:7px 0"><div><strong>'+esc(x.file_name)+'</strong><div class="help">'+(Number(x.file_size||0)/1024/1024).toFixed(2)+' MB</div></div><button class="btn btn-danger btn-small" onclick="deleteAnnouncementAttachment(\''+esc(x.id)+'\')">ลบไฟล์</button></div>').join('');showModal('<h2>'+(id?'แก้ไขประกาศ':'เพิ่มประกาศ')+'</h2><form id="announcement-form"><div class="field"><label>หัวข้อประกาศ</label><input name="title" required maxlength="160" value="'+esc(a.title)+'"></div><div class="field"><label>จัดรูปแบบข้อความ</label><div class="announce-toolbar"><button type="button" title="ตัวหนา" onmousedown="event.preventDefault()" onclick="announceCommand(\'bold\')"><b>B</b></button><button type="button" title="ตัวเอียง" onmousedown="event.preventDefault()" onclick="announceCommand(\'italic\')"><i>I</i></button><button type="button" title="ขีดเส้นใต้" onmousedown="event.preventDefault()" onclick="announceCommand(\'underline\')"><u>U</u></button><button type="button" title="หัวข้อ" onmousedown="event.preventDefault()" onclick="announceCommand(\'formatBlock\',\'h2\')">H</button><button type="button" title="รายการหัวข้อ" onmousedown="event.preventDefault()" onclick="announceCommand(\'insertUnorderedList\')"><i class="fa-solid fa-list-ul"></i></button><button type="button" title="รายการลำดับ" onmousedown="event.preventDefault()" onclick="announceCommand(\'insertOrderedList\')"><i class="fa-solid fa-list-ol"></i></button><button type="button" title="ลิงก์" onmousedown="event.preventDefault()" onclick="announceLink()"><i class="fa-solid fa-link"></i></button><button type="button" title="เส้นคั่น" onmousedown="event.preventDefault()" onclick="announceCommand(\'insertHorizontalRule\')"><i class="fa-solid fa-minus"></i></button><button type="button" onclick="toggleAnnouncementHtml()">HTML</button><button type="button" onclick="previewAnnouncement()"><i class="fa-regular fa-eye"></i> พรีวิว</button></div><div id="announce-editor" class="announce-editor" contenteditable="true">'+(a.html_content||'')+'</div><textarea id="announce-html" style="display:none;width:100%;min-height:240px;border:1px solid var(--line);border-radius:0 0 13px 13px;padding:13px;font-family:monospace" spellcheck="false"></textarea></div><div id="announce-preview" class="announce-preview" style="display:none;margin-top:12px"></div><div class="field"><label>แนบไฟล์เอกสาร</label><input id="announce-files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"><span class="help">รองรับ PDF, รูปภาพ, Word, Excel, PowerPoint, TXT และ CSV ขนาดไม่เกิน 20 MB ต่อไฟล์ · บันทึกประกาศก่อนแนบไฟล์</span></div><div id="announce-attachments">'+(attachments||'<div class="help">ยังไม่มีไฟล์แนบ</div>')+'</div><label class="check-line"><input type="checkbox" name="active" '+(a.active?'checked':'')+'> เผยแพร่ให้ลูกค้าเห็น</label><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" type="submit">บันทึกประกาศ</button><button class="btn btn-outline" type="button" onclick="uploadAnnouncementFiles()">อัปโหลดไฟล์ที่เลือก</button></div></form>');const modal=document.querySelector('#modal-root .modal');modal.style.width='min(900px,100%)';document.getElementById('announcement-form').onsubmit=saveAnnouncement}
@@ -446,6 +557,12 @@ async function import24ProductPackages(code){
 function scrollToHow(){document.getElementById('how')?.scrollIntoView({behavior:'smooth'})}function scrollToContact(){document.getElementById('contact')?.scrollIntoView({behavior:'smooth'})}
 async function render(page){updateNav();if(page==='home')home();else if(page==='signin')signIn();else if(page==='signup')signUp();else if(page==='terms'||page==='privacy')legal(page);else if(page==='orders')orders();else if(page==='account')account();else if(page==='wallet')walletPage();else if(page==='agent')agentPage();else if(page==='admin')admin();else if(page==='announcements')announcementsPage();else home()}
 init();
+</script>
+<script type="module">
+import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.mjs";
+pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.mjs";
+window.CREAMYU_PDFJS = pdfjsLib;
+window.dispatchEvent(new Event("creamyu-pdfjs-ready"));
 </script>
 </body>
 </html>`;
