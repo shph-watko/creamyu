@@ -186,38 +186,30 @@ function toB64(bytes) {
   for (let i=0;i<bytes.length;i+=size) out += String.fromCharCode(...bytes.subarray(i, Math.min(i+size,bytes.length)));
   return btoa(out);
 }
-async function encryptPlayerData(env, value) {
+async function encryptPlayerData(env, value, fields) {
   if (!value || !Object.keys(value).length) return "";
+  const hasSensitiveValue=(fields||[]).some(f=>f.input_type==="password" && String(value[f.field_key]||"").length>0);
+  const payload=enc.encode(JSON.stringify(value));
+  if (!hasSensitiveValue) return "p."+b64(payload);
   const hexKey = String(env.PLAYER_DATA_ENCRYPTION_KEY || "");
-  if (!/^[0-9a-fA-F]{64}$/.test(hexKey)) throw new HttpError("ระบบจัดเก็บข้อมูลผู้เล่นยังไม่พร้อม กรุณาติดต่อแอดมิน",503);
+  if (!/^[0-9a-fA-F]{64}$/.test(hexKey)) throw new HttpError("ระบบจัดเก็บข้อมูลรหัสผ่านยังไม่พร้อม กรุณาติดต่อแอดมิน",503);
   const raw = Uint8Array.from(hexKey.match(/../g), x => parseInt(x,16));
   const key = await crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt"]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const cipher = await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc.encode(JSON.stringify(value)));
+  const cipher = await crypto.subtle.encrypt({name:"AES-GCM",iv},key,payload);
   return "v1."+b64(iv)+"."+b64(new Uint8Array(cipher));
 }
 async function decryptPlayerData(env, value) {
   if (!value) return {};
+  const parts=String(value).split(".");
+  if(parts[0]==="p" && parts.length===2) return JSON.parse(new TextDecoder().decode(unb64(parts[1])));
   const hexKey = String(env.PLAYER_DATA_ENCRYPTION_KEY || "");
   if (!/^[0-9a-fA-F]{64}$/.test(hexKey)) throw new HttpError("ไม่สามารถเปิดข้อมูลผู้เล่นได้ เนื่องจากยังไม่ได้ตั้งค่ากุญแจเข้ารหัส",503);
-  const parts = String(value).split(".");
   if (parts.length!==3 || parts[0]!=="v1") throw new HttpError("รูปแบบข้อมูลผู้เล่นไม่ถูกต้อง",500);
   const raw = Uint8Array.from(hexKey.match(/../g), x=>parseInt(x,16));
   const key = await crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["decrypt"]);
   const plain = await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(parts[1])},key,unb64(parts[2]));
   return JSON.parse(new TextDecoder().decode(plain));
-}
-async function issueRefund(env, orderId) {
-  const order=await env.DB.prepare("SELECT id,user_id,total_satang FROM orders WHERE id=? AND payment_status='approved' AND fulfillment_status='failed'").bind(orderId).first();
-  if(!order) return {refunded:false,amount_satang:0};
-  const reference="refund:"+orderId;
-  const rows=await env.DB.batch([
-    env.DB.prepare("INSERT OR IGNORE INTO wallet_transactions(id,user_id,type,amount_satang,status,reference,description) SELECT ?,user_id,'refund',total_satang,'completed',?,'คืนเครดิตอัตโนมัติจากออเดอร์ที่เติมไม่สำเร็จ' FROM orders WHERE id=? AND payment_status='approved' AND fulfillment_status='failed'")
-      .bind(randomId(),reference,orderId),
-    env.DB.prepare("UPDATE wallets SET balance_satang=balance_satang+(SELECT amount_satang FROM wallet_transactions WHERE reference=?),updated_at=datetime('now') WHERE user_id=? AND changes()=1")
-      .bind(reference,order.user_id)
-  ]);
-  return {refunded:!!rows[0].meta.changes,amount_satang:rows[0].meta.changes?order.total_satang:0};
 }
 function satang(v) {
   const n = Number(v);
@@ -407,7 +399,7 @@ async function api(request, env) {
       if (value.length>500) throw new HttpError("ข้อมูล"+field.label+"ยาวเกินไป");
     }
     for (const key of Object.keys(input)) if (!allowed.has(key)) throw new HttpError("พบข้อมูลผู้เล่นที่ไม่ถูกต้อง");
-    const playerDataEnc = await encryptPlayerData(env,input);
+    const playerDataEnc = await encryptPlayerData(env,input,fields.results||[]);
     const isAgent = u.agent_status==="approved";
     const price = isAgent && p.agent_price_satang>0 ? p.agent_price_satang : p.retail_price_satang;
     const oid = randomId(), no = orderNumber(), useWallet = b.pay_with_wallet===true;
