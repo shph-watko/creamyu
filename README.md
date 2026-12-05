@@ -51,3 +51,6 @@ The current implementation includes the public catalogue, username/password acco
 
 Slip verification remains manual by design. Password-type game fields require the `PLAYER_DATA_ENCRYPTION_KEY` secret before they can be configured. Provider credentials must be added before their features can be tested with live services. Review all prices, terms, privacy content, PromptPay details and game-specific input instructions before accepting real payments.
 
+
+## 24Term status checks
+Cloudflare currently reports that this account has reached the Free plan limit of five Cron Triggers across the account. Until a Cron slot is available or the account plan changes, administrators can use the “ตรวจสอบสถานะ 24Term” action in the order management panel. The Worker scheduled handler is included and can be enabled later by attaching a Cron Trigger.
