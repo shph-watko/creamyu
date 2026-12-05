@@ -31,4 +31,7 @@
       "bucket_name": "creamyu-assets"
     }
   ]
+  ,"triggers": {
+    "crons": ["*/5 * * * *"]
+  }
 }
