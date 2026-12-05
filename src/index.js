@@ -1,4 +1,5 @@
 import { APP_HTML } from "./site.js";
+import { connect } from "cloudflare:sockets";
 
 const SESSION_COOKIE = "creamyu_session";
 const SESSION_DAYS = 30;
@@ -77,12 +78,12 @@ async function currentUser(request, env) {
   const token = getCookie(request, SESSION_COOKIE);
   if (!token) return null;
   return await env.DB.prepare(
-    "SELECT u.id,u.username,u.email,u.role,u.agent_status,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') LIMIT 1"
+    "SELECT u.id,u.username,u.email,u.email_verified_at,u.role,u.agent_status,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') LIMIT 1"
   ).bind(await digest(token)).first();
 }
 function exposeUser(u) {
   if (!u) return null;
-  return { id:u.id, username:u.username, email:u.email || null, role:u.role, agent_status:u.agent_status, created_at:u.created_at };
+  return { id:u.id, username:u.username, email:u.email || null, email_verified_at:u.email_verified_at || null, email_verified:!!u.email_verified_at, role:u.role, agent_status:u.agent_status, created_at:u.created_at };
 }
 async function userRequired(request, env) {
   const u = await currentUser(request, env);
@@ -177,6 +178,102 @@ function announcementMime(file) {
   const types={pdf:"application/pdf",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",xls:"application/vnd.ms-excel",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",ppt:"application/vnd.ms-powerpoint",pptx:"application/vnd.openxmlformats-officedocument.presentationml.presentation",txt:"text/plain",csv:"text/csv"};
   const mime=types[ext];if(!mime)throw new HttpError("รองรับเฉพาะ PDF, รูปภาพ, Word, Excel, PowerPoint, TXT และ CSV");
   if(file.type&&file.type!=="application/octet-stream"&&file.type!==mime)throw new HttpError("ชนิดไฟล์ไม่ตรงกับนามสกุลไฟล์");return mime;
+}
+
+
+function smtpBase64(bytes) {
+  let binary="";
+  for(const byte of bytes) binary+=String.fromCharCode(byte);
+  return btoa(binary);
+}
+async function smtpReadReply(session) {
+  const lines=[];
+  while(true){
+    const end=session.buffer.indexOf("\r\n");
+    if(end>=0){
+      const line=session.buffer.slice(0,end);
+      session.buffer=session.buffer.slice(end+2);
+      lines.push(line);
+      if(/^\d{3} /.test(line)){
+        return {code:Number(line.slice(0,3)),text:lines.join("\n")};
+      }
+      continue;
+    }
+    let timer;
+    const result=await Promise.race([
+      session.reader.read(),
+      new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("SMTP server timeout")),12000)})
+    ]).finally(()=>clearTimeout(timer));
+    if(result.done)throw new Error("SMTP server closed the connection");
+    session.buffer+=session.decoder.decode(result.value,{stream:true});
+  }
+}
+async function smtpCommand(session,command,allowed){
+  await session.writer.write(enc.encode(command+"\r\n"));
+  const reply=await smtpReadReply(session);
+  if(!allowed.includes(reply.code))throw new Error("SMTP response "+reply.code);
+  return reply;
+}
+async function sendGmailOtp(env,to,otp) {
+  const from=emailCheck(env.GMAIL_SMTP_USER);
+  const appPassword=String(env.GMAIL_APP_PASSWORD||"").replace(/\s+/g,"");
+  if(!from||!appPassword)throw new HttpError("ยังไม่ได้ตั้งค่า Gmail SMTP User และ Gmail App Password ใน Secrets ของ Worker",503);
+  let socket,reader,writer;
+  try {
+    socket=connect({hostname:"smtp.gmail.com",port:465},{secureTransport:"on",allowHalfOpen:false});
+    await socket.opened;
+    reader=socket.readable.getReader();
+    writer=socket.writable.getWriter();
+    const session={reader,writer,decoder:new TextDecoder(),buffer:""};
+    const greeting=await smtpReadReply(session);
+    if(greeting.code!==220)throw new Error("SMTP greeting failed");
+    await smtpCommand(session,"EHLO creamyu.mywebapp.website",[250]);
+    await smtpCommand(session,"AUTH LOGIN",[334]);
+    await smtpCommand(session,smtpBase64(enc.encode(from)),[334]);
+    await smtpCommand(session,smtpBase64(enc.encode(appPassword)),[235]);
+    await smtpCommand(session,"MAIL FROM:<"+from+">",[250]);
+    await smtpCommand(session,"RCPT TO:<"+to+">",[250,251]);
+    await smtpCommand(session,"DATA",[354]);
+    const subject="รหัส OTP สำหรับผูกอีเมล CREAMYU";
+    const body="สวัสดีครับ\\n\\nรหัส OTP สำหรับยืนยันการผูกอีเมลกับบัญชี CREAMYU คือ\\n\\n"+otp+"\\n\\nรหัสนี้ใช้ได้ 10 นาที และใช้ได้เพียงครั้งเดียว\\nห้ามเปิดเผยรหัสนี้แก่ผู้อื่น หากคุณไม่ได้เป็นผู้ร้องขอ สามารถละเว้นอีเมลฉบับนี้ได้\\n\\nCREAMYU";
+    const bodyEncoded=smtpBase64(enc.encode(body)).match(/.{1,76}/g).join("\r\n");
+    const message=[
+      "From: CREAMYU <"+from+">",
+      "To: "+to,
+      "Subject: =?UTF-8?B?"+smtpBase64(enc.encode(subject))+"?=",
+      "MIME-Version: 1.0",
+      "Content-Type: text/plain; charset=UTF-8",
+      "Content-Transfer-Encoding: base64",
+      "Date: "+new Date().toUTCString(),
+      "Message-ID: <"+randomId()+"@creamyu.mywebapp.website>",
+      "",
+      bodyEncoded
+    ].join("\r\n").replace(/\r\n\./g,"\r\n..");
+    await writer.write(enc.encode(message+"\r\n.\r\n"));
+    const sent=await smtpReadReply(session);
+    if(sent.code!==250)throw new Error("SMTP message rejected");
+    await smtpCommand(session,"QUIT",[221]);
+  } catch(error) {
+    console.error("creamyu_gmail_smtp_failed",error&&error.message?error.message:"unknown");
+    if(error instanceof HttpError)throw error;
+    throw new HttpError("ส่ง OTP ทาง Gmail ไม่สำเร็จ กรุณาตรวจสอบ Gmail App Password และลองอีกครั้ง",502);
+  } finally {
+    try{if(reader)reader.releaseLock()}catch{}
+    try{if(writer)writer.releaseLock()}catch{}
+    try{if(socket)await socket.close()}catch{}
+  }
+}
+async function emailOtpHash(env,userId,email,otp) {
+  const secret=String(env.GMAIL_APP_PASSWORD||"").replace(/\s+/g,"");
+  if(!secret)throw new HttpError("ยังไม่ได้ตั้งค่า Gmail App Password ใน Worker",503);
+  const key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  return hex(await crypto.subtle.sign("HMAC",key,enc.encode(userId+"|"+email+"|"+otp)));
+}
+function sqlTimeMs(value) {
+  if(!value)return 0;
+  const text=String(value);
+  const ms=Date.parse((text.includes("T")?text:text.replace(" ","T"))+(text.endsWith("Z")?"":"Z"));
+  return Number.isFinite(ms)?ms:0;
 }
 
 async function rateKey(env, key) {
@@ -303,6 +400,64 @@ async function api(request, env) {
   if (path === "/api/auth/me" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env))});
   if (path === "/api/public-settings" && method === "GET") return json({success:true,contact_url:await setting(env,"store_contact_url")});
 
+
+  if (path === "/api/account/email/send-otp" && method === "POST") {
+    const u=await userRequired(request,env),body=await readJson(request),email=emailCheck(body.email);
+    if(!email)throw new HttpError("กรุณากรอกอีเมลที่ต้องการผูก");
+    if(u.email_verified_at)throw new HttpError("บัญชีนี้ยืนยันอีเมลแล้ว");
+    if(!env.GMAIL_SMTP_USER||!env.GMAIL_APP_PASSWORD)throw new HttpError("ระบบส่งอีเมลยังไม่ได้ตั้งค่า กรุณาติดต่อผู้ดูแลร้าน",503);
+    const duplicate=await env.DB.prepare("SELECT id FROM users WHERE email=? COLLATE NOCASE AND id<>? LIMIT 1").bind(email,u.id).first();
+    if(duplicate)throw new HttpError("อีเมลนี้ถูกผูกกับบัญชีอื่นแล้ว",409);
+    const previous=await env.DB.prepare("SELECT send_count,window_started_at,sent_at FROM email_link_otps WHERE user_id=?").bind(u.id).first();
+    const now=Date.now(),sentAt=sqlTimeMs(previous?.sent_at),windowStart=sqlTimeMs(previous?.window_started_at);
+    if(previous&&sentAt&&now-sentAt<60000)throw new HttpError("กรุณารอ 1 นาทีก่อนขอรหัสใหม่",429);
+    const sameWindow=!!(previous&&windowStart&&now-windowStart<3600000);
+    const sentCount=sameWindow?Number(previous.send_count||0):0;
+    if(sentCount>=5)throw new HttpError("ขอรหัส OTP ครบ 5 ครั้งแล้ว กรุณาลองใหม่ในอีก 1 ชั่วโมง",429);
+    const otp=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,"0");
+    const challengeId=randomId(),hash=await emailOtpHash(env,u.id,email,otp);
+    await sendGmailOtp(env,email,otp);
+    const count=sentCount+1,windowSql=sameWindow?previous.window_started_at:nowSql();
+    const expires=new Date(now+10*60*1000).toISOString().replace("T"," ").replace(/\.\d{3}Z$/,"");
+    await env.DB.prepare("INSERT INTO email_link_otps(id,user_id,email,otp_hash,attempts,send_count,window_started_at,sent_at,expires_at) VALUES(?,?,?,?,0,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET id=excluded.id,email=excluded.email,otp_hash=excluded.otp_hash,attempts=0,send_count=excluded.send_count,window_started_at=excluded.window_started_at,sent_at=excluded.sent_at,expires_at=excluded.expires_at")
+      .bind(challengeId,u.id,email,hash,count,windowSql,nowSql(),expires).run();
+    await audit(env,u.id,"account.email.otp.send","user",u.id,{email});
+    return json({success:true,challenge_id:challengeId,email,expires_in:600});
+  }
+  if (path === "/api/account/email/verify-otp" && method === "POST") {
+    const u=await userRequired(request,env),body=await readJson(request);
+    const challengeId=String(body.challenge_id||""),otp=String(body.otp||"").trim();
+    if(!/^[0-9a-f-]{36}$/i.test(challengeId)||!/^\d{6}$/.test(otp))throw new HttpError("กรุณากรอกรหัส OTP 6 หลัก");
+    if(u.email_verified_at)throw new HttpError("บัญชีนี้ยืนยันอีเมลแล้ว");
+    const challenge=await env.DB.prepare("SELECT id,email,otp_hash,attempts,expires_at FROM email_link_otps WHERE id=? AND user_id=?").bind(challengeId,u.id).first();
+    if(!challenge)throw new HttpError("ไม่พบคำขอยืนยันอีเมล กรุณาขอรหัส OTP ใหม่",404);
+    if(sqlTimeMs(challenge.expires_at)<=Date.now()){
+      await env.DB.prepare("DELETE FROM email_link_otps WHERE id=?").bind(challengeId).run();
+      throw new HttpError("รหัส OTP หมดอายุแล้ว กรุณาขอรหัสใหม่",410);
+    }
+    if(Number(challenge.attempts)>=5)throw new HttpError("กรอกรหัสผิดเกินกำหนด กรุณาขอรหัส OTP ใหม่",429);
+    const expected=await emailOtpHash(env,u.id,challenge.email,otp);
+    if(!equal(expected,challenge.otp_hash)){
+      await env.DB.prepare("UPDATE email_link_otps SET attempts=attempts+1 WHERE id=? AND user_id=?").bind(challengeId,u.id).run();
+      throw new HttpError("รหัส OTP ไม่ถูกต้อง",400);
+    }
+    const duplicate=await env.DB.prepare("SELECT id FROM users WHERE email=? COLLATE NOCASE AND id<>? LIMIT 1").bind(challenge.email,u.id).first();
+    if(duplicate)throw new HttpError("อีเมลนี้ถูกผูกกับบัญชีอื่นแล้ว",409);
+    try{
+      const updated=await env.DB.prepare("UPDATE users SET email=?,email_verified_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND email_verified_at IS NULL").bind(challenge.email,u.id).run();
+      if(!updated.meta.changes)throw new HttpError("บัญชีนี้มีอีเมลที่ยืนยันแล้ว",409);
+    }catch(error){
+      if(error instanceof HttpError)throw error;
+      if(String(error&&error.message||"").includes("UNIQUE"))throw new HttpError("อีเมลนี้ถูกผูกกับบัญชีอื่นแล้ว",409);
+      throw error;
+    }
+    await env.DB.prepare("DELETE FROM email_link_otps WHERE user_id=?").bind(u.id).run();
+    await audit(env,u.id,"account.email.link","user",u.id,{email:challenge.email});
+    const fresh=await env.DB.prepare("SELECT id,username,email,email_verified_at,role,agent_status,created_at FROM users WHERE id=?").bind(u.id).first();
+    return json({success:true,user:exposeUser(fresh)});
+  }
+
+
   if (path === "/api/auth/register" && method === "POST") {
     const b = await readJson(request), username = usernameCheck(b.username), password = String(b.password || ""), email = emailCheck(b.email);
     validatePassword(password);
@@ -320,7 +475,7 @@ async function api(request, env) {
     const b = await readJson(request), username = String(b.username || "").trim(), password = String(b.password || "");
     if (!username || !password) throw new HttpError("กรุณากรอกชื่อผู้ใช้และรหัสผ่าน");
     const ip = request.headers.get("CF-Connecting-IP") || "unknown", key = await rateKey(env,ip+"|"+username.toLowerCase());
-    const u = await env.DB.prepare("SELECT id,username,email,password_hash,password_salt,role,agent_status FROM users WHERE username=? COLLATE NOCASE LIMIT 1").bind(username).first();
+    const u = await env.DB.prepare("SELECT id,username,email,email_verified_at,password_hash,password_salt,role,agent_status FROM users WHERE username=? COLLATE NOCASE LIMIT 1").bind(username).first();
     let ok = false;
     if (u && u.password_hash && u.password_salt) {
       const h = await passwordHash(password,u.password_salt); ok = equal(h.hash,u.password_hash);
@@ -345,7 +500,7 @@ async function api(request, env) {
     const t = await response.json();
     if (t.aud !== env.GOOGLE_CLIENT_ID || !["accounts.google.com","https://accounts.google.com"].includes(t.iss) ||
         Number(t.exp || 0)*1000 <= Date.now() || t.email_verified !== "true" || !t.sub) throw new HttpError("บัญชี Google ไม่ผ่านการตรวจสอบ",401);
-    let u = await env.DB.prepare("SELECT id,username,email,role,agent_status FROM users WHERE google_sub=?").bind(t.sub).first();
+    let u = await env.DB.prepare("SELECT id,username,email,email_verified_at,role,agent_status FROM users WHERE google_sub=?").bind(t.sub).first();
     if (!u) {
       if (b.accept_terms !== true || b.accept_privacy !== true) throw new HttpError("กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัวก่อนลงทะเบียนด้วย Google");
       const terms = await pageData(env,"terms"), privacy = await pageData(env,"privacy");
@@ -360,8 +515,10 @@ async function api(request, env) {
         username = base + String(1000 + Math.floor(Math.random()*9000));
       }
       const uid = await createUser(env,{username,email,googleSub:t.sub,termsVersion:terms?.version||"1.0",privacyVersion:privacy?.version||"1.0"});
-      u = await env.DB.prepare("SELECT id,username,email,role,agent_status FROM users WHERE id=?").bind(uid).first();
+      u = await env.DB.prepare("SELECT id,username,email,email_verified_at,role,agent_status FROM users WHERE id=?").bind(uid).first();
     }
+    await env.DB.prepare("UPDATE users SET email_verified_at=COALESCE(email_verified_at,datetime('now')) WHERE id=? AND email IS NOT NULL").bind(u.id).run();
+    u = await env.DB.prepare("SELECT id,username,email,email_verified_at,role,agent_status,created_at FROM users WHERE id=?").bind(u.id).first();
     return json({success:true,user:exposeUser(u)},200,{"set-cookie":await createSession(request,env,u.id)});
   }
 
