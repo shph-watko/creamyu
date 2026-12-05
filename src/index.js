@@ -387,7 +387,7 @@ async function api(request, env) {
     if(!file)throw new HttpError("ไม่พบไฟล์แนบ",404);
     if(!file.active){const viewer=await currentUser(request,env);if(viewer?.role!=="admin")throw new HttpError("ไม่พบไฟล์แนบ",404);}
     const object=await env.ASSETS.get(file.object_key);if(!object)throw new HttpError("ไม่พบไฟล์ในพื้นที่จัดเก็บ",404);
-    const download=url.searchParams.get("download")==="1",safeName=String(file.file_name||"download").replace(/["\\\r\n]/g,"_");
+    const download=url.searchParams.get("download")==="1",safeName=String(file.file_name||"download").replace(/[^\x20-\x7E]|["\\]/g,"_");
     return new Response(object.body,{headers:{"content-type":file.mime_type,"content-disposition":(download?"attachment":"inline")+'; filename="'+safeName+'"; '+"filename*=UTF-8''"+encodeURIComponent(file.file_name||"download"),"cache-control":"private, no-store","x-content-type-options":"nosniff","content-security-policy":"default-src 'none'; frame-ancestors 'self'"}});
   }
 
