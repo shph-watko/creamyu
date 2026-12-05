@@ -26,12 +26,15 @@ Optional Worker variable:
 Never commit API keys or the bootstrap key to GitHub.
 
 ## First setup
-1. The one-time `BOOTSTRAP_ADMIN_KEY` is already stored as a Worker secret. Use the value shared by the project owner; never commit it to GitHub.
-2. Open `/admin` and create the first administrator.
-3. Configure PromptPay phone number and the contact link in the admin panel.
-4. Set `GOOGLE_CLIENT_ID` after configuring the Google OAuth client and authorized domain.
-5. Add packages and prices in the admin panel.
-6. Set provider product/package identifiers for 24Term packages only after verifying those identifiers with the provider.
+The first administrator account has already been created and the one-time bootstrap secret has been removed. Sign in using that administrator account at `/admin`.
+
+1. Configure the store's PromptPay number and contact link in the admin panel.
+2. Add `THUNDER_API_KEY` as a Worker secret before enabling PromptPay QR generation.
+3. Add `GOOGLE_CLIENT_ID` as a Worker variable after configuring Google OAuth origins and authorized domains.
+4. Add `PLAYER_DATA_ENCRYPTION_KEY` as a Worker secret containing 64 hexadecimal characters before creating password-type game fields.
+5. Add packages, retail prices, agent prices and cost prices in the admin panel.
+6. Configure 24Term product/package mappings, or import packages from the provider catalog after verifying the product.
+7. Review the Terms and Privacy HTML and adjust it to the shop's actual policies before accepting real customers.
 
 ## Payment flow
 The first release uses manual slip review. A customer uploads a slip to the private R2 bucket; administrators approve or reject it. Slip verification is intentionally not automated yet. The QR endpoint is prepared for Thunder.
