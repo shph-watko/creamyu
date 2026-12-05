@@ -216,6 +216,18 @@ function satang(v) {
   if (!Number.isInteger(n) || n < 0 || n > 100000000) throw new HttpError("กรุณาตรวจสอบราคาสินค้า");
   return n;
 }
+async function issueRefund(env, orderId) {
+  const order=await env.DB.prepare("SELECT id,user_id,total_satang FROM orders WHERE id=? AND payment_status='approved' AND fulfillment_status='failed'").bind(orderId).first();
+  if(!order) return {refunded:false,amount_satang:0};
+  const reference="refund:"+orderId;
+  const results=await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO wallet_transactions(id,user_id,type,amount_satang,status,reference,description) SELECT ?,user_id,'refund',total_satang,'completed',?,'คืนเครดิตจากออเดอร์ที่เติมไม่สำเร็จ' FROM orders WHERE id=? AND payment_status='approved' AND fulfillment_status='failed'")
+      .bind(randomId(),reference,orderId),
+    env.DB.prepare("UPDATE wallets SET balance_satang=balance_satang+(SELECT amount_satang FROM wallet_transactions WHERE reference=? AND type='refund'),updated_at=datetime('now') WHERE user_id=? AND changes()=1")
+      .bind(reference,order.user_id)
+  ]);
+  return {refunded:!!results[0].meta.changes,amount_satang:results[0].meta.changes?order.total_satang:0};
+}
 async function submit24TermOrder(env, orderId) {
   if(!env["TERM24_API_KEY"]) return {submitted:false,reason:"not_configured"};
   const order=await env.DB.prepare("SELECT o.*,p.provider_product_code,p.provider_package_id FROM orders o JOIN packages p ON p.id=o.package_id WHERE o.id=?").bind(orderId).first();
