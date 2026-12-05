@@ -96,7 +96,24 @@ async function loadAdminOrders(){
  } catch(e){box.innerHTML='<div class="empty">ไม่สามารถโหลดรายการออเดอร์ได้</div>'}
 }
 async function reviewSlip(id){try{const d=await api('/api/admin/orders/'+encodeURIComponent(id)+'/slip');showModal('<h2>หลักฐานการชำระเงิน</h2><p class="modal-desc">ตรวจสอบสลิปก่อนอนุมัติ</p><img class="slip-preview" src="'+d.url+'" alt="หลักฐานการชำระเงิน"><p class="help">ออเดอร์: '+esc(d.order_no)+' · ยอด '+money(d.amount_satang)+'</p><div style="display:flex;gap:8px;margin-top:15px"><button class="btn btn-primary" onclick="reviewPayment(&quot;'+esc(id)+'&quot;,&quot;approve&quot;);closeModal()">อนุมัติการชำระเงิน</button><button class="btn btn-danger" onclick="reviewPayment(&quot;'+esc(id)+'&quot;,&quot;reject&quot;);closeModal()">ปฏิเสธ</button></div>')}catch(e){notify(e.message)}}
-async function reviewPayment(id,action){try{await api('/api/admin/orders/'+encodeURIComponent(id)+'/payment',{method:'PATCH',body:JSON.stringify({action})});notify(action==='approve'?'อนุมัติการชำระเงินแล้ว':'ปฏิเสธหลักฐานการชำระเงินแล้ว');loadAdminOrders();loadAdminData()}catch(e){notify(e.message)}}
+async function reviewPayment(id,action){
+ try{
+  await api('/api/admin/orders/'+encodeURIComponent(id)+'/payment',{method:'PATCH',body:JSON.stringify({action})});
+  if(action==='approve'){
+   const list=await api('/api/admin/orders');
+   const order=list.orders.find(x=>x.id===id);
+   if(order && order.provider==='24term'){
+    try{
+     await api('/api/admin/orders/'+encodeURIComponent(id)+'/24term',{method:'POST',body:'{}'});
+     notify('อนุมัติการชำระเงินแล้ว และส่งคำสั่งเติมเกมไปยัง 24Term แล้ว');
+    }catch(e){
+     notify('อนุมัติการชำระเงินแล้ว แต่ยังส่งคำสั่งเติมเกมไม่สำเร็จ กรุณาตรวจสอบออเดอร์ในหลังบ้าน');
+    }
+   }else notify('อนุมัติการชำระเงินแล้ว');
+  }else notify('ปฏิเสธหลักฐานการชำระเงินแล้ว');
+  loadAdminOrders();loadAdminData();
+ }catch(e){notify(e.message)}
+}
 async function sendTopup(id){try{await api('/api/admin/orders/'+encodeURIComponent(id)+'/24term',{method:'POST',body:'{}'});notify('ส่งคำสั่งไปยังระบบเติมเกมแล้ว กรุณาตรวจสอบสถานะอีกครั้ง');loadAdminOrders()}catch(e){notify(e.message)}}
 async function manualComplete(id){try{await api('/api/admin/orders/'+encodeURIComponent(id)+'/fulfillment',{method:'PATCH',body:JSON.stringify({status:'completed'})});notify('บันทึกสถานะเติมสำเร็จแล้ว');loadAdminOrders();loadAdminData()}catch(e){notify(e.message)}}
 async function manualFail(id){const note=prompt('ระบุหมายเหตุสำหรับออเดอร์ที่เติมไม่สำเร็จ (ไม่บังคับ)')||'';try{await api('/api/admin/orders/'+encodeURIComponent(id)+'/fulfillment',{method:'PATCH',body:JSON.stringify({status:'failed',note})});notify('บันทึกสถานะเติมไม่สำเร็จแล้ว');loadAdminOrders();loadAdminData()}catch(e){notify(e.message)}}
