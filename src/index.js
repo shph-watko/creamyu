@@ -658,6 +658,30 @@ async function api(request, env) {
       ]);
       await audit(env,admin.id,"store.settings.update","settings","public"); return json({success:true});
     }
+    if (path === "/api/admin/users" && method === "GET") {
+      const search=String(url.searchParams.get("q")||"").trim().slice(0,80);
+      const rows=await env.DB.prepare("SELECT u.id,u.username,u.email,u.role,u.agent_status,u.created_at,COALESCE(w.balance_satang,0) AS balance_satang FROM users u LEFT JOIN wallets w ON w.user_id=u.id WHERE (?='' OR u.username LIKE '%'||?||'%' OR u.email LIKE '%'||?||'%') ORDER BY u.created_at DESC LIMIT 100").bind(search,search,search).all();
+      return json({success:true,users:rows.results||[]});
+    }
+    const userCredit=path.match(/^\/api\/admin\/users\/([^/]+)\/credit$/);
+    if(userCredit && method==="POST"){
+      const uid=decodeURIComponent(userCredit[1]),b=await readJson(request),amount=satang(b.amount_satang);
+      const action=b.action==="subtract"?"subtract":"add";
+      if(amount<1) throw new HttpError("จำนวนเครดิตต้องมากกว่า 0");
+      const target=await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(uid).first();
+      if(!target) throw new HttpError("ไม่พบสมาชิก",404);
+      const reference="admin-adjust:"+randomId(),description=String(b.note||"ปรับยอดโดยแอดมิน").trim().slice(0,200);
+      const rows=action==="add"?await env.DB.batch([
+        env.DB.prepare("UPDATE wallets SET balance_satang=balance_satang+?,updated_at=datetime('now') WHERE user_id=?").bind(amount,uid),
+        env.DB.prepare("INSERT INTO wallet_transactions(id,user_id,type,amount_satang,status,reference,description) SELECT ?,?,'admin_adjustment',?,'completed',?,? WHERE changes()=1").bind(randomId(),uid,amount,reference,description)
+      ]):await env.DB.batch([
+        env.DB.prepare("UPDATE wallets SET balance_satang=balance_satang-?,updated_at=datetime('now') WHERE user_id=? AND balance_satang>=?").bind(amount,uid,amount),
+        env.DB.prepare("INSERT INTO wallet_transactions(id,user_id,type,amount_satang,status,reference,description) SELECT ?,?,'admin_adjustment',?,'completed',?,? WHERE changes()=1").bind(randomId(),uid,amount,reference,description)
+      ]);
+      if(!rows[0].meta.changes||!rows[1].meta.changes) throw new HttpError(action==="subtract"?"เครดิตคงเหลือของสมาชิกไม่เพียงพอ":"ไม่สามารถปรับเครดิตได้",409);
+      await audit(env,admin.id,"member.wallet."+action,"user",uid,{amount_satang:amount,note:description});
+      return json({success:true});
+    }
     if (path === "/api/admin/reports" && method === "GET") {
       const summary=await env.DB.prepare("SELECT COUNT(*) AS orders,COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved' AND NOT EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='refund:'||orders.id)").first();
       const daily=await env.DB.prepare("SELECT date(created_at) AS day,COUNT(*) AS orders,COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved' AND NOT EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='refund:'||orders.id) GROUP BY date(created_at) ORDER BY day DESC LIMIT 30").all();
