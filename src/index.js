@@ -382,13 +382,47 @@ async function api(request, env) {
     return json({success:true,announcement,attachments:files.results||[]});
   }
   const announcementFile=path.match(/^\/api\/announcement-files\/([^/]+)$/);
-  if (announcementFile && method === "GET") {
+  if (announcementFile && (method === "GET" || method === "HEAD")) {
     const file=await env.DB.prepare("SELECT f.object_key,f.file_name,f.mime_type,a.active FROM announcement_attachments f JOIN announcements a ON a.id=f.announcement_id WHERE f.id=?").bind(decodeURIComponent(announcementFile[1])).first();
     if(!file)throw new HttpError("ไม่พบไฟล์แนบ",404);
     if(!file.active){const viewer=await currentUser(request,env);if(viewer?.role!=="admin")throw new HttpError("ไม่พบไฟล์แนบ",404);}
-    const object=await env.ASSETS.get(file.object_key);if(!object)throw new HttpError("ไม่พบไฟล์ในพื้นที่จัดเก็บ",404);
-    const download=url.searchParams.get("download")==="1",safeName=String(file.file_name||"download").replace(/[^\x20-\x7E]|["\\]/g,"_");
-    return new Response(object.body,{headers:{"content-type":file.mime_type,"content-disposition":(download?"attachment":"inline")+'; filename="'+safeName+'"; '+"filename*=UTF-8''"+encodeURIComponent(file.file_name||"download"),"cache-control":"private, no-store","x-content-type-options":"nosniff","content-security-policy":"default-src 'none'; frame-ancestors 'self'"}});
+    const download=url.searchParams.get("download")==="1";
+    const safeName=String(file.file_name||"download").replace(/[^\x20-\x7E]|["\\]/g,"_");
+    const disposition=(download?"attachment":"inline")+'; filename="'+safeName+'"; '+"filename*=UTF-8''"+encodeURIComponent(file.file_name||"download");
+    const headers=new Headers({
+      "content-type":file.mime_type,
+      "content-disposition":disposition,
+      "cache-control":"private, no-store",
+      "x-content-type-options":"nosniff",
+      "accept-ranges":"bytes",
+      "cross-origin-resource-policy":"same-origin"
+    });
+    if(method==="HEAD"){
+      const head=await env.ASSETS.head(file.object_key);
+      if(!head)throw new HttpError("ไม่พบไฟล์ในพื้นที่จัดเก็บ",404);
+      headers.set("content-length",String(head.size));
+      return new Response(null,{status:200,headers});
+    }
+    const rangeHeaders=request.headers.has("If-Range")?undefined:request.headers;
+    let object;
+    try {
+      object=await env.ASSETS.get(file.object_key,{range:rangeHeaders});
+    } catch(error) {
+      if(error instanceof Error && error.message.endsWith("(10039)")){
+        const head=await env.ASSETS.head(file.object_key);
+        if(!head)throw new HttpError("ไม่พบไฟล์ในพื้นที่จัดเก็บ",404);
+        return new Response("Range Not Satisfiable",{status:416,headers:{"Content-Range":"bytes */"+head.size,"Accept-Ranges":"bytes"}});
+      }
+      throw error;
+    }
+    if(!object)throw new HttpError("ไม่พบไฟล์ในพื้นที่จัดเก็บ",404);
+    headers.set("content-length",String(object.range?.length??object.size));
+    const range=object.range;
+    if(range && typeof range.offset==="number" && typeof range.length==="number" && range.length>0 && range.length<object.size){
+      headers.set("content-range",`bytes ${range.offset}-${range.offset+range.length-1}/${object.size}`);
+      return new Response(object.body,{status:206,headers});
+    }
+    return new Response(object.body,{status:200,headers});
   }
 
   if (path === "/api/agent/status" && method === "GET") {
