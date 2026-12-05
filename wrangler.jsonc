@@ -30,8 +30,8 @@
       "binding": "ASSETS",
       "bucket_name": "creamyu-assets"
     }
-  ]
-  ,"triggers": {
+  ],
+  "triggers": {
     "crons": ["*/5 * * * *"]
   }
 }
