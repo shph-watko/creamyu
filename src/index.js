@@ -281,6 +281,76 @@ async function api(request, env) {
     return json({success:true,user:exposeUser(u)},200,{"set-cookie":await createSession(request,env,u.id)});
   }
 
+  if (path === "/api/banners" && method === "GET") {
+    const rows = await env.DB.prepare("SELECT id,title,subtitle,image_url,link_url,sort_order FROM banners WHERE active=1 ORDER BY sort_order,id LIMIT 12").all();
+    return json({success:true,banners:rows.results||[],announcement:await setting(env,"announcement")});
+  }
+  if (path === "/api/agent/status" && method === "GET") {
+    const u = await userRequired(request,env);
+    return json({success:true,status:u.agent_status||"none",is_agent:u.agent_status==="approved"});
+  }
+  if (path === "/api/agent/apply" && method === "POST") {
+    const u = await userRequired(request,env);
+    if (u.agent_status==="approved") throw new HttpError("บัญชีของคุณเป็นตัวแทนจำหน่ายอยู่แล้ว");
+    if (u.agent_status==="pending") throw new HttpError("คำขอสมัครตัวแทนของคุณอยู่ระหว่างตรวจสอบ");
+    const b = await readJson(request);
+    const note = String(b.note||"").trim().slice(0,500);
+    await env.DB.prepare("UPDATE users SET agent_status='pending',updated_at=datetime('now') WHERE id=?").bind(u.id).run();
+    await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)")
+      .bind(randomId(),"agent_application","มีคำขอสมัครตัวแทนใหม่","ผู้ใช้ "+u.username+(note?" · "+note:""),"user",u.id).run();
+    await audit(env,u.id,"agent.apply","user",u.id);
+    return json({success:true,status:"pending"});
+  }
+  if (path === "/api/wallet" && method === "GET") {
+    const u = await userRequired(request,env);
+    const [wallet,transactions,deposits] = await Promise.all([
+      env.DB.prepare("SELECT balance_satang FROM wallets WHERE user_id=?").bind(u.id).first(),
+      env.DB.prepare("SELECT id,type,amount_satang,status,reference,description,created_at FROM wallet_transactions WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(u.id).all(),
+      env.DB.prepare("SELECT id,amount_satang,status,review_note,created_at,reviewed_at FROM wallet_deposits WHERE user_id=? ORDER BY created_at DESC LIMIT 20").bind(u.id).all()
+    ]);
+    return json({success:true,balance_satang:Number(wallet?.balance_satang||0),transactions:transactions.results||[],deposits:deposits.results||[]});
+  }
+  if (path === "/api/wallet/deposits" && method === "POST") {
+    const u = await userRequired(request,env), b = await readJson(request);
+    const amount = satang(b.amount_satang);
+    if (amount<1000 || amount>100000000) throw new HttpError("จำนวนเติมเครดิตต้องอยู่ระหว่าง 10 ถึง 1,000,000 บาท");
+    const did = randomId();
+    await env.DB.prepare("INSERT INTO wallet_deposits(id,user_id,amount_satang,status) VALUES(?,?,?,'pending_review')").bind(did,u.id,amount).run();
+    return json({success:true,deposit:{id:did,amount_satang:amount}},201);
+  }
+  const walletDepositRoute = path.match(/^\/api\/wallet\/deposits\/([^/]+)\/(qr|slip)$/);
+  if (walletDepositRoute) {
+    const u = await userRequired(request,env), depositId=decodeURIComponent(walletDepositRoute[1]);
+    const deposit=await env.DB.prepare("SELECT * FROM wallet_deposits WHERE id=? AND user_id=?").bind(depositId,u.id).first();
+    if (!deposit) throw new HttpError("ไม่พบรายการเติมเครดิต",404);
+    if (walletDepositRoute[2]==="qr" && method==="POST") {
+      const pp=String(await setting(env,"promptpay_id")).replace(/\D/g,"");
+      if (!env.THUNDER_API_KEY || !pp) throw new HttpError("ระบบ QR พร้อมเพย์ยังไม่ได้ตั้งค่า กรุณาติดต่อแอดมิน",503);
+      if (deposit.slip_key || deposit.status!=="pending_review") throw new HttpError("รายการนี้ไม่สามารถสร้าง QR เพิ่มได้");
+      const res=await fetch("https://api.thunder.in.th/v1/qr/generate",{method:"POST",headers:{"authorization":"Bearer "+env.THUNDER_API_KEY,"content-type":"application/json"},body:JSON.stringify({type:"PROMPTPAY",msisdn:pp,amount:(deposit.amount_satang/100).toFixed(2)})});
+      let data={};try{data=await res.json()}catch{}
+      if(!res.ok||data.status!==200||!data.data?.image||!data.data?.mime){console.error("thunder_wallet_qr_failed",res.status);throw new HttpError("ไม่สามารถสร้าง QR พร้อมเพย์ได้ กรุณาติดต่อแอดมิน",502)}
+      return json({success:true,image:data.data.image,mime:data.data.mime});
+    }
+    if(walletDepositRoute[2]==="slip" && method==="POST") {
+      if(deposit.slip_key || deposit.status!=="pending_review") throw new HttpError("รายการนี้ได้รับหลักฐานแล้วหรือถูกตรวจสอบแล้ว");
+      const form=await request.formData(),file=form.get("slip");
+      if(!(file instanceof File)||file.size<1||file.size>MAX_SLIP_BYTES) throw new HttpError("กรุณาเลือกไฟล์สลิปขนาดไม่เกิน 5 MB");
+      const bytes=new Uint8Array(await file.arrayBuffer()),mime=await slipMime(bytes);
+      if(!mime) throw new HttpError("รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP");
+      const fileHash=await digest(bytes);
+      const duplicate=await env.DB.prepare("SELECT id FROM payments WHERE slip_sha256=? UNION SELECT id FROM wallet_deposits WHERE slip_sha256=? LIMIT 1").bind(fileHash,fileHash).first();
+      if(duplicate) throw new HttpError("สลิปนี้ถูกส่งเข้าระบบแล้ว");
+      const suffix=mime==="image/png"?"png":mime==="image/webp"?"webp":"jpg", key="wallet-slips/"+u.id+"/"+depositId+"/"+randomId()+"."+suffix;
+      await env.ASSETS.put(key,bytes,{httpMetadata:{contentType:mime,cacheControl:"private, no-store"},customMetadata:{depositId,userId:u.id}});
+      const result=await env.DB.prepare("UPDATE wallet_deposits SET slip_key=?,slip_sha256=? WHERE id=? AND user_id=? AND slip_key IS NULL AND status='pending_review'").bind(key,fileHash,depositId,u.id).run();
+      if(!result.meta.changes){await env.ASSETS.delete(key);throw new HttpError("ไม่สามารถส่งสลิปสำหรับรายการนี้ได้")}
+      await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)")
+        .bind(randomId(),"wallet_deposit","มีรายการเติมเครดิตรอตรวจสอบ","จำนวน "+(deposit.amount_satang/100).toFixed(2)+" บาท","wallet_deposit",depositId).run();
+      return json({success:true});
+    }
+  }
+
   const publicPage = path.match(/^\/api\/pages\/(terms|privacy)$/);
   if (publicPage && method === "GET") {
     const page = await pageData(env,publicPage[1]);
