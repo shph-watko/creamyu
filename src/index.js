@@ -1,0 +1,549 @@
+import { APP_HTML } from "./site.js";
+
+const SESSION_COOKIE = "creamyu_session";
+const SESSION_DAYS = 30;
+const PASSWORD_ITERATIONS = 210000;
+const MAX_SLIP_BYTES = 5 * 1024 * 1024;
+const enc = new TextEncoder();
+
+class HttpError extends Error {
+  constructor(message, status) { super(message); this.status = status || 400; }
+}
+function json(data, status, headers) {
+  return new Response(JSON.stringify(data), {
+    status: status || 200,
+    headers: Object.assign({ "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" }, headers || {})
+  });
+}
+function randomId() { return crypto.randomUUID(); }
+function randomToken() { return b64(crypto.getRandomValues(new Uint8Array(32))); }
+function b64(bytes) {
+  let s = "";
+  for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+function unb64(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  s += "=".repeat((4 - s.length % 4) % 4);
+  return Uint8Array.from(atob(s), c => c.charCodeAt(0));
+}
+function hex(bytes) { return Array.from(new Uint8Array(bytes)).map(b => b.toString(16).padStart(2, "0")).join(""); }
+async function digest(v) { return hex(await crypto.subtle.digest("SHA-256", typeof v === "string" ? enc.encode(v) : v)); }
+function equal(a, b) {
+  const x = enc.encode(String(a)); const y = enc.encode(String(b));
+  if (x.length !== y.length) return false;
+  let n = 0; for (let i = 0; i < x.length; i++) n |= x[i] ^ y[i];
+  return n === 0;
+}
+async function passwordHash(password, saltText) {
+  const salt = saltText ? unb64(saltText) : crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: PASSWORD_ITERATIONS, hash: "SHA-256" }, key, 256);
+  return { hash: b64(bits), salt: b64(salt) };
+}
+function validatePassword(p, min) {
+  min = min || 8;
+  if (typeof p !== "string" || p.length < min || p.length > 128) throw new HttpError("รหัสผ่านต้องมีความยาวอย่างน้อย " + min + " ตัวอักษร");
+  if (!/[a-z]/.test(p) || !/[A-Z]/.test(p) || !/[0-9]/.test(p)) throw new HttpError("รหัสผ่านต้องมีตัวพิมพ์เล็ก ตัวพิมพ์ใหญ่ และตัวเลข");
+}
+function getCookie(request, name) {
+  const h = request.headers.get("Cookie") || "";
+  const pair = h.split(";").map(x => x.trim()).find(x => x.startsWith(name + "="));
+  return pair ? decodeURIComponent(pair.slice(name.length + 1)) : null;
+}
+function setCookie(request, token, age) {
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  return SESSION_COOKIE + "=" + encodeURIComponent(token) + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + (age || SESSION_DAYS * 86400) + secure;
+}
+function expiredCookie(request) {
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  return SESSION_COOKIE + "=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" + secure;
+}
+function nowSql() { return new Date().toISOString().replace("T", " ").replace(/\.\d{3}Z$/, ""); }
+function orderNumber() {
+  const d = new Date();
+  const date = String(d.getUTCFullYear()).slice(-2) + String(d.getUTCMonth() + 1).padStart(2, "0") + String(d.getUTCDate()).padStart(2, "0");
+  return "CY" + date + "-" + randomToken().slice(0, 9).toUpperCase();
+}
+async function createSession(request, env, uid) {
+  const token = randomToken();
+  const hash = await digest(token);
+  const expiry = new Date(Date.now() + SESSION_DAYS * 86400000).toISOString().replace("T", " ").replace(/\.\d{3}Z$/, "");
+  await env.DB.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)").bind(randomId(), uid, hash, expiry).run();
+  return setCookie(request, token);
+}
+async function currentUser(request, env) {
+  const token = getCookie(request, SESSION_COOKIE);
+  if (!token) return null;
+  return await env.DB.prepare(
+    "SELECT u.id,u.username,u.email,u.role,u.agent_status,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') LIMIT 1"
+  ).bind(await digest(token)).first();
+}
+function exposeUser(u) {
+  if (!u) return null;
+  return { id:u.id, username:u.username, email:u.email || null, role:u.role, agent_status:u.agent_status, created_at:u.created_at };
+}
+async function userRequired(request, env) {
+  const u = await currentUser(request, env);
+  if (!u) throw new HttpError("กรุณาเข้าสู่ระบบก่อนใช้งาน", 401);
+  return u;
+}
+async function adminRequired(request, env) {
+  const u = await userRequired(request, env);
+  if (u.role !== "admin") throw new HttpError("บัญชีนี้ไม่มีสิทธิ์ใช้งานส่วนนี้", 403);
+  return u;
+}
+function checkOrigin(request) {
+  if (!["POST","PUT","PATCH","DELETE"].includes(request.method)) return;
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== new URL(request.url).origin) throw new HttpError("ไม่สามารถดำเนินการคำขอนี้ได้", 403);
+}
+async function readJson(request) {
+  try { return await request.json(); } catch { throw new HttpError("ข้อมูลที่ส่งมาไม่ถูกต้อง"); }
+}
+function usernameCheck(v) {
+  const u = String(v || "").trim();
+  if (!/^[A-Za-z0-9_.-]{3,24}$/.test(u)) throw new HttpError("ชื่อผู้ใช้ต้องมี 3–24 ตัวอักษร และใช้ภาษาอังกฤษ ตัวเลข . _ - เท่านั้น");
+  return u;
+}
+function emailCheck(v) {
+  const e = String(v || "").trim().toLowerCase();
+  if (!e) return null;
+  if (e.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new HttpError("รูปแบบอีเมลไม่ถูกต้อง");
+  return e;
+}
+async function createUser(env, values) {
+  const uid = randomId();
+  let pwd = { hash:null, salt:null };
+  if (values.password) pwd = await passwordHash(values.password);
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO users(id,username,email,password_hash,password_salt,google_sub,role,accepted_terms_version,accepted_privacy_version,accepted_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+      .bind(uid, values.username, values.email || null, pwd.hash, pwd.salt, values.googleSub || null, values.role || "customer", values.termsVersion || null, values.privacyVersion || null, values.termsVersion ? nowSql() : null),
+    env.DB.prepare("INSERT OR IGNORE INTO wallets(user_id,balance_satang) VALUES(?,0)").bind(uid)
+  ]);
+  return uid;
+}
+async function audit(env, actor, action, kind, entity, detail) {
+  await env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+    .bind(randomId(), actor || null, action, kind, entity || null, JSON.stringify(detail || {})).run();
+}
+async function adminCount(env) {
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin'").first();
+  return Number(r && r.n || 0);
+}
+async function setting(env, key) {
+  const r = await env.DB.prepare("SELECT value FROM site_settings WHERE key=?").bind(key).first();
+  return r ? r.value : "";
+}
+async function pageData(env, slug) {
+  return env.DB.prepare("SELECT slug,title,html_content,version,updated_at FROM site_pages WHERE slug=?").bind(slug).first();
+}
+function sanitizeHtml(value) {
+  let html = String(value || "").slice(0, 60000);
+  html = html.replace(/<!--[\s\S]*?-->/g, "");
+  html = html.replace(/<(script|style|iframe|object|embed|svg|math|form|input|button|textarea|select|video|audio)[^>]*>[\s\S]*?<\/\1\s*>/gi, "");
+  html = html.replace(/<(script|style|iframe|object|embed|svg|math|form|input|button|textarea|select|video|audio)\b[^>]*\/?>/gi, "");
+  const allowed = ["h1","h2","h3","h4","p","br","hr","strong","b","em","i","u","ul","ol","li","blockquote","a","code","pre"];
+  return html.replace(/<\/?([a-zA-Z0-9-]+)([^>]*)>/g, function(full, raw, attrs) {
+    const name = raw.toLowerCase();
+    if (!allowed.includes(name)) return "";
+    if (full.startsWith("</")) return "</" + name + ">";
+    if (name === "a") {
+      const m = String(attrs).match(/\bhref\s*=\s*(['"])(.*?)\1/i);
+      const href = m ? m[2].trim() : "";
+      if (/^(https:\/\/|mailto:|\/|#)/i.test(href) && !/^javascript:/i.test(href)) return '<a href="' + href.replace(/"/g, "&quot;") + '" target="_blank" rel="noopener noreferrer">';
+      return "<a>";
+    }
+    return "<" + name + ">";
+  });
+}
+async function rateKey(env, key) {
+  const hash = await digest(key);
+  const row = await env.DB.prepare("SELECT attempts,window_started_at FROM auth_rate_limits WHERE key_hash=?").bind(hash).first();
+  if (row) {
+    const start = new Date(String(row.window_started_at).replace(" ", "T") + "Z").getTime();
+    if (Date.now() - start < 900000 && row.attempts >= 8) throw new HttpError("ลองเข้าสู่ระบบหลายครั้งเกินไป กรุณาลองใหม่ภายหลัง", 429);
+  }
+  return hash;
+}
+async function failedLogin(env, key) {
+  const row = await env.DB.prepare("SELECT attempts,window_started_at FROM auth_rate_limits WHERE key_hash=?").bind(key).first();
+  const start = row ? new Date(String(row.window_started_at).replace(" ", "T") + "Z").getTime() : 0;
+  if (!row || Date.now() - start >= 900000) {
+    await env.DB.prepare("INSERT INTO auth_rate_limits(key_hash,attempts,window_started_at) VALUES(?,1,?) ON CONFLICT(key_hash) DO UPDATE SET attempts=1,window_started_at=excluded.window_started_at").bind(key, nowSql()).run();
+  } else {
+    await env.DB.prepare("UPDATE auth_rate_limits SET attempts=attempts+1 WHERE key_hash=?").bind(key).run();
+  }
+}
+async function slipMime(bytes) {
+  if (bytes.length >= 8 && bytes[0]===137 && bytes[1]===80 && bytes[2]===78 && bytes[3]===71) return "image/png";
+  if (bytes.length >= 3 && bytes[0]===255 && bytes[1]===216 && bytes[2]===255) return "image/jpeg";
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0,4))==="RIFF" && String.fromCharCode(...bytes.slice(8,12))==="WEBP") return "image/webp";
+  return null;
+}
+function toB64(bytes) {
+  let out = ""; const size = 32768;
+  for (let i=0;i<bytes.length;i+=size) out += String.fromCharCode(...bytes.subarray(i, Math.min(i+size,bytes.length)));
+  return btoa(out);
+}
+function satang(v) {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 0 || n > 100000000) throw new HttpError("กรุณาตรวจสอบราคาสินค้า");
+  return n;
+}
+async function api(request, env) {
+  checkOrigin(request);
+  const url = new URL(request.url), path = url.pathname, method = request.method;
+
+  if (path === "/api/healthz" && method === "GET") return json({success:true, service:"creamyu"});
+  if (path === "/api/config" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env)),google_client_id:env.GOOGLE_CLIENT_ID || ""});
+  if (path === "/api/auth/me" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env))});
+  if (path === "/api/public-settings" && method === "GET") return json({success:true,contact_url:await setting(env,"store_contact_url"),announcement:await setting(env,"announcement")});
+
+  if (path === "/api/auth/register" && method === "POST") {
+    const b = await readJson(request), username = usernameCheck(b.username), password = String(b.password || ""), email = emailCheck(b.email);
+    validatePassword(password);
+    if (b.accept_terms !== true || b.accept_privacy !== true) throw new HttpError("กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัว");
+    const terms = await pageData(env,"terms"), privacy = await pageData(env,"privacy");
+    try {
+      const uid = await createUser(env,{username,email,password,termsVersion:terms ? terms.version : "1.0",privacyVersion:privacy ? privacy.version : "1.0"});
+      return json({success:true},201,{"set-cookie":await createSession(request,env,uid)});
+    } catch(e) {
+      if (String(e.message).includes("UNIQUE")) throw new HttpError("ชื่อผู้ใช้หรืออีเมลนี้ถูกใช้งานแล้ว");
+      throw e;
+    }
+  }
+  if (path === "/api/auth/login" && method === "POST") {
+    const b = await readJson(request), username = String(b.username || "").trim(), password = String(b.password || "");
+    if (!username || !password) throw new HttpError("กรุณากรอกชื่อผู้ใช้และรหัสผ่าน");
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown", key = await rateKey(env,ip+"|"+username.toLowerCase());
+    const u = await env.DB.prepare("SELECT id,username,email,password_hash,password_salt,role,agent_status FROM users WHERE username=? COLLATE NOCASE LIMIT 1").bind(username).first();
+    let ok = false;
+    if (u && u.password_hash && u.password_salt) {
+      const h = await passwordHash(password,u.password_salt); ok = equal(h.hash,u.password_hash);
+    }
+    if (!ok) { await failedLogin(env,key); throw new HttpError("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง",401); }
+    await env.DB.prepare("DELETE FROM auth_rate_limits WHERE key_hash=?").bind(key).run();
+    return json({success:true,user:exposeUser(u)},200,{"set-cookie":await createSession(request,env,u.id)});
+  }
+  if (path === "/api/auth/logout" && method === "POST") {
+    const token = getCookie(request,SESSION_COOKIE);
+    if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await digest(token)).run();
+    return json({success:true},200,{"set-cookie":expiredCookie(request)});
+  }
+  if (path === "/api/auth/google" && method === "POST") {
+    if (!env.GOOGLE_CLIENT_ID) throw new HttpError("Google Sign-in ยังไม่ได้ตั้งค่า",503);
+    const b = await readJson(request), credential = String(b.credential || "");
+    if (!credential || credential.length > 10000) throw new HttpError("ข้อมูลจาก Google ไม่ถูกต้อง");
+    const verifyUrl = new URL("https://oauth2.googleapis.com/tokeninfo");
+    verifyUrl.searchParams.set("id_token",credential);
+    const response = await fetch(verifyUrl);
+    if (!response.ok) throw new HttpError("ไม่สามารถยืนยันบัญชี Google ได้",401);
+    const t = await response.json();
+    if (t.aud !== env.GOOGLE_CLIENT_ID || !["accounts.google.com","https://accounts.google.com"].includes(t.iss) ||
+        Number(t.exp || 0)*1000 <= Date.now() || t.email_verified !== "true" || !t.sub) throw new HttpError("บัญชี Google ไม่ผ่านการตรวจสอบ",401);
+    let u = await env.DB.prepare("SELECT id,username,email,role,agent_status FROM users WHERE google_sub=?").bind(t.sub).first();
+    if (!u) {
+      const email = emailCheck(t.email);
+      const existing = email ? await env.DB.prepare("SELECT id FROM users WHERE email=? COLLATE NOCASE").bind(email).first() : null;
+      if (existing) throw new HttpError("อีเมลนี้มีบัญชีอยู่แล้ว กรุณาเข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่านก่อน",409);
+      const base = String(email || "google-user").split("@")[0].replace(/[^A-Za-z0-9_.-]/g,"").slice(0,16) || "google-user";
+      let username = base;
+      for (let i=0;i<10;i++) {
+        const exists = await env.DB.prepare("SELECT id FROM users WHERE username=? COLLATE NOCASE").bind(username).first();
+        if (!exists) break;
+        username = base + String(1000 + Math.floor(Math.random()*9000));
+      }
+      const uid = await createUser(env,{username,email,googleSub:t.sub});
+      u = await env.DB.prepare("SELECT id,username,email,role,agent_status FROM users WHERE id=?").bind(uid).first();
+    }
+    return json({success:true,user:exposeUser(u)},200,{"set-cookie":await createSession(request,env,u.id)});
+  }
+
+  const publicPage = path.match(/^\/api\/pages\/(terms|privacy)$/);
+  if (publicPage && method === "GET") {
+    const page = await pageData(env,publicPage[1]);
+    if (!page) throw new HttpError("ไม่พบเนื้อหา",404);
+    return json({success:true,page});
+  }
+
+  if (path === "/api/games" && method === "GET") {
+    const all = url.searchParams.get("all")==="1";
+    if (all) await adminRequired(request,env);
+    const rows = await env.DB.prepare("SELECT g.*, (SELECT MIN(retail_price_satang) FROM packages p WHERE p.game_id=g.id AND p.active=1) AS starting_price_satang FROM games g "+(all?"":"WHERE g.is_active=1 ")+"ORDER BY g.sort_order,g.name").all();
+    return json({success:true,games:(rows.results || []).map(g=>Object.assign({},g,{is_active:!!g.is_active,is_featured:!!g.is_featured}))});
+  }
+  const game = path.match(/^\/api\/games\/([^/]+)$/);
+  if (game && method === "GET") {
+    const g = await env.DB.prepare("SELECT id,slug,name,description,image_url,is_featured,is_active FROM games WHERE id=? AND is_active=1").bind(decodeURIComponent(game[1])).first();
+    if (!g) throw new HttpError("ไม่พบเกมที่เลือก",404);
+    const ps = await env.DB.prepare("SELECT id,name,detail,retail_price_satang FROM packages WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(g.id).all();
+    return json({success:true,game:g,packages:ps.results || []});
+  }
+
+  if (path === "/api/orders" && method === "GET") {
+    const u = await userRequired(request,env);
+    const rows = await env.DB.prepare("SELECT id,order_no,game_name_snapshot,package_name_snapshot,player_id,total_satang,payment_status,order_status,fulfillment_status,created_at FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(u.id).all();
+    return json({success:true,orders:rows.results || []});
+  }
+  if (path === "/api/orders" && method === "POST") {
+    const u = await userRequired(request,env), b = await readJson(request);
+    const packageId = String(b.package_id || ""), player = String(b.player_id || "").trim(), note = String(b.player_note || "").trim().slice(0,300);
+    if (!packageId || !player || player.length>100) throw new HttpError("กรุณากรอกแพ็กเกจและ UID ผู้เล่นให้ถูกต้อง");
+    const p = await env.DB.prepare("SELECT p.*,g.id AS gid,g.name AS game_name FROM packages p JOIN games g ON g.id=p.game_id WHERE p.id=? AND p.active=1 AND g.is_active=1").bind(packageId).first();
+    if (!p) throw new HttpError("แพ็กเกจนี้ไม่พร้อมจำหน่าย",404);
+    const oid = randomId(), no = orderNumber();
+    await env.DB.prepare("INSERT INTO orders(id,order_no,user_id,game_id,package_id,game_name_snapshot,package_name_snapshot,player_id,player_note,total_satang,provider,provider_reference) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(oid,no,u.id,p.gid,p.id,p.game_name,p.name,player,note,p.retail_price_satang,p.provider,no).run();
+    return json({success:true,order:{id:oid,order_no:no,total_satang:p.retail_price_satang}},201);
+  }
+  const orderRoute = path.match(/^\/api\/orders\/([^/]+)(?:\/(qr|slip))?$/);
+  if (orderRoute) {
+    const u = await userRequired(request,env), oid = decodeURIComponent(orderRoute[1]);
+    const o = await env.DB.prepare("SELECT * FROM orders WHERE id=? AND user_id=?").bind(oid,u.id).first();
+    if (!o) throw new HttpError("ไม่พบคำสั่งซื้อ",404);
+    if (!orderRoute[2] && method === "GET") return json({success:true,order:o});
+    if (orderRoute[2] === "qr" && method === "POST") {
+      const pp = String(await setting(env,"promptpay_id")).replace(/\D/g,"");
+      if (!env.THUNDER_API_KEY || !pp) throw new HttpError("ระบบ QR พร้อมเพย์ยังไม่ได้ตั้งค่า กรุณาติดต่อแอดมิน",503);
+      if (!["unpaid","rejected"].includes(o.payment_status)) throw new HttpError("คำสั่งซื้อนี้ไม่สามารถสร้าง QR เพิ่มได้");
+      const res = await fetch("https://api.thunder.in.th/v1/qr/generate",{
+        method:"POST",headers:{"authorization":"Bearer "+env.THUNDER_API_KEY,"content-type":"application/json"},
+        body:JSON.stringify({type:"PROMPTPAY",msisdn:pp,amount:(o.total_satang/100).toFixed(2)})
+      });
+      let data={}; try { data=await res.json(); } catch {}
+      if (!res.ok || data.status !== 200 || !data.data || !data.data.image || !data.data.mime) {
+        console.error("thunder_qr_failed",res.status); throw new HttpError("ไม่สามารถสร้าง QR พร้อมเพย์ได้ กรุณาติดต่อแอดมิน",502);
+      }
+      return json({success:true,image:data.data.image,mime:data.data.mime});
+    }
+    if (orderRoute[2] === "slip" && method === "POST") {
+      if (!["unpaid","rejected"].includes(o.payment_status)) throw new HttpError("คำสั่งซื้อนี้อยู่ระหว่างตรวจสอบหรือดำเนินการแล้ว");
+      const form = await request.formData(), file = form.get("slip");
+      if (!(file instanceof File) || file.size<1 || file.size>MAX_SLIP_BYTES) throw new HttpError("กรุณาเลือกไฟล์สลิปขนาดไม่เกิน 5 MB");
+      const bytes = new Uint8Array(await file.arrayBuffer()), mime = await slipMime(bytes);
+      if (!mime) throw new HttpError("รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP");
+      const fileHash = await digest(bytes);
+      if (await env.DB.prepare("SELECT id FROM payments WHERE slip_sha256=?").bind(fileHash).first()) throw new HttpError("สลิปนี้ถูกส่งเข้าระบบแล้ว");
+      const suffix = mime==="image/png"?"png":mime==="image/webp"?"webp":"jpg";
+      const key = "slips/"+oid+"/"+randomId()+"."+suffix;
+      await env.ASSETS.put(key,bytes,{httpMetadata:{contentType:mime,cacheControl:"private, no-store"},customMetadata:{orderId:oid,uploadedBy:u.id}});
+      const paymentId = randomId();
+      const results = await env.DB.batch([
+        env.DB.prepare("INSERT INTO payments(id,order_id,amount_satang,status,slip_key,slip_sha256) SELECT ?,?,?, 'pending_review',?,? FROM orders WHERE id=? AND user_id=? AND payment_status IN ('unpaid','rejected')")
+          .bind(paymentId,oid,o.total_satang,key,fileHash,oid,u.id),
+        env.DB.prepare("UPDATE orders SET payment_status='pending_review',order_status='pending_review',updated_at=datetime('now') WHERE id=? AND user_id=? AND payment_status IN ('unpaid','rejected')").bind(oid,u.id)
+      ]);
+      if (!results[0].meta.changes || !results[1].meta.changes) {
+        await env.ASSETS.delete(key); throw new HttpError("ไม่สามารถส่งสลิปสำหรับคำสั่งซื้อนี้ได้ กรุณารีเฟรชหน้าแล้วลองใหม่");
+      }
+      return json({success:true},201);
+    }
+  }
+
+  if (path === "/api/admin/setup-status" && method === "GET") return json({success:true,admin_exists:(await adminCount(env))>0});
+  if (path === "/api/admin/bootstrap" && method === "POST") {
+    if (!env.BOOTSTRAP_ADMIN_KEY) throw new HttpError("ระบบตั้งค่าผู้ดูแลยังไม่พร้อม กรุณาตั้งค่า Worker Secret",503);
+    if (await adminCount(env)>0) throw new HttpError("ระบบมีผู้ดูแลแล้ว ไม่สามารถตั้งค่าเริ่มต้นซ้ำได้",409);
+    const b = await readJson(request);
+    if (!equal(String(b.key || ""),env.BOOTSTRAP_ADMIN_KEY)) throw new HttpError("รหัสตั้งค่าไม่ถูกต้อง",403);
+    const username = usernameCheck(b.username), password = String(b.password || "");
+    validatePassword(password,12);
+    const uid = await createUser(env,{username,password,role:"admin"});
+    await audit(env,uid,"admin.bootstrap","user",uid);
+    return json({success:true},201,{"set-cookie":await createSession(request,env,uid)});
+  }
+
+  if (path.startsWith("/api/admin/")) {
+    const admin = await adminRequired(request,env);
+    if (path === "/api/admin/overview" && method === "GET") {
+      const c = await env.DB.prepare("SELECT COUNT(*) AS total_orders,SUM(CASE WHEN payment_status='pending_review' THEN 1 ELSE 0 END) AS pending_review FROM orders").first();
+      const r = await env.DB.prepare("SELECT COALESCE(SUM(total_satang),0) AS revenue_satang FROM orders WHERE payment_status='approved'").first();
+      return json({success:true,stats:{total_orders:Number(c.total_orders||0),pending_review:Number(c.pending_review||0),revenue_satang:Number(r.revenue_satang||0)}});
+    }
+    if (path === "/api/admin/orders" && method === "GET") {
+      const rows = await env.DB.prepare("SELECT o.*,u.username,(SELECT p.id FROM payments p WHERE p.order_id=o.id ORDER BY p.created_at DESC LIMIT 1) AS payment_id FROM orders o JOIN users u ON u.id=o.user_id ORDER BY o.created_at DESC LIMIT 200").all();
+      return json({success:true,orders:rows.results || []});
+    }
+    const slipRoute = path.match(/^\/api\/admin\/orders\/([^/]+)\/slip$/);
+    if (slipRoute && method === "GET") {
+      const o = await env.DB.prepare("SELECT o.order_no,o.total_satang,p.slip_key FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.id=? ORDER BY p.created_at DESC LIMIT 1").bind(decodeURIComponent(slipRoute[1])).first();
+      if (!o) throw new HttpError("ไม่พบหลักฐานการชำระเงิน",404);
+      const object = await env.ASSETS.get(o.slip_key); if (!object) throw new HttpError("ไม่พบไฟล์หลักฐานการชำระเงิน",404);
+      return json({success:true,order_no:o.order_no,amount_satang:o.total_satang,url:"data:"+(object.httpMetadata.contentType||"image/jpeg")+";base64,"+toB64(new Uint8Array(await object.arrayBuffer()))});
+    }
+    const review = path.match(/^\/api\/admin\/orders\/([^/]+)\/payment$/);
+    if (review && method === "PATCH") {
+      const oid = decodeURIComponent(review[1]), b = await readJson(request);
+      if (!["approve","reject"].includes(b.action)) throw new HttpError("คำสั่งไม่ถูกต้อง");
+      const paymentStatus = b.action==="approve"?"approved":"rejected";
+      const orderStatus = b.action==="approve"?"paid":"awaiting_payment";
+      const latest = await env.DB.prepare("SELECT id FROM payments WHERE order_id=? AND status='pending_review' ORDER BY created_at DESC LIMIT 1").bind(oid).first();
+      if (!latest) throw new HttpError("ออเดอร์นี้ถูกตรวจสอบไปแล้ว หรือไม่มีสลิปรอตรวจสอบ",409);
+      const changes = await env.DB.batch([
+        env.DB.prepare("UPDATE payments SET status=?,reviewer_id=?,reviewed_at=datetime('now') WHERE id=? AND status='pending_review'").bind(paymentStatus,admin.id,latest.id),
+        env.DB.prepare("UPDATE orders SET payment_status=?,order_status=?,approved_by=?,approved_at=CASE WHEN ?='approved' THEN datetime('now') ELSE approved_at END,updated_at=datetime('now') WHERE id=? AND payment_status='pending_review'").bind(paymentStatus,orderStatus,b.action==="approve"?admin.id:null,paymentStatus,oid)
+      ]);
+      if (!changes[0].meta.changes || !changes[1].meta.changes) throw new HttpError("ออเดอร์นี้ถูกตรวจสอบไปแล้ว",409);
+      await audit(env,admin.id,"payment."+b.action,"order",oid);
+      return json({success:true});
+    }
+    const fulfil = path.match(/^\/api\/admin\/orders\/([^/]+)\/fulfillment$/);
+    if (fulfil && method === "PATCH") {
+      const oid = decodeURIComponent(fulfil[1]), b = await readJson(request);
+      if (!["completed","failed","processing"].includes(b.status)) throw new HttpError("สถานะไม่ถูกต้อง");
+      const result = await env.DB.prepare("UPDATE orders SET fulfillment_status=?,order_status=?,admin_note=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,updated_at=datetime('now') WHERE id=? AND payment_status='approved' AND order_status NOT IN ('completed','cancelled')")
+        .bind(b.status,b.status==="processing"?"processing":b.status,String(b.note||"").slice(0,500),b.status,oid).run();
+      if (!result.meta.changes) throw new HttpError("ไม่สามารถเปลี่ยนสถานะออเดอร์นี้ได้",409);
+      await audit(env,admin.id,"fulfillment."+b.status,"order",oid);
+      return json({success:true});
+    }
+    const topup = path.match(/^\/api\/admin\/orders\/([^/]+)\/24term$/);
+    if (topup && method === "POST") {
+      if (!env["24TERM_API_KEY"]) throw new HttpError("ยังไม่ได้ตั้งค่า 24Term API Key",503);
+      const oid = decodeURIComponent(topup[1]);
+      const o = await env.DB.prepare("SELECT o.*,p.provider_product_code,p.provider_package_id FROM orders o JOIN packages p ON p.id=o.package_id WHERE o.id=?").bind(oid).first();
+      if (!o || o.payment_status!=="approved") throw new HttpError("ต้องอนุมัติการชำระเงินก่อนส่งเติมเกม");
+      if (o.fulfillment_status==="completed") throw new HttpError("ออเดอร์นี้เติมสำเร็จแล้ว");
+      if (o.provider!=="24term" || !o.provider_product_code || !o.provider_package_id || !o.player_id) throw new HttpError("แพ็กเกจนี้ยังไม่ได้ตั้งค่าข้อมูล 24Term ครบถ้วน");
+      if (!["not_started","manual","failed","unknown","sending","processing"].includes(o.fulfillment_status)) throw new HttpError("ออเดอร์นี้อยู่ในสถานะที่ไม่สามารถส่งเติมได้");
+      await env.DB.prepare("UPDATE orders SET fulfillment_status='sending',order_status='processing',provider_reference=?,updated_at=datetime('now') WHERE id=? AND payment_status='approved'").bind(o.order_no,oid).run();
+      let response;
+      try {
+        response = await fetch("https://24term.in.th/api/v1/topup",{
+          method:"POST",headers:{"X-API-Key":env["24TERM_API_KEY"],"Content-Type":"application/json"},
+          body:JSON.stringify({product_code:o.provider_product_code,package_id:o.provider_package_id,uid:o.player_id,reference:o.order_no}),
+          signal:AbortSignal.timeout(15000)
+        });
+      } catch(e) {
+        await env.DB.prepare("UPDATE orders SET fulfillment_status='unknown',admin_note='ไม่สามารถยืนยันผลตอบกลับได้ กรุณาตรวจสอบโดยใช้เลขอ้างอิงเดิม',updated_at=datetime('now') WHERE id=?").bind(oid).run();
+        console.error("24term_request_unknown",oid);
+        throw new HttpError("ยังไม่สามารถยืนยันผลการเติมได้ ระบบเก็บเลขอ้างอิงเดิมไว้แล้ว กรุณาตรวจสอบก่อนส่งคำสั่งอีกครั้ง",502);
+      }
+      let result={}; try { result=await response.json(); } catch {}
+      const info = result.data && result.data.order ? result.data.order : (result.order||{});
+      const providerId = info.id || info.order_id || null;
+      if (response.ok && (result.success===true || result.statusCode===200 || result.code==="OK")) {
+        await env.DB.prepare("UPDATE orders SET provider_order_id=?,fulfillment_status='processing',order_status='processing',admin_note='ส่งคำสั่งไปยัง 24Term แล้ว',updated_at=datetime('now') WHERE id=?").bind(providerId?String(providerId):null,oid).run();
+        await audit(env,admin.id,"fulfillment.24term_submit","order",oid,{providerOrderId:providerId});
+        return json({success:true,provider_order_id:providerId,provider_status:info.status||"pending"});
+      }
+      if (response.status===409 || result.code==="DUPLICATE_REFERENCE" || result.code==="duplicate_reference") {
+        await env.DB.prepare("UPDATE orders SET provider_order_id=?,fulfillment_status='processing',order_status='processing',admin_note='พบเลขอ้างอิงเดิม กำลังตรวจสอบสถานะ',updated_at=datetime('now') WHERE id=?").bind(providerId?String(providerId):null,oid).run();
+        return json({success:true,provider_order_id:providerId,provider_status:info.status||"processing",duplicate_reference:true});
+      }
+      await env.DB.prepare("UPDATE orders SET fulfillment_status='unknown',admin_note='ผู้ให้บริการตอบกลับไม่ชัดเจน กรุณาตรวจสอบก่อนทำรายการซ้ำ',updated_at=datetime('now') WHERE id=?").bind(oid).run();
+      console.error("24term_response",response.status,result.code||"unknown");
+      throw new HttpError("ผู้ให้บริการยังไม่ยืนยันผลการเติม กรุณาตรวจสอบสถานะด้วยแอดมิน",502);
+    }
+    const topupStatus = path.match(/^\/api\/admin\/orders\/([^/]+)\/24term\/status$/);
+    if (topupStatus && method === "POST") {
+      if (!env["24TERM_API_KEY"]) throw new HttpError("ยังไม่ได้ตั้งค่า 24Term API Key",503);
+      const oid = decodeURIComponent(topupStatus[1]);
+      const o = await env.DB.prepare("SELECT provider_order_id FROM orders WHERE id=? AND provider='24term'").bind(oid).first();
+      if (!o || !o.provider_order_id) throw new HttpError("ยังไม่มีเลขคำสั่งซื้อจาก 24Term ให้ตรวจสอบ");
+      const res = await fetch("https://24term.in.th/api/v1/order/"+encodeURIComponent(o.provider_order_id),{headers:{"X-API-Key":env["24TERM_API_KEY"]},signal:AbortSignal.timeout(10000)});
+      let data={}; try { data=await res.json(); } catch {}
+      if (!res.ok || data.success===false) throw new HttpError("ไม่สามารถตรวจสอบสถานะจากผู้ให้บริการได้",502);
+      const status = String((data.data&&data.data.order&&data.data.order.status)||data.status||"").toLowerCase();
+      const done = status==="completed" || status==="success", failed = status==="failed" || status==="canceled" || status==="cancelled";
+      await env.DB.prepare("UPDATE orders SET fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note=?,updated_at=datetime('now') WHERE id=?")
+        .bind(done?"completed":failed?"failed":"processing",done?"completed":failed?"failed":"processing",done?"completed":"", "24Term status: "+(status||"unknown"),oid).run();
+      return json({success:true,provider_status:status||"unknown"});
+    }
+    if (path === "/api/admin/games" && method === "GET") {
+      const rows = await env.DB.prepare("SELECT * FROM games ORDER BY sort_order,id").all();
+      return json({success:true,games:(rows.results||[]).map(g=>Object.assign({},g,{is_active:!!g.is_active,is_featured:!!g.is_featured}))});
+    }
+    if (path === "/api/admin/games" && method === "POST") {
+      const b = await readJson(request), name=String(b.name||"").trim().slice(0,80), slug=String(b.slug||"").trim().toLowerCase();
+      if (!name || !/^[a-z0-9-]{2,60}$/.test(slug)) throw new HttpError("กรุณากรอกชื่อเกมและรหัส URL ให้ถูกต้อง");
+      const gid=randomId();
+      await env.DB.prepare("INSERT INTO games(id,slug,name,description,image_url,is_featured,is_active) VALUES(?,?,?,?,?,?,?)").bind(gid,slug,name,String(b.description||"").slice(0,300),String(b.image_url||"").slice(0,500),b.is_featured?1:0,b.is_active===false?0:1).run();
+      await audit(env,admin.id,"game.create","game",gid); return json({success:true,id:gid},201);
+    }
+    const gameAdmin = path.match(/^\/api\/admin\/games\/([^/]+)$/);
+    if (gameAdmin && method==="PUT") {
+      const b=await readJson(request), gid=decodeURIComponent(gameAdmin[1]), name=String(b.name||"").trim().slice(0,80), slug=String(b.slug||"").trim().toLowerCase();
+      if (!name || !/^[a-z0-9-]{2,60}$/.test(slug)) throw new HttpError("กรุณากรอกชื่อเกมและรหัส URL ให้ถูกต้อง");
+      await env.DB.prepare("UPDATE games SET slug=?,name=?,description=?,image_url=?,is_featured=?,is_active=?,updated_at=datetime('now') WHERE id=?").bind(slug,name,String(b.description||"").slice(0,300),String(b.image_url||"").slice(0,500),b.is_featured?1:0,b.is_active===false?0:1,gid).run();
+      await audit(env,admin.id,"game.update","game",gid); return json({success:true});
+    }
+    const packageList=path.match(/^\/api\/admin\/games\/([^/]+)\/packages$/);
+    if (packageList && method==="GET") {
+      const rows=await env.DB.prepare("SELECT * FROM packages WHERE game_id=? ORDER BY sort_order,id").bind(decodeURIComponent(packageList[1])).all();
+      return json({success:true,packages:(rows.results||[]).map(p=>Object.assign({},p,{active:!!p.active}))});
+    }
+    const packageRoute=path.match(/^\/api\/admin\/games\/([^/]+)\/packages(?:\/([^/]+))?$/);
+    if (packageRoute && ["POST","PUT"].includes(method)) {
+      const gid=decodeURIComponent(packageRoute[1]), pid=packageRoute[2]?decodeURIComponent(packageRoute[2]):randomId(), b=await readJson(request), name=String(b.name||"").trim().slice(0,100);
+      if (!name) throw new HttpError("กรุณากรอกชื่อแพ็กเกจ");
+      const retail=satang(b.retail_price_satang), agentPrice=satang(Number(b.agent_price_satang||0)), cost=satang(Number(b.cost_satang||0)), provider=b.provider==="24term"?"24term":"manual";
+      if (method==="POST") {
+        await env.DB.prepare("INSERT INTO packages(id,game_id,name,detail,retail_price_satang,agent_price_satang,cost_satang,provider,provider_product_code,provider_package_id,active) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(pid,gid,name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1).run();
+      } else {
+        await env.DB.prepare("UPDATE packages SET name=?,detail=?,retail_price_satang=?,agent_price_satang=?,cost_satang=?,provider=?,provider_product_code=?,provider_package_id=?,active=?,updated_at=datetime('now') WHERE id=? AND game_id=?")
+          .bind(name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1,pid,gid).run();
+      }
+      await audit(env,admin.id,"package."+method.toLowerCase(),"package",pid); return json({success:true,id:pid},method==="POST"?201:200);
+    }
+    if (path==="/api/admin/pages" && method==="GET") {
+      const rows=await env.DB.prepare("SELECT slug,title,html_content,version,updated_at FROM site_pages").all();
+      return json({success:true,pages:Object.fromEntries((rows.results||[]).map(p=>[p.slug,p]))});
+    }
+    const pageAdmin=path.match(/^\/api\/admin\/pages\/(terms|privacy)$/);
+    if (pageAdmin && method==="PUT") {
+      const b=await readJson(request), slug=pageAdmin[1], html=sanitizeHtml(b.html_content), old=await pageData(env,slug);
+      const ver=String(Number(String(old&&old.version||"1.0").split(".")[0])+1)+".0";
+      await env.DB.prepare("UPDATE site_pages SET html_content=?,version=?,updated_by=?,updated_at=datetime('now') WHERE slug=?").bind(html,ver,admin.id,slug).run();
+      await audit(env,admin.id,"page.update","page",slug,{version:ver}); return json({success:true,version:ver});
+    }
+    if (path==="/api/admin/settings" && method==="GET") {
+      const rows=await env.DB.prepare("SELECT key,value FROM site_settings").all(), s=Object.fromEntries((rows.results||[]).map(r=>[r.key,r.value]));
+      return json({success:true,settings:{promptpay_id:s.promptpay_id||"",contact_url:s.store_contact_url||"",announcement:s.announcement||""}});
+    }
+    if (path==="/api/admin/settings" && method==="PUT") {
+      const b=await readJson(request), pp=String(b.promptpay_id||"").replace(/\D/g,""), contact=String(b.contact_url||"").trim().slice(0,500), announce=String(b.announcement||"").slice(0,1000);
+      if (pp && !/^0\d{9}$/.test(pp)) throw new HttpError("PromptPay ID ต้องเป็นเบอร์โทรศัพท์ 10 หลัก");
+      if (contact && !/^https:\/\/[^\s]+$/i.test(contact)) throw new HttpError("ลิงก์ติดต่อควรเริ่มต้นด้วย https://");
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO site_settings(key,value,updated_by,updated_at) VALUES('promptpay_id',?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=datetime('now')").bind(pp,admin.id),
+        env.DB.prepare("INSERT INTO site_settings(key,value,updated_by,updated_at) VALUES('store_contact_url',?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=datetime('now')").bind(contact,admin.id),
+        env.DB.prepare("INSERT INTO site_settings(key,value,updated_by,updated_at) VALUES('announcement',?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=datetime('now')").bind(announce,admin.id)
+      ]);
+      await audit(env,admin.id,"store.settings.update","settings","public"); return json({success:true});
+    }
+    if (path==="/api/admin/integrations/24term/products" && method==="GET") {
+      if (!env["24TERM_API_KEY"]) throw new HttpError("ยังไม่ได้ตั้งค่า 24Term API Key",503);
+      const res=await fetch("https://24term.in.th/api/v1/products",{headers:{"X-API-Key":env["24TERM_API_KEY"]},signal:AbortSignal.timeout(12000)});
+      let data={}; try { data=await res.json(); } catch {}
+      if (!res.ok || data.success!==true || !Array.isArray(data.data)) { console.error("24term_products_failed",res.status); throw new HttpError("ไม่สามารถดึงรายการเกมจากผู้ให้บริการได้",502); }
+      return json({success:true,products:data.data.map(p=>({product_code:String(p.product_code),name:p.name,description:p.description||"",image:p.image||"",min_price:p.min_price||0,popular:!!p.popular}))});
+    }
+  }
+  return json({success:false,message:"ไม่พบรายการที่ต้องการ"},404);
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      const url = new URL(request.url);
+      if (url.pathname.startsWith("/api/")) return await api(request,env);
+      if (request.method!=="GET" && request.method!=="HEAD") return new Response("Method Not Allowed",{status:405});
+      const headers={
+        "content-type":"text/html; charset=utf-8",
+        "cache-control":"no-store",
+        "x-content-type-options":"nosniff",
+        "referrer-policy":"strict-origin-when-cross-origin",
+        "permissions-policy":"camera=(), microphone=(), geolocation=()",
+        "content-security-policy":"default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com; script-src 'self' 'unsafe-inline' https://accounts.google.com https://cdnjs.cloudflare.com; connect-src 'self' https://accounts.google.com https://oauth2.googleapis.com; frame-src https://accounts.google.com; base-uri 'self'; form-action 'self'"
+      };
+      return new Response(request.method==="HEAD"?null:APP_HTML,{headers});
+    } catch (e) {
+      if (e instanceof HttpError) return json({success:false,message:e.message},e.status);
+      console.error("creamyu_error",e && e.message ? e.message : "unknown");
+      return json({success:false,message:"เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง"},500);
+    }
+  }
+};
