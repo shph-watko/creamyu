@@ -226,6 +226,10 @@ async function issueRefund(env, orderId) {
     env.DB.prepare("UPDATE wallets SET balance_satang=balance_satang+(SELECT amount_satang FROM wallet_transactions WHERE reference=? AND type='refund'),updated_at=datetime('now') WHERE user_id=? AND changes()=1")
       .bind(reference,order.user_id)
   ]);
+  if(results[0].meta.changes){
+    await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)")
+      .bind(randomId(),"order_refund","คืนเครดิตจากออเดอร์ที่เติมไม่สำเร็จ","เลขออเดอร์ "+orderId+" · คืน "+(order.total_satang/100).toFixed(2)+" บาท","order",orderId).run();
+  }
   return {refunded:!!results[0].meta.changes,amount_satang:results[0].meta.changes?order.total_satang:0};
 }
 async function submit24TermOrder(env, orderId) {
