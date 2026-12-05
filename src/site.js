@@ -1,4 +1,4 @@
-export const APP_HTML = String.raw\`<!doctype html>
+export const APP_HTML = String.raw`<!doctype html>
 <html lang="th">
 <head>
 <meta charset="utf-8">
@@ -92,4 +92,4 @@ async function render(page){updateNav();if(page==='home')home();else if(page==='
 init();
 </script>
 </body>
-</html>\`;
+</html>`;
