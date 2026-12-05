@@ -50,7 +50,7 @@ npx wrangler dev
 ```
 
 ## Current scope
-The current implementation includes the public catalogue, username/password accounts, optional Google Sign-in, order history, private slip uploads with manual administrator review, game/package management, wallet deposits and wallet checkout, agent applications and pricing, admin member credit adjustments, one-time refunds for confirmed failed orders, banners/announcements, legal page management, admin notifications, profit reporting, configurable game fields, and 24Term catalog/top-up status integration.
+The current implementation includes the public catalogue, username/password accounts, optional Google Sign-in, order history, private slip uploads with manual administrator review, game/package management with scheduled promotional pricing, wallet deposits and wallet checkout, agent applications and pricing, admin member credit adjustments, one-time refunds for confirmed failed orders, banners/announcements, legal page management, admin notifications, profit reporting, configurable game fields, and 24Term catalog/top-up status integration.
 
 Slip verification remains manual by design. Password-type game fields require the `PLAYER_DATA_ENCRYPTION_KEY` secret before they can be configured. Provider credentials must be added before their features can be tested with live services. Review all prices, terms, privacy content, PromptPay details and game-specific input instructions before accepting real payments.
 
