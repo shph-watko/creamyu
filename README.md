@@ -1,6 +1,6 @@
 # CREAMYU
 
-**Deployed preview:** https://creamyu.hr-phonixcenter.workers.dev/
+**Production website:** https://creamyu.mywebapp.website/
 
 ร้านเติมเกมออนไลน์ สร้างด้วย Cloudflare Workers, D1 และ R2
 
@@ -47,4 +47,7 @@ npx wrangler dev
 ```
 
 ## Current scope
-The initial implementation covers public game catalogue, username/password registration and login, optional Google sign-in, orders, slip uploads, manual admin review, game/package management, legal pages, store settings and integration entry points. Agent applications, wallet top-ups/ledger workflows, banners/announcements management, configurable game-specific credential fields, automated slip verification, full profit reporting, notifications and 24Term order polling should be completed in later implementation steps before production launch.
+The current implementation includes the public catalogue, username/password accounts, optional Google Sign-in, order history, private slip uploads with manual administrator review, game/package management, wallet deposits and wallet checkout, agent applications and pricing, admin member credit adjustments, one-time refunds for confirmed failed orders, banners/announcements, legal page management, admin notifications, profit reporting, configurable game fields, and 24Term catalog/top-up status integration.
+
+Slip verification remains manual by design. Password-type game fields require the `PLAYER_DATA_ENCRYPTION_KEY` secret before they can be configured. Provider credentials must be added before their features can be tested with live services. Review all prices, terms, privacy content, PromptPay details and game-specific input instructions before accepting real payments.
+
