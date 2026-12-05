@@ -578,9 +578,10 @@ async function api(request, env) {
       const o = await env.DB.prepare("SELECT o.*,p.provider_product_code,p.provider_package_id FROM orders o JOIN packages p ON p.id=o.package_id WHERE o.id=?").bind(oid).first();
       if (!o || o.payment_status!=="approved") throw new HttpError("ต้องอนุมัติการชำระเงินก่อนส่งเติมเกม");
       if (o.fulfillment_status==="completed") throw new HttpError("ออเดอร์นี้เติมสำเร็จแล้ว");
+      if (o.fulfillment_status==="failed" || await env.DB.prepare("SELECT id FROM wallet_transactions WHERE reference=?").bind("refund:"+oid).first()) throw new HttpError("ออเดอร์นี้ถูกปิดงานและคืนเครดิตแล้ว ไม่สามารถส่งเติมซ้ำได้",409);
       if (o.provider!=="24term" || !o.provider_product_code || !o.provider_package_id || !o.player_id) throw new HttpError("แพ็กเกจนี้ยังไม่ได้ตั้งค่าข้อมูล 24Term ครบถ้วน");
       if (String(o.player_id).length>50 || !/^[\x20-\x7E]+$/.test(String(o.player_id))) throw new HttpError("UID สำหรับ 24Term ต้องเป็นตัวอักษร ASCII ไม่เกิน 50 ตัว");
-      if (!["not_started","manual","failed","unknown","sending","processing"].includes(o.fulfillment_status)) throw new HttpError("ออเดอร์นี้อยู่ในสถานะที่ไม่สามารถส่งเติมได้");
+      if (!["not_started","manual","unknown","sending","processing"].includes(o.fulfillment_status)) throw new HttpError("ออเดอร์นี้อยู่ในสถานะที่ไม่สามารถส่งเติมได้");
       await env.DB.prepare("UPDATE orders SET fulfillment_status='sending',order_status='processing',provider_reference=?,updated_at=datetime('now') WHERE id=? AND payment_status='approved'").bind(o.order_no,oid).run();
       let response;
       try {
