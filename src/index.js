@@ -249,7 +249,7 @@ async function submit24TermOrder(env, orderId) {
   }
   const rejected=["TOPUP_REJECTED","PRODUCT_NOT_FOUND","PACKAGE_NOT_FOUND","VALIDATION_ERROR","PROVIDER_NOT_SUPPORTED","INSUFFICIENT_BALANCE","DEBIT_FAILED"];
   if(rejected.includes(String(result.code||""))){
-    await env.DB.prepare("UPDATE orders SET fulfillment_status='failed',order_status='failed',admin_note='24Term rejected: '+?,updated_at=datetime('now') WHERE id=?").bind(String(result.code),orderId).run();
+    await env.DB.prepare("UPDATE orders SET fulfillment_status='failed',order_status='failed',admin_note=?,updated_at=datetime('now') WHERE id=?").bind("24Term rejected: "+String(result.code),orderId).run();
     const refund=await issueRefund(env,orderId);
     return {submitted:false,reason:String(result.code),refund:!!refund.refunded};
   }
