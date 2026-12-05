@@ -448,7 +448,7 @@ async function api(request, env) {
       const bytes = new Uint8Array(await file.arrayBuffer()), mime = await slipMime(bytes);
       if (!mime) throw new HttpError("รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP");
       const fileHash = await digest(bytes);
-      if (await env.DB.prepare("SELECT id FROM payments WHERE slip_sha256=?").bind(fileHash).first()) throw new HttpError("สลิปนี้ถูกส่งเข้าระบบแล้ว");
+      if (await env.DB.prepare("SELECT id FROM payments WHERE slip_sha256=? UNION SELECT id FROM wallet_deposits WHERE slip_sha256=? LIMIT 1").bind(fileHash,fileHash).first()) throw new HttpError("สลิปนี้ถูกส่งเข้าระบบแล้ว");
       const suffix = mime==="image/png"?"png":mime==="image/webp"?"webp":"jpg";
       const key = "slips/"+oid+"/"+randomId()+"."+suffix;
       await env.ASSETS.put(key,bytes,{httpMetadata:{contentType:mime,cacheControl:"private, no-store"},customMetadata:{orderId:oid,uploadedBy:u.id}});
@@ -461,6 +461,8 @@ async function api(request, env) {
       if (!results[0].meta.changes || !results[1].meta.changes) {
         await env.ASSETS.delete(key); throw new HttpError("ไม่สามารถส่งสลิปสำหรับคำสั่งซื้อนี้ได้ กรุณารีเฟรชหน้าแล้วลองใหม่");
       }
+      await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)")
+        .bind(randomId(),"payment_slip","มีสลิปชำระเงินรอตรวจสอบ","เลขออเดอร์ "+o.order_no+" · "+o.game_name_snapshot,"order",oid).run();
       return json({success:true},201);
     }
   }
