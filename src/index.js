@@ -847,6 +847,36 @@ async function api(request, env) {
 }
 
 export default {
+  async scheduled(controller,env,ctx) {
+    if(!env["TERM24_API_KEY"]) return;
+    ctx.waitUntil((async()=>{
+      const rows=await env.DB.prepare("SELECT id,provider_order_id FROM orders WHERE provider='24term' AND payment_status='approved' AND fulfillment_status='processing' AND provider_order_id IS NOT NULL AND updated_at<datetime('now','-1 minute') ORDER BY updated_at ASC LIMIT 30").all();
+      for(const order of (rows.results||[])){
+        try{
+          const response=await fetch("https://24term.in.th/api/v1/order/"+encodeURIComponent(order.provider_order_id),{
+            headers:{"X-API-Key":env["TERM24_API_KEY"]},
+            signal:AbortSignal.timeout(10000)
+          });
+          const data=await response.json();
+          if(!response.ok||data.success!==true) throw new Error("provider_status_unavailable");
+          const status=String(data.data?.order?.status||"").toLowerCase();
+          const done=status==="success"||status==="completed";
+          const failed=status==="canceled"||status==="cancelled"||status==="failed";
+          if(done||failed){
+            await env.DB.prepare("UPDATE orders SET fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note=?,updated_at=datetime('now') WHERE id=? AND fulfillment_status='processing'")
+              .bind(done?"completed":"failed",done?"completed":"failed",done?"completed":"", "24Term status: "+status,order.id).run();
+            if(failed) await issueRefund(env,order.id);
+          }else{
+            await env.DB.prepare("UPDATE orders SET admin_note=?,updated_at=datetime('now') WHERE id=? AND fulfillment_status='processing'")
+              .bind("24Term status: "+(status||"pending"),order.id).run();
+          }
+        }catch(error){
+          console.error("creamyu_24term_poll_failed",order.id);
+          await env.DB.prepare("UPDATE orders SET admin_note='ยังตรวจสอบสถานะจากผู้ให้บริการไม่ได้ ระบบจะลองตรวจอีกครั้ง',updated_at=datetime('now') WHERE id=? AND fulfillment_status='processing'").bind(order.id).run();
+        }
+      }
+    })());
+  },
   async fetch(request, env) {
     try {
       const url = new URL(request.url);
