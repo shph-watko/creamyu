@@ -226,13 +226,49 @@ async function createOrder(packageId,payWithWallet){
 async function openOrderPayment(id){
  try{
   const [d,payment]=await Promise.all([api('/api/orders/'+encodeURIComponent(id)),getPublicPaymentSettings()]);
-  const o=d.order;
-  const dynamicQr=payment.dynamic_promptpay_enabled?'<div id="qr-area" style="text-align:center;margin:15px 0"><button class="btn btn-soft" onclick="loadOrderQR(&quot;'+esc(o.id)+'&quot;)"><i class="fa-solid fa-qrcode"></i> สร้าง QR พร้อมเพย์ตามยอด</button></div>':'';
-  showModal('<h2>คำสั่งซื้อ '+esc(o.order_no)+'</h2><p class="modal-desc">'+esc(o.game_name_snapshot)+' · '+esc(o.package_name_snapshot)+'</p><div class="notice-box">ยอดชำระ <strong>'+money(o.total_satang)+'</strong><br>สถานะ: '+esc(statusText(o.order_status))+'</div>'+renderPaymentMethods(payment)+dynamicQr+'<div class="field"><label>แนบสลิปการโอนเงิน</label><input id="slip-file" type="file" accept="image/png,image/jpeg,image/webp"></div><button class="btn btn-primary" style="width:100%" onclick="uploadSlip(&quot;'+esc(o.id)+'&quot;)"><i class="fa-solid fa-cloud-arrow-up"></i> ส่งสลิปให้แอดมินตรวจสอบ</button><p class="help" style="margin-top:10px">รองรับ JPG, PNG, WEBP ขนาดไม่เกิน 5 MB</p>');
+  const o=d.order,canSubmit=['unpaid','rejected'].includes(o.payment_status);
+  const dynamicQr=payment.dynamic_promptpay_enabled&&canSubmit?'<div id="qr-area" style="text-align:center;margin:15px 0"><button class="btn btn-soft" onclick="loadOrderQR(&quot;'+esc(o.id)+'&quot;)"><i class="fa-solid fa-qrcode"></i> สร้าง QR พร้อมเพย์ตามยอด</button></div>':'';
+  let paymentState='';
+  if(o.payment_status==='pending_review')paymentState='<div class="notice-box">ระบบรับสลิปของคำสั่งซื้อนี้แล้ว ขณะนี้กำลังรอแอดมินตรวจสอบ ไม่ต้องส่งซ้ำ</div>';
+  else if(o.payment_status==='approved')paymentState='<div class="notice-box">ชำระเงินของคำสั่งซื้อนี้ได้รับการอนุมัติแล้ว</div>';
+  else if(o.payment_status==='rejected')paymentState='<div class="notice-box">สลิปก่อนหน้าไม่ผ่านการตรวจสอบ กรุณาแนบสลิปใหม่ที่ตรงกับยอดคำสั่งซื้อนี้</div>';
+  const slipForm=canSubmit?'<div class="field"><label>แนบสลิปการโอนเงิน</label><input id="slip-file" type="file" accept="image/png,image/jpeg,image/webp" onchange="document.getElementById(\'order-slip-submit\').disabled=!this.files.length"><p class="help">ใช้สลิปที่ตรงกับยอด '+money(o.total_satang)+' และยังไม่เคยส่งให้รายการอื่น</p></div><div id="order-slip-feedback" class="help" role="status" style="margin:8px 0"></div><button id="order-slip-submit" class="btn btn-primary" style="width:100%" disabled onclick="uploadSlip(&quot;'+esc(o.id)+'&quot;)"><i class="fa-solid fa-cloud-arrow-up"></i> ส่งสลิปให้แอดมินตรวจสอบ</button><p class="help" style="margin-top:10px">รองรับ JPG, PNG, WEBP ขนาดไม่เกิน 5 MB</p>':paymentState;
+  showModal('<h2>คำสั่งซื้อ '+esc(o.order_no)+'</h2><p class="modal-desc">'+esc(o.game_name_snapshot)+' · '+esc(o.package_name_snapshot)+'</p><div class="notice-box">ยอดชำระ <strong>'+money(o.total_satang)+'</strong><br>สถานะ: '+esc(statusText(o.order_status))+'</div>'+renderPaymentMethods(payment)+dynamicQr+slipForm);
  }catch(e){notify(e.message)}
 }
 async function loadOrderQR(id){try{const d=await api('/api/orders/'+encodeURIComponent(id)+'/qr',{method:'POST',body:'{}'});document.getElementById('qr-area').innerHTML='<img class="qr-image" src="data:'+esc(d.mime)+';base64,'+d.image+'" alt="PromptPay QR"><div class="help">สแกน QR เพื่อชำระเงินตามยอดที่แสดง</div>'}catch(e){notify(e.message,'ยังไม่สามารถสร้าง QR ได้')}}
-async function uploadSlip(id){const f=document.getElementById('slip-file').files[0];if(!f){notify('กรุณาเลือกรูปสลิปก่อน');return}const fd=new FormData();fd.append('slip',f);try{await api('/api/orders/'+encodeURIComponent(id)+'/slip',{method:'POST',body:fd});closeModal();notify('ส่งหลักฐานการชำระเงินแล้ว กรุณารอแอดมินตรวจสอบ','ส่งสลิปสำเร็จ');go('orders')}catch(e){notify(e.message)}}
+async function uploadSlip(id){
+ const input=document.getElementById('slip-file'),button=document.getElementById('order-slip-submit'),feedback=document.getElementById('order-slip-feedback');
+ const f=input?.files?.[0];if(!f){notify('กรุณาเลือกรูปสลิปก่อน');return}
+ if(button?.dataset.sending==='1')return;
+ if(button){button.dataset.sending='1';button.disabled=true;button.innerHTML='<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่งสลิป...'}
+ const finish=(message,title)=>{
+  if(feedback)feedback.textContent=message;
+  notify(message,title);
+ };
+ try{
+  const fd=new FormData();fd.append('slip',f);
+  await api('/api/orders/'+encodeURIComponent(id)+'/slip',{method:'POST',body:fd});
+  closeModal();notify('ระบบบันทึกสลิปของออเดอร์นี้แล้ว กรุณารอแอดมินตรวจสอบ','ส่งสลิปสำเร็จ');go('orders');
+ }catch(e){
+  let current=null;
+  try{current=(await api('/api/orders/'+encodeURIComponent(id))).order}catch{}
+  if(current?.payment_status==='pending_review'){
+   closeModal();notify('ตรวจพบว่าสลิปถูกบันทึกแล้ว ออเดอร์อยู่ระหว่างรอแอดมินตรวจสอบ ไม่ต้องส่งซ้ำ','ระบบรับสลิปแล้ว');go('orders');return;
+  }
+  const duplicate=/เคยถูกใช้ยืนยันรายการอื่น|ถูกส่งเข้าระบบแล้ว/.test(e.message||'');
+  if(duplicate){
+   if(input)input.value='';
+   if(button)button.disabled=true;
+   finish('ไฟล์นี้เคยใช้กับรายการอื่นแล้ว กรุณาเลือกสลิปฉบับใหม่ที่ตรงกับยอดออเดอร์นี้','ไม่สามารถส่งสลิปซ้ำได้');
+  }else{
+   if(button)button.disabled=!input?.files?.length;
+   finish(e.message||'ส่งสลิปไม่สำเร็จ กรุณาลองใหม่','ส่งสลิปไม่สำเร็จ');
+  }
+ }finally{
+  if(button){delete button.dataset.sending;if(input?.files?.length)button.disabled=false;else button.disabled=true;button.innerHTML='<i class="fa-solid fa-cloud-arrow-up"></i> ส่งสลิปให้แอดมินตรวจสอบ'}
+ }
+}
 function statusText(s){return ({awaiting_payment:'รอชำระเงิน',pending_review:'รอตรวจสอบสลิป',paid:'ชำระเงินแล้ว',processing:'กำลังเติมเกม',completed:'เติมสำเร็จ',failed:'เติมไม่สำเร็จ',cancelled:'ยกเลิก',unpaid:'ยังไม่ชำระ',approved:'อนุมัติแล้ว',rejected:'ไม่ผ่านการตรวจสอบ'})[s]||s}
 async function orders(){if(!state.user){app.innerHTML='<div class="page-shell"><div class="wrap"><div class="empty">กรุณาเข้าสู่ระบบเพื่อดูประวัติคำสั่งซื้อ<br><button class="btn btn-primary" onclick="go(&quot;signin&quot;)">เข้าสู่ระบบ</button></div></div></div>';return}try{const d=await api('/api/orders');app.innerHTML='<div class="page-shell"><div class="wrap"><div class="section-head"><div><div class="section-kicker">MY ACCOUNT</div><h2>ประวัติคำสั่งซื้อ</h2><p class="section-sub">ตรวจสอบสถานะและรายการสั่งซื้อของคุณ</p></div></div>'+(d.orders.length?'<div class="table-wrap"><table class="data-table"><thead><tr><th>เลขออเดอร์</th><th>รายการ</th><th>ยอดชำระ</th><th>สถานะ</th><th>วันที่</th><th></th></tr></thead><tbody>'+d.orders.map(o=>'<tr><td>'+esc(o.order_no)+'</td><td>'+esc(o.game_name_snapshot)+'<br><span style="color:#9b90a1">'+esc(o.package_name_snapshot)+'</span></td><td>'+money(o.total_satang)+'</td><td><span class="status '+(o.order_status==='completed'?'ok':o.order_status==='failed'?'bad':'pending')+'">'+esc(statusText(o.order_status))+'</span></td><td>'+new Date(o.created_at+'Z').toLocaleString('th-TH')+'</td><td><button class="btn btn-soft btn-small" onclick="openOrderPayment(&quot;'+esc(o.id)+'&quot;)">รายละเอียด</button></td></tr>').join('')+'</tbody></table></div>':'<div class="empty"><i class="fa-solid fa-receipt"></i><div>ยังไม่มีประวัติการสั่งซื้อ</div><button class="btn btn-primary" onclick="go(&quot;home&quot;)">เลือกเกม</button></div>')+'</div></div>'}catch(e){notify(e.message)}}
 function signIn(){
@@ -297,15 +333,31 @@ async function createWalletDeposit(){
 async function openWalletDeposit(id){
  const payment=await getPublicPaymentSettings();
  const dynamicQr=payment.dynamic_promptpay_enabled?'<div id="wallet-qr" style="text-align:center;margin:12px 0"><button class="btn btn-soft" onclick="loadWalletQR(&quot;'+esc(id)+'&quot;)"><i class="fa-solid fa-qrcode"></i> สร้าง QR พร้อมเพย์ตามยอด</button></div>':'';
- showModal('<h2>เติมเครดิต</h2><p class="modal-desc">เลือกช่องทางชำระเงิน โอนตามจำนวนที่ต้องการเติม แล้วแนบสลิป</p>'+renderPaymentMethods(payment)+dynamicQr+'<div class="field"><label>แนบสลิป</label><input id="wallet-slip" type="file" accept="image/png,image/jpeg,image/webp"></div><button class="btn btn-primary" style="width:100%" onclick="uploadWalletSlip(&quot;'+esc(id)+'&quot;)">ส่งสลิปให้แอดมินตรวจสอบ</button>');
+ showModal('<h2>เติมเครดิต</h2><p class="modal-desc">เลือกช่องทางชำระเงิน โอนตามจำนวนที่ต้องการเติม แล้วแนบสลิป</p>'+renderPaymentMethods(payment)+dynamicQr+'<div class="field"><label>แนบสลิป</label><input id="wallet-slip" type="file" accept="image/png,image/jpeg,image/webp" onchange="document.getElementById(\'wallet-slip-submit\').disabled=!this.files.length"></div><div id="wallet-slip-feedback" class="help" role="status"></div><button id="wallet-slip-submit" class="btn btn-primary" style="width:100%" disabled onclick="uploadWalletSlip(&quot;'+esc(id)+'&quot;)">ส่งสลิปให้แอดมินตรวจสอบ</button>');
 }
 async function loadWalletQR(id){
  try{const d=await api('/api/wallet/deposits/'+encodeURIComponent(id)+'/qr',{method:'POST',body:'{}'});document.getElementById('wallet-qr').innerHTML='<img class="qr-image" src="data:'+esc(d.mime)+';base64,'+d.image+'" alt="PromptPay QR"><div class="help">ชำระตามยอดที่กรอกไว้</div>'}catch(e){notify(e.message)}
 }
 async function uploadWalletSlip(id){
- const f=document.getElementById('wallet-slip').files[0];if(!f){notify('กรุณาเลือกรูปสลิปก่อน');return}
- const data=new FormData();data.append('slip',f);
- try{await api('/api/wallet/deposits/'+encodeURIComponent(id)+'/slip',{method:'POST',body:data});closeModal();notify('ส่งสลิปแล้ว กรุณารอแอดมินตรวจสอบ','ส่งหลักฐานสำเร็จ');walletPage()}catch(e){notify(e.message)}
+ const input=document.getElementById('wallet-slip'),button=document.getElementById('wallet-slip-submit'),feedback=document.getElementById('wallet-slip-feedback');
+ const f=input?.files?.[0];if(!f){notify('กรุณาเลือกรูปสลิปก่อน');return}
+ if(button?.dataset.sending==='1')return;
+ if(button){button.dataset.sending='1';button.disabled=true;button.textContent='กำลังส่งสลิป...'}
+ try{
+  const data=new FormData();data.append('slip',f);
+  await api('/api/wallet/deposits/'+encodeURIComponent(id)+'/slip',{method:'POST',body:data});
+  closeModal();notify('ระบบบันทึกสลิปเติมเครดิตแล้ว กรุณารอแอดมินตรวจสอบ','ส่งหลักฐานสำเร็จ');walletPage();
+ }catch(e){
+  let current=null;try{const data=await api('/api/wallet');current=(data.deposits||[]).find(x=>x.id===id)}catch{}
+  if(current?.status==='pending_review' && current?.slip_key){
+   closeModal();notify('ตรวจพบว่าระบบรับสลิปเติมเครดิตแล้ว ไม่ต้องส่งซ้ำ','ระบบรับสลิปแล้ว');walletPage();return;
+  }
+  const duplicate=/เคยถูกใช้ยืนยันรายการอื่น|ถูกส่งเข้าระบบแล้ว/.test(e.message||'');
+  if(duplicate){if(input)input.value='';if(button)button.disabled=true;if(feedback)feedback.textContent='ไฟล์นี้เคยใช้กับรายการอื่นแล้ว กรุณาเลือกสลิปของรายการเติมเครดิตนี้ที่ยังไม่เคยส่ง';notify(e.message,'ไม่สามารถส่งสลิปซ้ำได้')}
+  else{if(button)button.disabled=!input?.files?.length;if(feedback)feedback.textContent=e.message;notify(e.message)}
+ }finally{
+  if(button){delete button.dataset.sending;if(input?.files?.length)button.disabled=false;else button.disabled=true;button.textContent='ส่งสลิปให้แอดมินตรวจสอบ'}
+ }
 }
 async function agentPage(){
  if(!state.user){go('signin');return}
@@ -569,6 +621,12 @@ function adminOrderActions(o){
 let h='';
 if(o.player_data_enc) h+='<button class="btn btn-outline btn-small" onclick="openPlayerData(&quot;'+esc(o.id)+'&quot;)">ข้อมูลผู้เล่น</button>';
 if(o.payment_status==='pending_review') h+='<button class="btn btn-soft btn-small" onclick="reviewSlip(&quot;'+esc(o.id)+'&quot;)">ดูสลิป</button><button class="btn btn-primary btn-small" onclick="reviewPayment(&quot;'+esc(o.id)+'&quot;,&quot;approve&quot;)">อนุมัติ</button><button class="btn btn-danger btn-small" onclick="reviewPayment(&quot;'+esc(o.id)+'&quot;,&quot;reject&quot;)">ปฏิเสธ</button>';
+if(o.payment_status==='unpaid') h+='<span class="status pending">รอลูกค้าแนบสลิป</span>';
+if(o.payment_status==='rejected'){
+ if(o.payment_id)h+='<button class="btn btn-outline btn-small" onclick="reviewSlip(&quot;'+esc(o.id)+'&quot;)">ดูสลิปเดิม</button>';
+ h+='<span class="status bad">รอลูกค้าส่งสลิปใหม่</span>';
+}
+if(o.payment_status==='approved' && o.payment_id) h+='<button class="btn btn-outline btn-small" onclick="reviewSlip(&quot;'+esc(o.id)+'&quot;)">ดูสลิปที่รับแล้ว</button>';
 if(o.payment_status==='approved' && o.fulfillment_status==='failed') h+='<span class="status ok">คืนเครดิตอัตโนมัติแล้ว</span>';
 if(o.payment_status==='approved' && o.order_status!=='completed' && o.order_status!=='failed'){
  if(o.provider==='24term'){
@@ -578,6 +636,7 @@ if(o.payment_status==='approved' && o.order_status!=='completed' && o.order_stat
   h+='<button class="btn btn-primary btn-small" onclick="manualComplete(&quot;'+esc(o.id)+'&quot;)">เติมเอง: สำเร็จ</button><button class="btn btn-danger btn-small" onclick="manualFail(&quot;'+esc(o.id)+'&quot;)">เติมไม่สำเร็จ</button>';
  }
 }
+if(!h)h='<span class="help">ไม่มีรายการที่ต้องดำเนินการ</span>';
 return h;
 }
 async function syncAll24Term(){
