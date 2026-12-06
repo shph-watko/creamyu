@@ -995,7 +995,7 @@ async function api(request, env, ctx) {
   }
 
   if (path === "/api/healthz" && method === "GET") return json({success:true, service:"creamyu"});
-  if (path === "/api/config" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env)),google_client_id:env.GOOGLE_CLIENT_ID || "",line_liff_id:env.LINE_LIFF_ID||"",oauth_providers:Object.fromEntries(providerStatus(env).map(p=>[p.id,p.available]))});
+  if (path === "/api/config" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env)),google_client_id:env.GOOGLE_CLIENT_ID || "",facebook_app_id:env.FACEBOOK_APP_ID||"",line_liff_id:env.LINE_LIFF_ID||"",oauth_providers:Object.fromEntries(providerStatus(env).map(p=>[p.id,p.available]))});
   if (path === "/api/auth/me" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env))});
   if (path === "/api/public-settings" && method === "GET") {
     const rows=await env.DB.prepare("SELECT key,value FROM site_settings WHERE key IN ('store_contact_url','promptpay_id','promptpay_qr_url','bank_code','bank_name','bank_account_number','bank_account_name','truemoney_phone','truemoney_account_name','truemoney_qr_url')").all();
@@ -1114,6 +1114,52 @@ async function api(request, env, ctx) {
     const result=await finishProviderIdentity(request,env,tx,identity);
     const redirectTo=result.headers.get("location")||"/",sessionCookie=result.headers.get("set-cookie");
     const response=json({success:true,redirect_to:redirectTo});
+    if(sessionCookie)response.headers.append("set-cookie",sessionCookie);
+    return response;
+  }
+
+
+  if(path==="/api/auth/providers/facebook/js/challenge"&&method==="POST"){
+    if(!providerReady(env,"facebook"))throw new HttpError("Facebook Login ยังไม่ได้ตั้งค่า",503);
+    const body=await readJson(request);
+    if(body.accept_terms!==true)throw new HttpError("กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัวก่อนเข้าสู่ระบบด้วย Facebook");
+    const state=randomToken(),stateHash=await digest(state),nonce=randomToken();
+    const expiry=new Date(Date.now()+10*60*1000).toISOString().replace("T"," ").replace(/\\.\\d{3}Z$/,"");
+    await env.DB.prepare("DELETE FROM oauth_transactions WHERE expires_at<=datetime('now')").run();
+    await env.DB.prepare("INSERT INTO oauth_transactions(state_hash,provider,flow,user_id,code_verifier,nonce,accept_terms,expires_at) VALUES(?,?,?,?,?,?,?,?)")
+      .bind(stateHash,"facebook","login",null,null,nonce,1,expiry).run();
+    return json({success:true,state,expires_in:600});
+  }
+  if(path==="/api/auth/providers/facebook/js/complete"&&method==="POST"){
+    if(!providerReady(env,"facebook"))throw new HttpError("Facebook Login ยังไม่ได้ตั้งค่า",503);
+    const body=await readJson(request),state=String(body.state||""),accessToken=String(body.access_token||"");
+    if(body.accept_terms!==true)throw new HttpError("กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัวก่อนเข้าสู่ระบบด้วย Facebook");
+    if(!state||state.length>256||!accessToken||accessToken.length>8192)throw new HttpError("ข้อมูลยืนยันตัวตนจาก Facebook ไม่ถูกต้อง",401);
+    const stateHash=await digest(state),tx=await env.DB.prepare("SELECT state_hash,provider,flow,user_id,nonce,accept_terms,expires_at FROM oauth_transactions WHERE state_hash=?").bind(stateHash).first();
+    if(!tx||tx.provider!=="facebook"||tx.flow!=="login"||Number(tx.accept_terms)!==1)throw new HttpError("คำขอเข้าสู่ระบบ Facebook หมดอายุหรือไม่ถูกต้อง กรุณาเริ่มใหม่",401);
+    if(sqlTimeMs(tx.expires_at)<=Date.now()){
+      await env.DB.prepare("DELETE FROM oauth_transactions WHERE state_hash=?").bind(stateHash).run();
+      throw new HttpError("คำขอเข้าสู่ระบบ Facebook หมดอายุ กรุณาเริ่มใหม่",410);
+    }
+    const debugUrl=new URL("https://graph.facebook.com/v27.0/debug_token");
+    debugUrl.searchParams.set("input_token",accessToken);
+    debugUrl.searchParams.set("access_token",env.FACEBOOK_APP_ID+"|"+env.FACEBOOK_APP_SECRET);
+    const debugResponse=await fetch(debugUrl,{signal:AbortSignal.timeout(12000)});
+    const debugBody=await debugResponse.json().catch(()=>({}));
+    const tokenInfo=debugBody.data||{};
+    if(!debugResponse.ok||tokenInfo.is_valid!==true||String(tokenInfo.app_id)!==String(env.FACEBOOK_APP_ID)||!tokenInfo.user_id||(Number(tokenInfo.expires_at||0)>0&&Number(tokenInfo.expires_at)*1000<=Date.now())){
+      console.warn("creamyu_facebook_js_token_rejected",{httpStatus:debugResponse.status,appMatch:String(tokenInfo.app_id||"")===String(env.FACEBOOK_APP_ID),valid:tokenInfo.is_valid===true});
+      throw new HttpError("Facebook ไม่สามารถยืนยันบัญชีนี้ได้ กรุณาปิดหน้าต่างแล้วลองใหม่",401);
+    }
+    const profile=await jsonGet("https://graph.facebook.com/v27.0/me?fields=id,name,email,picture.type(large)",accessToken);
+    if(String(profile.id)!==String(tokenInfo.user_id))throw new HttpError("ข้อมูลบัญชี Facebook ไม่ตรงกับโทเค็นที่ยืนยัน",401);
+    const consumed=await env.DB.prepare("DELETE FROM oauth_transactions WHERE state_hash=? AND provider='facebook' AND flow='login' AND expires_at>datetime('now')").bind(stateHash).run();
+    if(!consumed.meta.changes)throw new HttpError("คำขอเข้าสู่ระบบ Facebook ถูกใช้ไปแล้ว กรุณาเริ่มใหม่",401);
+    const identity=providerIdentity("facebook",profile.id,profile.name,profile.name,profile.picture?.data?.url,profile.email,false);
+    const loginTx={...tx,accept_terms:1};
+    const result=await finishProviderIdentity(request,env,loginTx,identity);
+    const response=json({success:true,redirect_to:result.headers.get("location")||"/"});
+    const sessionCookie=result.headers.get("set-cookie");
     if(sessionCookie)response.headers.append("set-cookie",sessionCookie);
     return response;
   }
