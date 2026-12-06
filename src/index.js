@@ -979,7 +979,7 @@ async function api(request, env) {
       if(!mime) throw new HttpError("รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP");
       const fileHash=await digest(bytes);
       const duplicate=await env.DB.prepare("SELECT id FROM payments WHERE slip_sha256=? UNION SELECT id FROM wallet_deposits WHERE slip_sha256=? LIMIT 1").bind(fileHash,fileHash).first();
-      if(duplicate) throw new HttpError("สลิปนี้ถูกส่งเข้าระบบแล้ว");
+      if(duplicate) throw new HttpError("ไฟล์สลิปนี้เคยถูกใช้ยืนยันรายการอื่นแล้ว กรุณาเลือกสลิปของรายการเติมเครดิตนี้ที่ยังไม่เคยส่ง",409);
       const suffix=mime==="image/png"?"png":mime==="image/webp"?"webp":"jpg", key="wallet-slips/"+u.id+"/"+depositId+"/"+randomId()+"."+suffix;
       await env.ASSETS.put(key,bytes,{httpMetadata:{contentType:mime,cacheControl:"private, no-store"},customMetadata:{depositId,userId:u.id}});
       const result=await env.DB.prepare("UPDATE wallet_deposits SET slip_key=?,slip_sha256=? WHERE id=? AND user_id=? AND slip_key IS NULL AND status='pending_review'").bind(key,fileHash,depositId,u.id).run();
@@ -1089,7 +1089,7 @@ async function api(request, env) {
       const bytes = new Uint8Array(await file.arrayBuffer()), mime = await slipMime(bytes);
       if (!mime) throw new HttpError("รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP");
       const fileHash = await digest(bytes);
-      if (await env.DB.prepare("SELECT id FROM payments WHERE slip_sha256=? UNION SELECT id FROM wallet_deposits WHERE slip_sha256=? LIMIT 1").bind(fileHash,fileHash).first()) throw new HttpError("สลิปนี้ถูกส่งเข้าระบบแล้ว");
+      if (await env.DB.prepare("SELECT id FROM payments WHERE slip_sha256=? UNION SELECT id FROM wallet_deposits WHERE slip_sha256=? LIMIT 1").bind(fileHash,fileHash).first()) throw new HttpError("ไฟล์สลิปนี้เคยถูกใช้ยืนยันรายการอื่นแล้ว กรุณาเลือกสลิปของการชำระเงินออเดอร์นี้ที่ยังไม่เคยส่ง",409);
       const suffix = mime==="image/png"?"png":mime==="image/webp"?"webp":"jpg";
       const key = "slips/"+oid+"/"+randomId()+"."+suffix;
       await env.ASSETS.put(key,bytes,{httpMetadata:{contentType:mime,cacheControl:"private, no-store"},customMetadata:{orderId:oid,uploadedBy:u.id}});
