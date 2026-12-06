@@ -1195,9 +1195,9 @@ async function api(request, env) {
       const rows = await env.DB.prepare("SELECT o.*,u.username,(SELECT p.id FROM payments p WHERE p.order_id=o.id ORDER BY p.created_at DESC LIMIT 1) AS payment_id FROM orders o JOIN users u ON u.id=o.user_id ORDER BY o.created_at DESC LIMIT 200").all();
       return json({success:true,orders:rows.results || []});
     }
-    const orderDelete=path.match(/^\/api\/admin\/orders\/([^/]+)$/);
-    if (orderDelete && method==="DELETE") {
-      const oid=decodeURIComponent(orderDelete[1]);
+    const adminOrderDeleteRoute=path.match(/^\/api\/admin\/orders\/([^/]+)$/);
+    if (adminOrderDeleteRoute && method==="DELETE") {
+      const oid=decodeURIComponent(adminOrderDeleteRoute[1]);
       const order=await env.DB.prepare("SELECT id,order_no,payment_status,fulfillment_status,provider_order_id FROM orders WHERE id=?").bind(oid).first();
       if(!order) throw new HttpError("ไม่พบคำสั่งซื้อ",404);
       if(!["unpaid","pending_review","rejected"].includes(order.payment_status)||order.fulfillment_status!=="not_started"||order.provider_order_id) {
@@ -1211,9 +1211,9 @@ async function api(request, env) {
       await audit(env,admin.id,"order.delete","order",oid,{order_no:order.order_no,payment_status:order.payment_status});
       return json({success:true});
     }
-    const orderDelete = path.match(/^\/api\/admin\/orders\/([^/]+)$/);
-    if (orderDelete && method === "DELETE") {
-      const oid = decodeURIComponent(orderDelete[1]);
+    const adminOrderDeleteRoute = path.match(/^\/api\/admin\/orders\/([^/]+)$/);
+    if (adminOrderDeleteRoute && method === "DELETE") {
+      const oid = decodeURIComponent(adminOrderDeleteRoute[1]);
       const order = await env.DB.prepare("SELECT id,order_no,payment_status,fulfillment_status,provider_order_id,total_satang FROM orders WHERE id=?").bind(oid).first();
       if (!order) throw new HttpError("ไม่พบคำสั่งซื้อ",404);
       if (!["unpaid","pending_review","rejected"].includes(order.payment_status) || order.fulfillment_status !== "not_started" || order.provider_order_id) {
@@ -1582,9 +1582,9 @@ async function api(request, env) {
       const rows=await env.DB.prepare("SELECT d.id,d.user_id,u.username,d.amount_satang,d.status,d.slip_key,d.review_note,d.created_at FROM wallet_deposits d JOIN users u ON u.id=d.user_id ORDER BY CASE WHEN d.status='pending_review' AND d.slip_key IS NOT NULL THEN 0 ELSE 1 END,d.created_at DESC LIMIT 200").all();
       return json({success:true,deposits:(rows.results||[]).map(x=>Object.assign({},x,{has_slip:!!x.slip_key}))});
     }
-    const walletDelete=path.match(/^\/api\/admin\/wallet\/deposits\/([^/]+)$/);
-    if(walletDelete && method==="DELETE") {
-      const did=decodeURIComponent(walletDelete[1]);
+    const adminWalletDeleteRoute=path.match(/^\/api\/admin\/wallet\/deposits\/([^/]+)$/);
+    if(adminWalletDeleteRoute && method==="DELETE") {
+      const did=decodeURIComponent(adminWalletDeleteRoute[1]);
       const deposit=await env.DB.prepare("SELECT id,status,slip_key,amount_satang FROM wallet_deposits WHERE id=?").bind(did).first();
       if(!deposit) throw new HttpError("ไม่พบรายการเติมเครดิต",404);
       if(deposit.status==="approved" || await env.DB.prepare("SELECT id FROM wallet_transactions WHERE reference=? LIMIT 1").bind("deposit:"+did).first()) {
@@ -1598,9 +1598,9 @@ async function api(request, env) {
       await audit(env,admin.id,"wallet.deposit.delete","wallet_deposit",did,{amount_satang:deposit.amount_satang,status:deposit.status});
       return json({success:true});
     }
-    const walletDelete = path.match(/^\/api\/admin\/wallet\/deposits\/([^/]+)$/);
-    if (walletDelete && method === "DELETE") {
-      const did = decodeURIComponent(walletDelete[1]);
+    const adminWalletDeleteRoute = path.match(/^\/api\/admin\/wallet\/deposits\/([^/]+)$/);
+    if (adminWalletDeleteRoute && method === "DELETE") {
+      const did = decodeURIComponent(adminWalletDeleteRoute[1]);
       const deposit = await env.DB.prepare("SELECT id,user_id,amount_satang,status,slip_key FROM wallet_deposits WHERE id=?").bind(did).first();
       if (!deposit) throw new HttpError("ไม่พบรายการเติมเครดิต",404);
       const credited = await env.DB.prepare("SELECT id FROM wallet_transactions WHERE reference=? AND type='deposit' LIMIT 1").bind("deposit:"+did).first();
