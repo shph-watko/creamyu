@@ -750,7 +750,139 @@ async function verifyAccountEmailOtp(){
 }
 async function admin(){if(!state.user){const d=await api('/api/admin/setup-status').catch(()=>({admin_exists:true}));if(!d.admin_exists){app.innerHTML='<div class="page-shell"><div class="wrap"><div class="auth-wrap"><div class="auth-card"><div class="auth-brand"><div class="brand" style="justify-content:center">CREAMYU ADMIN</div></div><h1>ตั้งค่าผู้ดูแลระบบคนแรก</h1><p class="auth-desc">ใช้รหัสตั้งค่าที่ได้รับจากผู้ดูแลระบบ Cloudflare เพื่อสร้างบัญชีเจ้าของร้าน</p><form id="bootstrap-form"><div class="field"><label>รหัสตั้งค่า</label><input name="key" type="password" required></div><div class="field"><label>ชื่อผู้ใช้แอดมิน</label><input name="username" required minlength="3"></div><div class="field"><label>รหัสผ่านแอดมิน</label><input name="password" type="password" required minlength="12"></div><button class="btn btn-primary" style="width:100%">สร้างบัญชีผู้ดูแลระบบ</button></form></div></div></div></div>';document.getElementById('bootstrap-form').onsubmit=bootstrapAdmin;return}app.innerHTML='<div class="page-shell"><div class="wrap"><div class="empty">กรุณาเข้าสู่ระบบด้วยบัญชีผู้ดูแลระบบ<button class="btn btn-primary" onclick="go(&quot;signin&quot;)">เข้าสู่ระบบ</button></div></div></div>';return}if(state.user.role!=='admin'){app.innerHTML='<div class="page-shell"><div class="wrap"><div class="empty">บัญชีนี้ไม่มีสิทธิ์เข้าถึงระบบหลังบ้าน</div></div></div>';return}app.innerHTML='<div class="page-shell"><div class="wrap"><div class="section-head"><div><div class="section-kicker">STORE MANAGEMENT</div><h2>ระบบจัดการร้าน CREAMYU</h2><p class="section-sub">จัดการคำสั่งซื้อ เกม และข้อมูลเว็บไซต์</p></div></div><div class="admin-layout"><aside class="admin-side"><button class="active" data-tab="orders" data-permission="orders.view" onclick="adminTab(&quot;orders&quot;)"><i class="fa-solid fa-receipt"></i> จัดการออเดอร์</button><button data-tab="games" data-permission="games.view" onclick="adminTab(&quot;games&quot;)"><i class="fa-solid fa-gamepad"></i> จัดการเกมและแพ็กเกจ</button><button data-tab="pages" data-permission="pages.view" onclick="adminTab(&quot;pages&quot;)"><i class="fa-solid fa-file-lines"></i> เงื่อนไข / นโยบาย</button><button data-tab="settings" data-permission="settings.view" onclick="adminTab(&quot;settings&quot;)"><i class="fa-solid fa-sliders"></i> ตั้งค่าร้านค้า</button><button data-tab="members" data-permission="members.view" onclick="adminTab(&quot;members&quot;)"><i class="fa-solid fa-users"></i> สมาชิก</button><button data-tab="wallet" data-permission="wallet.view" onclick="adminTab(&quot;wallet&quot;)"><i class="fa-solid fa-wallet"></i> เติมเครดิต / กระเป๋า</button><button data-tab="agents" data-permission="agents.view" onclick="adminTab(&quot;agents&quot;)"><i class="fa-solid fa-store"></i> ตัวแทนจำหน่าย</button><button data-tab="appeals" data-permission="appeals.view" onclick="adminTab(&quot;appeals&quot;)"><i class="fa-solid fa-scale-balanced"></i> คำร้องโต้แย้งปลดแบน</button><button data-tab="banners" data-permission="banners.view" onclick="adminTab(&quot;banners&quot;)"><i class="fa-solid fa-images"></i> แบนเนอร์</button><button data-tab="announcements" data-permission="announcements.view" onclick="adminTab(&quot;announcements&quot;)"><i class="fa-solid fa-bullhorn"></i> จัดการประกาศ</button><button data-tab="reports" data-permission="reports.view" onclick="adminTab(&quot;reports&quot;)"><i class="fa-solid fa-chart-line"></i> รายงานยอดขาย</button><button data-tab="notifications" data-permission="notifications.view" onclick="adminTab(&quot;notifications&quot;)"><i class="fa-solid fa-bell"></i> แจ้งเตือน</button><button data-tab="admins" data-owner-only="true" onclick="adminTab(&quot;admins&quot;)"><i class="fa-solid fa-user-shield"></i> จัดการแอดมิน</button></aside><div class="admin-main"><div class="stats" id="admin-stats" data-permission="dashboard.view"></div><section class="admin-section active" id="admin-orders" data-permission="orders.view"><div class="panel-head"><h2>รายการคำสั่งซื้อ</h2><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn btn-soft btn-small" data-admin-permission="orders.sync_24term" onclick="syncAll24Term()"><i class="fa-solid fa-arrows-rotate"></i> ตรวจสอบสถานะ 24Term</button><button class="btn btn-soft btn-small" onclick="loadAdminOrders()"><i class="fa-solid fa-rotate"></i> รีเฟรช</button></div></div><div id="admin-orders-table"></div></section><section class="admin-section" id="admin-games" data-permission="games.view"><div class="panel-head"><h2>จัดการเกม</h2><button class="btn btn-primary btn-small" data-admin-permission="games.create" onclick="gameEditor()">เพิ่มเกม</button></div><div id="admin-games-list"></div><div id="package-manager" style="margin-top:22px"></div></section><section class="admin-section" id="admin-pages" data-permission="pages.view"><div class="panel-head"><h2>เอกสารเว็บไซต์</h2></div><p class="section-sub">แก้ไข HTML ของเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัว เนื้อหาที่บันทึกจะแสดงบนเว็บไซต์</p><div id="admin-pages-editor"></div></section><section class="admin-section" id="admin-settings" data-permission="settings.view"><div class="panel-head"><h2>ตั้งค่าร้านค้า</h2></div><div id="admin-settings-form"></div></section><section class="admin-section" id="admin-members" data-permission="members.view"><div class="panel-head"><h2>จัดการสมาชิก</h2><button class="btn btn-soft btn-small" onclick="loadAdminMembers()">รีเฟรช</button></div><div id="admin-members-list"></div></section><section class="admin-section" id="admin-wallet" data-permission="wallet.view"><div class="panel-head"><h2>รายการเติมเครดิต</h2><button class="btn btn-soft btn-small" onclick="loadAdminWallet()">รีเฟรช</button></div><div id="admin-wallet-table"></div></section><section class="admin-section" id="admin-agents" data-permission="agents.view"><div class="panel-head"><h2>คำขอตัวแทนจำหน่าย</h2><button class="btn btn-soft btn-small" onclick="loadAdminAgents()">รีเฟรช</button></div><div id="admin-agents-table"></div></section><section class="admin-section" id="admin-appeals" data-permission="appeals.view"><div class="panel-head"><h2>คำร้องโต้แย้งปลดแบนบัญชี</h2><button class="btn btn-soft btn-small" onclick="loadAdminAppeals()">รีเฟรช</button></div><p class="section-sub">ตรวจสอบข้อมูลบัญชี เหตุผล และรูปภาพประกอบ ก่อนพิจารณาคำร้อง</p><div id="admin-appeals-list"></div></section><section class="admin-section" id="admin-banners" data-permission="banners.view"><div class="panel-head"><h2>แบนเนอร์</h2><button class="btn btn-primary btn-small" data-admin-permission="banners.create" onclick="bannerEditor()">เพิ่มแบนเนอร์</button></div><div id="admin-banners-list"></div></section><section class="admin-section" id="admin-announcements" data-permission="announcements.view"><div class="panel-head"><h2>จัดการประกาศ</h2><button class="btn btn-primary btn-small" data-admin-permission="announcements.create" onclick="announcementEditor()">เพิ่มประกาศ</button></div><p class="section-sub">เขียนประกาศ จัดรูปแบบข้อความ แนบเอกสาร และดูตัวอย่างก่อนเผยแพร่</p><div id="admin-announcements-list"></div></section><section class="admin-section" id="admin-reports" data-permission="reports.view"><div class="panel-head"><h2>รายงานยอดขายและกำไร</h2><button class="btn btn-soft btn-small" onclick="loadAdminReports()">รีเฟรช</button></div><div id="admin-reports-content"></div></section><section class="admin-section" id="admin-notifications" data-permission="notifications.view"><div class="panel-head"><h2>การแจ้งเตือน</h2><button class="btn btn-soft btn-small" onclick="loadAdminNotifications();loadNotificationCampaigns()">รีเฟรช</button></div><div class="panel-card" style="margin-bottom:16px"><h3 style="margin-top:0">ส่งการแจ้งเตือนถึงสมาชิก</h3><p class="section-sub">ส่ง Web Push และ/หรืออีเมล HTML พร้อมแนบรูปภาพและกำหนดลิงก์ปลายทางได้</p><div class="field"><label>หัวข้อแจ้งเตือน</label><input id="campaign-title" maxlength="160" placeholder="เช่น โปรโมชันพิเศษจาก CREAMYU"></div><div class="field"><label>รายละเอียด</label><textarea id="campaign-message" rows="5" maxlength="3000" placeholder="เขียนรายละเอียดการแจ้งเตือน..."></textarea></div><div class="field"><label>รูปภาพแนบ (แสดงใน Web Push และอีเมล)</label><input id="campaign-image" type="file" accept="image/png,image/jpeg,image/webp"><span class="help">รองรับ JPG, PNG และ WEBP ขนาดไม่เกิน 5 MB</span></div><div class="field"><label>ลิงก์เมื่อกดแจ้งเตือน</label><input id="campaign-link" value="/"></div><div style="display:flex;gap:18px;flex-wrap:wrap;margin:12px 0"><label class="check-line"><input type="checkbox" id="campaign-push" checked> ส่ง Web Push</label><label class="check-line"><input type="checkbox" id="campaign-email"> ส่งอีเมล</label></div><button class="btn btn-primary" onclick="sendAdminNotification()"><i class="fa-solid fa-paper-plane"></i> ส่งการแจ้งเตือน</button><div id="campaign-result" class="help" style="margin-top:10px"></div></div><h3>ประวัติการส่งประกาศ</h3><div id="admin-campaigns-list"></div><h3 style="margin-top:24px">การแจ้งเตือนภายในระบบแอดมิน</h3><div id="admin-notifications-list"></div></section><section class="admin-section" id="admin-admins" data-owner-only="true"><div class="panel-head"><h2>จัดการแอดมิน</h2><button class="btn btn-soft btn-small" onclick="loadAdminManagement()">รีเฟรช</button></div><p class="section-sub">สร้างลิงก์เชิญแอดมินแบบใช้ได้ครั้งเดียว อายุ 24 ชั่วโมง เลือกสิทธิ์ได้ละเอียด และจัดการสิทธิ์ของแอดมินที่มีอยู่</p><div id="admin-management-content"></div></section></div></div></div></div>';loadAdminData()}
 async function bootstrapAdmin(e){e.preventDefault();const f=new FormData(e.target);try{await api('/api/admin/bootstrap',{method:'POST',body:JSON.stringify({key:f.get('key'),username:f.get('username'),password:f.get('password')})});await refreshUser();notify('สร้างบัญชีผู้ดูแลระบบแล้ว','ตั้งค่าสำเร็จ');go('admin')}catch(e){notify(e.message)}}
-function adminTab(tab){state.activeAdmin=tab;document.querySelectorAll('.admin-side button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));document.querySelectorAll('.admin-section').forEach(s=>s.classList.toggle('active',s.id==='admin-'+tab));if(tab==='orders')loadAdminOrders();if(tab==='games')loadAdminGames();if(tab==='pages')loadAdminPages();if(tab==='settings')loadAdminSettings();if(tab==='announcements')loadAdminAnnouncements();if(tab==='wallet')loadAdminWallet();if(tab==='agents')loadAdminAgents();if(tab==='appeals')loadAdminAppeals();if(tab==='banners')loadAdminBanners();if(tab==='reports')loadAdminReports();if(tab==='notifications'){loadAdminNotifications();loadNotificationCampaigns();}if(tab==='members')loadAdminMembers()}
+
+let adminAccess={is_owner:false,permissions:[]},adminManagementData={admins:[],invites:[]},lastAdminInvite=null;
+const ADMIN_PERMISSION_GROUPS=[
+ {title:'ภาพรวมร้านค้า',items:[['dashboard.view','ดูภาพรวมยอดขายและสถานะร้าน']]},
+ {title:'คำสั่งซื้อ',items:[['orders.view','ดูรายการคำสั่งซื้อ'],['orders.view_sensitive','ดูสลิปและข้อมูลผู้เล่นที่ละเอียดอ่อน'],['orders.review_payment','อนุมัติหรือปฏิเสธการชำระเงิน'],['orders.fulfill','บันทึกผลการเติมเกมด้วยตนเอง'],['orders.fulfill_24term','ส่งเติมและตรวจสอบสถานะ 24Term'],['orders.delete','ลบคำสั่งซื้อที่ยังไม่ดำเนินการ'],['orders.refund','คืนเครดิตให้ลูกค้า'],['orders.sync_24term','ตรวจสอบสถานะออเดอร์ 24Term ทั้งหมด']]},
+ {title:'จัดการเกม',items:[['games.view','ดูรายการเกม'],['games.create','เพิ่มเกมใหม่'],['games.edit','แก้ไขข้อมูลเกม'],['games.delete','ลบเกม'],['games.packages.view','ดูแพ็กเกจ'],['games.packages.manage','เพิ่ม แก้ไข ลบ และจัดเรียงแพ็กเกจ'],['games.fields.view','ดูฟิลด์ข้อมูลผู้เล่น'],['games.fields.manage','เพิ่ม แก้ไข และลบฟิลด์ผู้เล่น'],['games.import_24term','ดึงข้อมูลเกมและแพ็กเกจจาก 24Term']]},
+ {title:'เอกสารและตั้งค่าร้านค้า',items:[['pages.view','ดูเงื่อนไขและนโยบาย'],['pages.edit','แก้ไขเงื่อนไขและนโยบาย'],['settings.view','ดูการตั้งค่าร้านค้า'],['settings.edit','แก้ไขการตั้งค่าร้านค้าและช่องทางชำระเงิน'],['settings.brand','เปลี่ยนโลโก้และไอคอนแอป']]},
+ {title:'สมาชิกและคำร้อง',items:[['members.view','ดูข้อมูลสมาชิก'],['members.restrict','ระงับ แบน หรือคืนสิทธิ์บัญชีสมาชิก'],['members.credit','เพิ่มหรือลดเครดิตสมาชิก'],['appeals.view','ดูคำร้องโต้แย้งปลดแบน'],['appeals.review','พิจารณาและจัดการคำร้องโต้แย้ง']]},
+ {title:'เครดิตและตัวแทน',items:[['wallet.view','ดูรายการเติมเครดิตและสลิป'],['wallet.review','อนุมัติหรือปฏิเสธการเติมเครดิต'],['wallet.delete','ลบรายการเติมเครดิตที่ยังไม่อนุมัติ'],['agents.view','ดูรายชื่อตัวแทนและคำขอสมัคร'],['agents.manage','อนุมัติ ปฏิเสธ ระงับ หรือยกเลิกสิทธิ์ตัวแทน']]},
+ {title:'เนื้อหาเว็บไซต์',items:[['banners.view','ดูแบนเนอร์'],['banners.create','เพิ่มแบนเนอร์'],['banners.edit','แก้ไขแบนเนอร์'],['banners.delete','ลบแบนเนอร์'],['announcements.view','ดูประกาศ'],['announcements.create','สร้างประกาศ'],['announcements.edit','แก้ไขประกาศ'],['announcements.delete','ลบประกาศ'],['announcements.attachments','อัปโหลดและลบไฟล์แนบประกาศ'],['assets.upload','อัปโหลดรูปภาพประกอบในระบบ']]},
+ {title:'การแจ้งเตือนและรายงาน',items:[['notifications.view','ดูการแจ้งเตือนภายในแอดมินและประวัติการส่ง'],['notifications.send','ส่ง Web Push และอีเมลถึงสมาชิก'],['notifications.campaigns','ดูประวัติแคมเปญการแจ้งเตือน'],['notifications.campaigns_delete','ลบแคมเปญการแจ้งเตือน'],['reports.view','ดูรายงานยอดขาย ต้นทุน และกำไร']]}
+];
+function canAdmin(permission){return !!adminAccess.is_owner||adminAccess.permissions.includes(permission)}
+function adminThaiDate(value){
+ if(!value)return '—';
+ const raw=String(value),date=new Date(raw.includes('T')?raw:raw.replace(' ','T')+'Z');
+ return Number.isFinite(date.getTime())?date.toLocaleString('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'long',timeStyle:'short'}):raw;
+}
+function adminPermissionSelector(name,selected){
+ const chosen=new Set(selected||[]);
+ return '<div class="admin-permission-groups">'+ADMIN_PERMISSION_GROUPS.map(group=>'<div class="admin-permission-group"><h4>'+esc(group.title)+'</h4>'+group.items.map(item=>'<label class="admin-permission-check"><input type="checkbox" name="'+esc(name)+'" value="'+esc(item[0])+'" '+(chosen.has(item[0])?'checked':'')+'><span>'+esc(item[1])+'</span></label>').join('')+'</div>').join('')+'</div>';
+}
+function applyAdminPermissionControls(){
+ document.querySelectorAll('[data-admin-permission]').forEach(element=>{
+  const allowed=canAdmin(element.dataset.adminPermission);
+  element.style.display=allowed?'':'none';
+ });
+}
+async function loadAdminData(){
+ try{
+  const access=await api('/api/admin/access');
+  adminAccess={is_owner:!!access.is_owner,permissions:Array.isArray(access.permissions)?access.permissions:[]};
+  const buttons=[...document.querySelectorAll('.admin-side button[data-tab]')];
+  buttons.forEach(button=>{
+   const allowed=button.dataset.ownerOnly==='true'?adminAccess.is_owner:canAdmin(button.dataset.permission||'');
+   button.style.display=allowed?'':'none';
+   const section=document.getElementById('admin-'+button.dataset.tab);
+   if(section)section.style.display=allowed?'':'none';
+  });
+  const stats=document.getElementById('admin-stats');if(stats)stats.style.display=canAdmin('dashboard.view')?'':'none';
+  const visible=buttons.filter(button=>button.style.display!=='none');
+  const current=visible.find(button=>button.dataset.tab===state.activeAdmin);
+  if(current)adminTab(current.dataset.tab);
+  else if(visible.length)adminTab(visible[0].dataset.tab);
+  else{
+   const main=document.querySelector('.admin-main');if(main)main.innerHTML='<div class="empty">บัญชีนี้ยังไม่ได้รับสิทธิ์เข้าถึงเมนูหลังบ้าน กรุณาติดต่อเจ้าของร้าน</div>';
+  }
+ }catch(error){
+  adminAccess={is_owner:false,permissions:[]};
+  document.querySelectorAll('.admin-side button,.admin-section,#admin-stats').forEach(element=>element.style.display='none');
+  const main=document.querySelector('.admin-main');if(main)main.innerHTML='<div class="empty">ไม่สามารถตรวจสอบสิทธิ์การใช้งานได้ กรุณารีเฟรชหน้า</div>';
+  return;
+ }
+ if(canAdmin('dashboard.view')){
+  try{
+   const d=await api('/api/admin/overview'),box=document.getElementById('admin-stats');
+   if(box)box.innerHTML='<div class="stat"><span>ออเดอร์ทั้งหมด</span><strong>'+d.stats.total_orders+'</strong></div><div class="stat"><span>รอตรวจสอบชำระเงิน</span><strong>'+d.stats.pending_review+'</strong></div><div class="stat"><span>ยอดขายที่อนุมัติ</span><strong>'+money(d.stats.revenue_satang)+'</strong></div><div class="stat"><span>กำไรขั้นต้น</span><strong>'+money(d.stats.profit_satang)+'</strong></div><div class="stat"><span>เติมเครดิตรอตรวจสอบ</span><strong>'+d.stats.pending_deposits+'</strong></div><div class="stat"><span>คำขอตัวแทนใหม่</span><strong>'+d.stats.pending_agents+'</strong></div>';
+  }catch{}
+ }
+ applyAdminPermissionControls();
+}
+async function loadAdminManagement(){
+ const box=document.getElementById('admin-management-content');if(!box)return;
+ box.innerHTML='<div class="empty">กำลังโหลดข้อมูลแอดมิน...</div>';
+ try{
+  const d=await api('/api/admin/management');adminManagementData=d;
+  const inviteRows=(d.invites||[]).map(inv=>{
+   const labels={pending:'รอใช้ลิงก์',used:'ใช้งานแล้ว',expired:'หมดอายุ',revoked:'ยกเลิกแล้ว'};
+   return '<div class="admin-management-card"><div class="admin-management-row"><div><strong>'+esc(labels[inv.status]||inv.status)+'</strong><div class="help">สร้างโดย '+esc(inv.created_by_username||'เจ้าของร้าน')+' · สร้างเมื่อ '+adminThaiDate(inv.created_at)+'</div><div class="help">หมดอายุ '+adminThaiDate(inv.expires_at)+'</div></div>'+(inv.status==='pending'?'<button class="btn btn-danger btn-small" onclick="revokeAdminInvite(&quot;'+esc(inv.id)+'&quot;)">ยกเลิกลิงก์</button>':'<span class="status">'+esc(labels[inv.status]||inv.status)+'</span>')+'</div></div>';
+  }).join('');
+  const adminRows=(d.admins||[]).map(a=>{
+   const role=a.is_owner?'<span class="status ok">เจ้าของร้าน</span>':'<span class="status">แอดมิน</span>';
+   const actions=a.is_owner?'':'<div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn btn-soft btn-small" onclick="editAdminPermissions(&quot;'+esc(a.id)+'&quot;)">แก้ไขสิทธิ์</button><button class="btn btn-danger btn-small" onclick="confirmDemoteAdmin(&quot;'+esc(a.id)+'&quot;)">ถอดสิทธิ์</button></div>';
+   return '<div class="admin-management-card"><div class="admin-management-row"><div><strong>'+esc(a.username)+'</strong> '+role+'<div class="help">'+esc(a.email||'ไม่มีอีเมล')+' · เพิ่มเมื่อ '+adminThaiDate(a.created_at)+'</div><div class="admin-permission-count">'+(a.is_owner?'มีสิทธิ์สูงสุดทุกเมนู':('ได้รับสิทธิ์ '+(a.permissions||[]).length+' รายการ'))+'</div></div>'+actions+'</div></div>';
+  }).join('');
+  const result=lastAdminInvite?'<div class="admin-invite-result"><strong><i class="fa-solid fa-link"></i> สร้างลิงก์เชิญเรียบร้อยแล้ว</strong><p class="help">ลิงก์นี้ใช้สร้างแอดมินได้ครั้งเดียว และจะหมดอายุวันที่ '+adminThaiDate(lastAdminInvite.expires_at)+'</p><input id="admin-invite-url" readonly value="'+esc(lastAdminInvite.url)+'"><button class="btn btn-soft btn-small" onclick="copyAdminInviteLink()"><i class="fa-regular fa-copy"></i> คัดลอกลิงก์</button></div>':'';
+  box.innerHTML='<div class="panel-card"><h3 style="margin:0 0 6px">สร้างลิงก์เชิญแอดมิน</h3><p class="section-sub">เลือกรายละเอียดสิทธิ์การทำงาน ระบบจะเพิ่มสิทธิ์ดูเมนูที่จำเป็นให้อัตโนมัติ</p><form id="admin-invite-form">'+adminPermissionSelector('admin-invite-permission',[])+'<button id="admin-invite-submit" class="btn btn-primary" type="submit"><i class="fa-solid fa-link"></i> สร้างลิงก์เชิญใช้ครั้งเดียว</button></form>'+result+'</div><div class="panel-card" style="margin-top:16px"><h3 style="margin:0 0 6px">แอดมินในระบบ</h3><p class="section-sub">ตรวจสอบและปรับสิทธิ์แอดมินได้ตลอดเวลา เจ้าของร้านไม่สามารถถูกถอดสิทธิ์จากเมนูนี้ได้</p>'+(adminRows||'<div class="empty">ยังไม่มีแอดมิน</div>')+'</div><div class="panel-card" style="margin-top:16px"><h3 style="margin:0 0 6px">ลิงก์เชิญย้อนหลัง</h3>'+(inviteRows||'<div class="empty">ยังไม่มีลิงก์เชิญ</div>')+'</div>';
+  document.getElementById('admin-invite-form').onsubmit=createAdminInvite;
+ }catch(error){box.innerHTML='<div class="empty">ไม่สามารถโหลดข้อมูลการจัดการแอดมินได้: '+esc(error.message)+'</div>'}
+}
+async function createAdminInvite(e){
+ e.preventDefault();
+ const form=e.target,permissions=[...form.querySelectorAll('input[name="admin-invite-permission"]:checked')].map(x=>x.value);
+ if(!permissions.length){notify('กรุณาเลือกสิทธิ์แอดมินอย่างน้อย 1 รายการ');return}
+ const submit=document.getElementById('admin-invite-submit');if(submit){submit.disabled=true;submit.textContent='กำลังสร้างลิงก์...'}
+ try{
+  const d=await api('/api/admin/management/invites',{method:'POST',body:JSON.stringify({permissions})});
+  lastAdminInvite=d.invite;notify('สร้างลิงก์เชิญแอดมินเรียบร้อยแล้ว');await loadAdminManagement();
+ }catch(error){notify(error.message)}finally{if(submit){submit.disabled=false;submit.innerHTML='<i class="fa-solid fa-link"></i> สร้างลิงก์เชิญใช้ครั้งเดียว'}}
+}
+async function copyAdminInviteLink(){
+ const input=document.getElementById('admin-invite-url');if(!input)return;
+ try{await navigator.clipboard.writeText(input.value);notify('คัดลอกลิงก์เชิญแล้ว')}catch{input.focus();input.select();document.execCommand('copy');notify('คัดลอกลิงก์เชิญแล้ว')}
+}
+function revokeAdminInvite(id){
+ showModal('<h2>ยกเลิกลิงก์เชิญ</h2><p class="modal-desc">ลิงก์นี้จะใช้งานไม่ได้ทันที และไม่สามารถนำกลับมาใช้ซ้ำได้</p><div style="display:flex;gap:8px"><button class="btn btn-outline" style="flex:1" onclick="closeModal()">กลับ</button><button class="btn btn-danger" style="flex:1" onclick="confirmRevokeAdminInvite(&quot;'+esc(id)+'&quot;)">ยืนยันยกเลิก</button></div>');
+}
+async function confirmRevokeAdminInvite(id){try{await api('/api/admin/management/invites/'+encodeURIComponent(id),{method:'DELETE'});closeModal();lastAdminInvite=null;notify('ยกเลิกลิงก์เชิญแล้ว');loadAdminManagement()}catch(error){notify(error.message)}}
+function editAdminPermissions(id){
+ const target=adminManagementData.admins.find(x=>x.id===id);if(!target||target.is_owner)return;
+ showModal('<h2>แก้ไขสิทธิ์แอดมิน</h2><p class="modal-desc">'+esc(target.username)+' · เลือกสิทธิ์ที่ต้องการให้ใช้งาน</p><form id="admin-edit-permissions-form">'+adminPermissionSelector('admin-edit-permission',target.permissions||[])+'<button class="btn btn-primary" style="width:100%" type="submit">บันทึกสิทธิ์</button></form>');
+ document.getElementById('admin-edit-permissions-form').onsubmit=async e=>{
+  e.preventDefault();const permissions=[...e.target.querySelectorAll('input[name="admin-edit-permission"]:checked')].map(x=>x.value);
+  if(!permissions.length){notify('กรุณาเลือกสิทธิ์อย่างน้อย 1 รายการ');return}
+  try{await api('/api/admin/management/admins/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({permissions})});closeModal();notify('บันทึกสิทธิ์แอดมินแล้ว');await loadAdminManagement()}catch(error){notify(error.message)}
+ };
+}
+function confirmDemoteAdmin(id){
+ const target=adminManagementData.admins.find(x=>x.id===id);if(!target||target.is_owner)return;
+ showModal('<h2>ถอดสิทธิ์แอดมิน</h2><p class="modal-desc">ต้องการถอดสิทธิ์แอดมินของ <strong>'+esc(target.username)+'</strong> ใช่หรือไม่ บัญชีจะกลับเป็นสมาชิกทั่วไป และระบบจะออกจากระบบทุกอุปกรณ์ของบัญชีนี้</p><div style="display:flex;gap:8px"><button class="btn btn-outline" style="flex:1" onclick="closeModal()">ยกเลิก</button><button class="btn btn-danger" style="flex:1" onclick="demoteAdminNow(&quot;'+esc(id)+'&quot;)">ถอดสิทธิ์แอดมิน</button></div>');
+}
+async function demoteAdminNow(id){try{await api('/api/admin/management/admins/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({action:'demote'})});closeModal();notify('ถอดสิทธิ์แอดมินแล้ว');await loadAdminManagement()}catch(error){notify(error.message)}}
+
+function adminTab(tab){
+ const button=[...document.querySelectorAll('.admin-side button[data-tab]')].find(x=>x.dataset.tab===tab);
+ if(!button||button.style.display==='none')return;
+ state.activeAdmin=tab;
+ document.querySelectorAll('.admin-side button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
+ document.querySelectorAll('.admin-section').forEach(section=>section.classList.toggle('active',section.id==='admin-'+tab));
+ if(tab==='orders')loadAdminOrders();
+ if(tab==='games')loadAdminGames();
+ if(tab==='pages')loadAdminPages();
+ if(tab==='settings')loadAdminSettings();
+ if(tab==='announcements')loadAdminAnnouncements();
+ if(tab==='wallet')loadAdminWallet();
+ if(tab==='agents')loadAdminAgents();
+ if(tab==='appeals')loadAdminAppeals();
+ if(tab==='banners')loadAdminBanners();
+ if(tab==='reports')loadAdminReports();
+ if(tab==='notifications'){loadAdminNotifications();loadNotificationCampaigns();}
+ if(tab==='members')loadAdminMembers();
+ if(tab==='admins')loadAdminManagement();
+}
 async function loadAdminWallet(){
  const box=document.getElementById('admin-wallet-table');if(!box)return;
  try{
@@ -955,8 +1087,7 @@ async function saveMemberRestriction(id){const action=document.getElementById('m
 
 function memberCreditEditor(id,username){showModal('<h2>ปรับเครดิตสมาชิก</h2><p class="modal-desc">'+esc(username)+'</p><div class="field"><label>ดำเนินการ</label><select id="member-credit-action"><option value="add">เพิ่มเครดิต</option><option value="subtract">หักเครดิต</option></select></div><div class="field"><label>จำนวนเงิน (บาท)</label><input id="member-credit-amount" type="number" min=".01" step=".01" placeholder="เช่น 100"></div><div class="field"><label>หมายเหตุ</label><input id="member-credit-note" maxlength="200" placeholder="ระบุสาเหตุ"></div><button class="btn btn-primary" style="width:100%" onclick="saveMemberCredit(&quot;'+esc(id)+'&quot;)">ยืนยันปรับเครดิต</button>')}
 async function saveMemberCredit(id){const amount=Number(document.getElementById('member-credit-amount').value),action=document.getElementById('member-credit-action').value,note=document.getElementById('member-credit-note').value;if(!Number.isFinite(amount)||amount<=0){notify('กรุณากรอกจำนวนเงินให้ถูกต้อง');return}try{await api('/api/admin/users/'+encodeURIComponent(id)+'/credit',{method:'POST',body:JSON.stringify({amount_satang:Math.round(amount*100),action,note})});closeModal();notify('ปรับเครดิตสมาชิกเรียบร้อยแล้ว');loadAdminMembers()}catch(e){notify(e.message)}}
-async function updateAdminCreationLink(){const link=document.getElementById('admin-create-admin-link');if(!link)return;try{const d=await api('/api/admin/create-admin/status');if(d.used)link.remove()}catch{link.remove()}}
-async function loadAdminData(){updateAdminCreationLink();try{const d=await api('/api/admin/overview');document.getElementById('admin-stats').innerHTML='<div class="stat"><span>ออเดอร์ทั้งหมด</span><strong>'+d.stats.total_orders+'</strong></div><div class="stat"><span>รอตรวจสอบชำระเงิน</span><strong>'+d.stats.pending_review+'</strong></div><div class="stat"><span>ยอดขายที่อนุมัติ</span><strong>'+money(d.stats.revenue_satang)+'</strong></div><div class="stat"><span>กำไรขั้นต้น</span><strong>'+money(d.stats.profit_satang)+'</strong></div><div class="stat"><span>เติมเครดิตรอตรวจสอบ</span><strong>'+d.stats.pending_deposits+'</strong></div><div class="stat"><span>คำขอตัวแทนใหม่</span><strong>'+d.stats.pending_agents+'</strong></div>'}catch{}loadAdminOrders()}
+
 function adminOrderActions(o){
 let h='';
 const canDelete=['unpaid','pending_review','rejected'].includes(o.payment_status)&&o.fulfillment_status==='not_started'&&!o.provider_order_id;
