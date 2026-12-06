@@ -79,7 +79,6 @@ export const APP_HTML = String.raw`<!doctype html>
 .provider-line{background:#e9f8ef;color:#06c755;font-size:12px}
 .provider-x{background:#f0f0f0;color:#111}
 .provider-tiktok{background:#f7eef3;color:#111}
-.provider-apple{background:#eee;color:#111}
 .provider-steam{background:#eaf0f6;color:#17406a}
 .provider-roblox{background:#f0f0f0;color:#111}
 .provider-google{background:#f6edf2;color:#9c6482}
@@ -142,7 +141,7 @@ async function init(){
  render(p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/announcements'?'announcements':'home');
  const currentUrl=new URL(location.href),oauthError=currentUrl.searchParams.get('oauth_error'),connected=currentUrl.searchParams.get('connected'),oauthSuccess=currentUrl.searchParams.get('oauth')==='success';
  if(oauthError){notify(oauthError);currentUrl.searchParams.delete('oauth_error');history.replaceState(history.state,'',currentUrl.pathname+currentUrl.search+currentUrl.hash)}
- else if(connected){const labels={facebook:'Facebook',discord:'Discord',line:'LINE',x:'X',tiktok:'TikTok',apple:'Apple',steam:'Steam',roblox:'Roblox'};notify('เชื่อมต่อ '+(labels[connected]||connected)+' สำเร็จ');currentUrl.searchParams.delete('connected');history.replaceState(history.state,'',currentUrl.pathname+currentUrl.search+currentUrl.hash)}
+ else if(connected){const labels={facebook:'Facebook',discord:'Discord',line:'LINE',x:'X',tiktok:'TikTok',steam:'Steam',roblox:'Roblox'};notify('เชื่อมต่อ '+(labels[connected]||connected)+' สำเร็จ');currentUrl.searchParams.delete('connected');history.replaceState(history.state,'',currentUrl.pathname+currentUrl.search+currentUrl.hash)}
  else if(oauthSuccess){notify('เข้าสู่ระบบด้วยแพลตฟอร์มสำเร็จ');currentUrl.searchParams.delete('oauth');history.replaceState(history.state,'',currentUrl.pathname+currentUrl.search+currentUrl.hash)}
 }
 function updateNav(){const el=document.getElementById('nav-account');if(!el)return;if(state.user){el.innerHTML='<div style="display:flex;gap:7px;align-items:center"><span style="color:#7d7185;font-size:12px;max-width:86px;overflow:hidden;text-overflow:ellipsis">'+esc(state.user.username)+'</span><button class="btn btn-soft btn-small" onclick="go(&quot;wallet&quot;)" title="กระเป๋าเครดิต"><i class="fa-solid fa-wallet"></i></button><button class="btn btn-soft btn-small" onclick="go(&quot;orders&quot;)" title="ประวัติออเดอร์"><i class="fa-solid fa-receipt"></i></button>'+(state.user.role==='admin'?'<button class="btn btn-primary btn-small" onclick="go(&quot;admin&quot;)">หลังบ้าน</button>':'')+'<button class="btn btn-plain" onclick="logout()" title="ออกจากระบบ"><i class="fa-solid fa-arrow-right-from-bracket"></i></button></div>'}else el.innerHTML='<button class="btn btn-primary" onclick="go(&quot;signin&quot;)"><i class="fa-regular fa-user"></i> เข้าสู่ระบบ</button>'}
@@ -285,7 +284,6 @@ const SOCIAL_PROVIDERS=[
  {id:"line",label:"LINE",icon:"",mark:"LINE"},
  {id:"x",label:"X",icon:"fa-brands fa-x-twitter",mark:"X"},
  {id:"tiktok",label:"TikTok",icon:"fa-brands fa-tiktok",mark:""},
- {id:"apple",label:"Apple",icon:"fa-brands fa-apple",mark:""},
  {id:"steam",label:"Steam",icon:"fa-brands fa-steam",mark:""},
  {id:"roblox",label:"Roblox",icon:"",mark:"R"}
 ];
