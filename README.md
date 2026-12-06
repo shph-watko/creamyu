@@ -25,6 +25,7 @@ Configure only the credentials for features you enable. Add variables and secret
 
 **Worker secrets**
 - `GMAIL_APP_PASSWORD` — Gmail App Password used with `GMAIL_SMTP_USER`.
+- `MFA_ENCRYPTION_KEY` — a dedicated random 64-character hexadecimal secret used to encrypt stored authenticator secrets.
 - `TERM24_API_KEY` — 24Term catalog and top-up integration.
 - `THUNDER_API_KEY` — Thunder PromptPay QR generation.
 - `PLAYER_DATA_ENCRYPTION_KEY` — exactly 64 hexadecimal characters; required before configuring password-type game fields.
