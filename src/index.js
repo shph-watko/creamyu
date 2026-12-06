@@ -91,6 +91,7 @@ function adminApiPermission(path,method) {
   if(/^\/api\/admin\/announcements\/[^/]+\/attachments\/[^/]+$/.test(path)&&method==="DELETE")return "announcements.attachments";
   if(path==="/api/admin/reports"&&method==="GET")return "reports.view";
   if(path==="/api/admin/notification-campaigns"&&method==="GET")return "notifications.campaigns";
+  if(new RegExp("^/api/admin/notification-campaigns/[^/]+/resend$").test(path)&&method==="POST")return "notifications.send";
   if(/^\/api\/admin\/notification-campaigns\/[^/]+$/.test(path)&&method==="DELETE")return "notifications.campaigns_delete";
   if(path==="/api/admin/notifications/send"&&method==="POST")return "notifications.send";
   if(path==="/api/admin/notifications"&&method==="GET")return "notifications.view";
@@ -2520,6 +2521,21 @@ if(path==="/api/admin/management"&&method==="GET"){
       return json({success:true,summary, daily:daily.results||[]});
     }
 
+
+    const campaignResend=path.match(new RegExp("^/api/admin/notification-campaigns/([^/]+)/resend$"));
+    if(campaignResend&&method==="POST"){
+      const originalId=decodeURIComponent(campaignResend[1]);
+      const original=await env.DB.prepare("SELECT title,message,image_url,link_url FROM notifications WHERE id=? AND user_id IS NULL").bind(originalId).first();
+      if(!original)throw new HttpError("ไม่พบประกาศที่ต้องการส่งซ้ำ",404);
+      const devices=await env.DB.prepare("SELECT COUNT(*) AS total FROM push_subscriptions").first();
+      if(!Number(devices?.total||0))throw new HttpError("ยังไม่มีอุปกรณ์ที่เปิดรับ Web Push",409);
+      const id=randomId();
+      await env.DB.prepare("INSERT INTO notifications(id,user_id,title,message,image_url,link_url,category,created_by,send_push,send_email) VALUES(?,NULL,?,?,?,?,?,?,1,0)").bind(id,original.title,original.message,original.image_url,original.link_url,"broadcast",admin.id).run();
+      await audit(env,admin.id,"notification.broadcast.resend","notification",id,{original_id:originalId,channel:"web_push"});
+      const task=dispatchNotification(env,id).catch(error=>console.error("creamyu_broadcast_resend_failed",error&&error.message?error.message:"unknown"));
+      if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(task);else await task;
+      return json({success:true,id,queued:true,channel:"web_push",devices:Number(devices.total)},201);
+    }
 
     const campaignDelete=path.match(/^\/api\/admin\/notification-campaigns\/([^/]+)$/);
     if(campaignDelete&&method==="DELETE"){
