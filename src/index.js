@@ -1653,6 +1653,16 @@ export default {
   async fetch(request, env) {
     try {
       const url = new URL(request.url);
+      if (url.pathname === "/tiktokfjfETOJJLuWukzRkdpNTyQyJWfiqXa11.txt" && (request.method === "GET" || request.method === "HEAD")) {
+        const verification = "tiktok-developers-site-verification=fjfETOJJLuWukzRkdpNTyQyJWfiqXa11";
+        return new Response(request.method === "HEAD" ? null : verification, {
+          headers: {
+            "content-type": "text/plain; charset=utf-8",
+            "cache-control": "public, max-age=300",
+            "x-content-type-options": "nosniff"
+          }
+        });
+      }
       if(url.pathname==="/auth/provider/callback" && ["GET","POST"].includes(request.method))return await oauthCallback(request,env);
       if(url.pathname.startsWith("/api/"))return await api(request,env);
 
