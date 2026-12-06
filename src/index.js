@@ -1064,7 +1064,7 @@ async function api(request, env, ctx) {
     }
   }
 
-  const adminInviteStatus=path.match(/^\\/api\\/admin-invites\\/([A-Za-z0-9_-]{43})\\/status$/);
+  const adminInviteStatus=path.match(/^\/api\/admin-invites\/([A-Za-z0-9_-]{43})\/status$/);
   if(adminInviteStatus&&method==="GET"){
     const tokenHash=await digest(adminInviteStatus[1]);
     const invite=await env.DB.prepare("SELECT expires_at,used_at,revoked_at FROM admin_invites WHERE token_hash=?").bind(tokenHash).first();
