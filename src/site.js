@@ -329,7 +329,7 @@ function setupGoogle(){
   if(!document.body.contains(host))return;
   if(window.google?.accounts?.id){
    try{
-    google.accounts.id.initialize({client_id:state.config.google_client_id,callback:googleCredential,auto_select:false,cancel_on_tap_outside:true});
+    google.accounts.id.initialize({client_id:state.config.google_client_id,callback:googleCredential,auto_select:false,cancel_on_tap_outside:true,use_fedcm_for_button:true,button_auto_select:false});
     host.innerHTML='';
     google.accounts.id.renderButton(host,{type:'standard',theme:'outline',size:'large',text:'signin_with',shape:'rectangular',logo_alignment:'left',width:Math.max(180,Math.min(400,host.clientWidth||400)),locale:'th'});
     if(status)status.textContent='';
@@ -486,7 +486,7 @@ function setupGoogleLink(){
  const render=()=>{
   if(!document.body.contains(host))return;
   if(window.google?.accounts?.id){
-   try{google.accounts.id.initialize({client_id:state.config.google_client_id,callback:googleLinkCredential,auto_select:false,cancel_on_tap_outside:true});host.innerHTML='';google.accounts.id.renderButton(host,{type:'standard',theme:'outline',size:'medium',text:'continue_with',shape:'rectangular',logo_alignment:'left',width:180,locale:'th'})}
+   try{google.accounts.id.initialize({client_id:state.config.google_client_id,callback:googleLinkCredential,auto_select:false,cancel_on_tap_outside:true,use_fedcm_for_button:true,button_auto_select:false});host.innerHTML='';google.accounts.id.renderButton(host,{type:'standard',theme:'outline',size:'medium',text:'continue_with',shape:'rectangular',logo_alignment:'left',width:180,locale:'th'})}
    catch(error){host.textContent='โหลดปุ่ม Google ไม่สำเร็จ'}
   }else if(++tries<30)setTimeout(render,200);
  };
