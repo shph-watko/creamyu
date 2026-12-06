@@ -401,12 +401,28 @@ async function uploadWalletSlip(id){
   if(button){delete button.dataset.sending;if(input?.files?.length)button.disabled=false;else button.disabled=true;button.textContent='ส่งสลิปให้แอดมินตรวจสอบ'}
  }
 }
+let agentCountdownTimer=null;
 async function agentPage(){
  if(!state.user){go('signin');return}
+ if(agentCountdownTimer){clearInterval(agentCountdownTimer);agentCountdownTimer=null;}
  try{
   const d=await api('/api/agent/status');
   let body='';
-  if(d.status==='approved')body='<div class="notice-box">บัญชีของคุณได้รับอนุมัติเป็นตัวแทนจำหน่ายแล้ว ระบบจะแสดงราคาตัวแทนในหน้ารายการเกมโดยอัตโนมัติ</div><button class="btn btn-primary" onclick="go(&quot;home&quot;)" style="margin-top:15px">เลือกซื้อสินค้า</button>';
+  if(d.status==='suspended'){
+   const image=d.suspension_image_url?'<img src="'+esc(d.suspension_image_url)+'" alt="ภาพประกอบการระงับตัวแทน" style="display:block;width:100%;max-height:240px;object-fit:contain;border-radius:14px;margin:14px auto">':'';
+   body='<div class="notice-box"><strong>สิทธิ์ตัวแทนจำหน่ายถูกระงับชั่วคราว</strong><p style="white-space:pre-wrap;margin:8px 0">'+esc(d.suspension_reason||'ไม่ได้ระบุเหตุผล')+'</p>'+image+'<p class="help">ระงับถึง '+esc(d.suspended_until||'')+'</p><div class="restriction-countdown"><span>เหลือเวลาอีก</span><strong id="agent-suspension-countdown">กำลังคำนวณ...</strong><small>เมื่อครบกำหนด ระบบจะคืนสิทธิ์ตัวแทนโดยอัตโนมัติ</small></div></div>';
+   const until=new Date(String(d.suspended_until||'').replace(' ','T')+'Z');
+   const tick=async()=>{
+    const remaining=until.getTime()-Date.now(),label=document.getElementById('agent-suspension-countdown');
+    if(label&&remaining>0){const sec=Math.floor(remaining/1000),days=Math.floor(sec/86400),hours=Math.floor(sec%86400/3600),mins=Math.floor(sec%3600/60),secs=sec%60;label.textContent=(days?days+' วัน ':'')+hours+' ชม. '+mins+' นาที '+secs+' วินาที';return;}
+    if(label)label.textContent='กำลังคืนสิทธิ์ตัวแทน...';
+    if(agentCountdownTimer){clearInterval(agentCountdownTimer);agentCountdownTimer=null;}
+    await agentPage();
+   };
+   setTimeout(tick,0);agentCountdownTimer=setInterval(tick,1000);
+  }
+  else if(d.status==='revoked')body='<div class="notice-box"><strong>สิทธิ์ตัวแทนจำหน่ายถูกยกเลิก</strong><p style="white-space:pre-wrap;margin:8px 0">'+esc(d.revoked_reason||'ไม่ได้ระบุเหตุผล')+'</p>'+(d.revoked_image_url?'<img src="'+esc(d.revoked_image_url)+'" alt="ภาพประกอบ" style="display:block;width:100%;max-height:240px;object-fit:contain;border-radius:14px;margin:14px auto">':'')+'</div><p class="section-sub">หากต้องการสมัครใหม่ สามารถส่งคำขออีกครั้งได้</p><button class="btn btn-primary" onclick="applyAgent()">สมัครตัวแทนใหม่</button>';
+  else if(d.status==='approved')body='<div class="notice-box">บัญชีของคุณได้รับอนุมัติเป็นตัวแทนจำหน่ายแล้ว ระบบจะแสดงราคาตัวแทนในหน้ารายการเกมโดยอัตโนมัติ</div><button class="btn btn-primary" onclick="go(&quot;home&quot;)" style="margin-top:15px">เลือกซื้อสินค้า</button>';
   else if(d.status==='pending')body='<div class="notice-box">คำขอสมัครตัวแทนของคุณอยู่ระหว่างตรวจสอบ ทีมงานจะแจ้งผลผ่านระบบ</div>';
   else body='<p class="section-sub">สมัครเพื่อรับราคาส่งและใช้เครดิตกระเป๋าสำหรับตัวแทนจำหน่าย</p><div class="field"><label>รายละเอียดเพิ่มเติม (ไม่บังคับ)</label><textarea id="agent-note" maxlength="500" placeholder="แนะนำร้านหรือช่องทางจำหน่ายของคุณ"></textarea></div><button class="btn btn-primary" onclick="applyAgent()">ส่งคำขอสมัครตัวแทน</button>';
   app.innerHTML='<div class="page-shell"><div class="wrap"><div class="content-card"><div class="section-kicker">RESELLER PROGRAM</div><h1>ระบบตัวแทนจำหน่าย</h1>'+body+'</div></div></div>';
