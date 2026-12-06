@@ -533,7 +533,19 @@ async function exchangeProviderCode(env,provider,code,tx,appleForm) {
     const url=new URL("https://graph.facebook.com/v27.0/oauth/access_token");
     Object.entries({client_id:env.FACEBOOK_APP_ID,client_secret:env.FACEBOOK_APP_SECRET,redirect_uri:redirect,code}).forEach(([k,v])=>url.searchParams.set(k,v));
     const response=await fetch(url,{signal:AbortSignal.timeout(15000)});token=await response.json().catch(()=>({}));
-    if(!response.ok||!token.access_token)throw new HttpError("แลกเปลี่ยน Facebook token ไม่สำเร็จ",502);
+    if(!response.ok||!token.access_token){
+      const metaError=token.error||{};
+      const detail=String(metaError.message||token.error_description||token.message||"").replace(/[\\r\\n]+/g," ").slice(0,220);
+      console.error("creamyu_facebook_token_exchange_failed",{
+        httpStatus:response.status,
+        code:metaError.code||null,
+        subcode:metaError.error_subcode||null,
+        type:metaError.type||null,
+        fbtraceId:metaError.fbtrace_id||null,
+        detail
+      });
+      throw new HttpError(detail?"Facebook ปฏิเสธการแลก Token: "+detail:"Facebook ไม่ส่ง access token กลับมา กรุณาตรวจสอบ App ID, App Secret และ Redirect URI",502);
+    }
     const profile=await jsonGet("https://graph.facebook.com/v27.0/me?fields=id,name,email,picture.type(large)&access_token="+encodeURIComponent(token.access_token),token.access_token);
     identity=providerIdentity(id,profile.id,profile.name,profile.name,profile.picture?.data?.url,profile.email,false);
   }else if(id==="discord"){
