@@ -1973,6 +1973,64 @@ async function api(request, env, ctx) {
     return json({success:true},201,{"set-cookie":await createSession(request,env,uid)});
   }
 
+  const playerUploadRoute=path.match(/^\/api\/player-uploads\/([0-9a-f-]{36})$/i);
+  if(playerUploadRoute && ["GET","HEAD"].includes(method)){
+    const actor=await userRequired(request,env),id=playerUploadRoute[1],object=await env.ASSETS.get("player-uploads/"+id);
+    if(!object)throw new HttpError("ไม่พบไฟล์แนบ",404);
+    const meta=object.customMetadata||{};
+    if(meta.user_id!==actor.id){
+      const admin=await adminRequired(request,env);
+      enforceAdminApiPermission(admin,"/api/admin/orders/x/player-data","GET");
+    }
+    const mime=meta.mime_type||object.httpMetadata?.contentType||"application/octet-stream";
+    const filename=String(meta.original_name||"attachment").replace(/[\r\n\0"]/g,"_").slice(0,160);
+    const encoded=encodeURIComponent(filename);
+    const inline=mime.startsWith("image/")||mime==="application/pdf";
+    const headers=new Headers({
+      "content-type":mime,
+      "content-disposition":(inline?"inline":"attachment")+'; filename="download"; filename*=UTF-8\\'\\''+encoded,
+      "cache-control":"private, no-store",
+      "x-content-type-options":"nosniff",
+      "cross-origin-resource-policy":"same-origin"
+    });
+    if(method==="HEAD")return new Response(null,{headers});
+    return new Response(object.body,{headers});
+  }
+  if(path==="/api/player-uploads" && method==="POST"){
+    const user=await userRequired(request,env),form=await request.formData(),packageId=String(form.get("package_id")||""),fieldKey=String(form.get("field_key")||""),file=form.get("file");
+    if(!(file instanceof File)||file.size<1)throw new HttpError("กรุณาเลือกไฟล์ที่ต้องการแนบ");
+    const field=await env.DB.prepare("SELECT f.id,f.input_type,f.max_files,p.id AS package_id,p.game_id FROM game_input_fields f JOIN packages p ON p.game_id=f.game_id JOIN games g ON g.id=p.game_id WHERE p.id=? AND p.active=1 AND g.is_active=1 AND f.field_key=? AND f.active=1 LIMIT 1").bind(packageId,fieldKey).first();
+    if(!field||!["image","file"].includes(field.input_type))throw new HttpError("ช่องนี้ไม่รองรับการอัปโหลดไฟล์",400);
+    const isImage=field.input_type==="image",maxBytes=isImage?5*1024*1024:10*1024*1024;
+    if(file.size>maxBytes)throw new HttpError(isImage?"รูปภาพต้องมีขนาดไม่เกิน 5 MB":"ไฟล์ต้องมีขนาดไม่เกิน 10 MB");
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    let mime="",ext="";
+    if(isImage){
+      mime=await slipMime(bytes);
+      if(mime==="image/jpeg")ext="jpg";else if(mime==="image/png")ext="png";else if(mime==="image/webp")ext="webp";
+      if(!mime)throw new HttpError("รองรับเฉพาะรูป JPG, PNG หรือ WEBP");
+    }else{
+      const rawName=String(file.name||"").split(/[\\\\/]/).pop(),dot=rawName.lastIndexOf("."),extension=dot>=0?rawName.slice(dot+1).toLowerCase():"";
+      const isPdf=extension==="pdf"&&String.fromCharCode(...bytes.slice(0,5))==="%PDF-";
+      const isDoc=extension==="doc"&&bytes.length>=8&&bytes[0]===0xD0&&bytes[1]===0xCF&&bytes[2]===0x11&&bytes[3]===0xE0;
+      const isOfficeZip=["docx","xlsx"].includes(extension)&&bytes[0]===0x50&&bytes[1]===0x4B&&bytes[2]===0x03&&bytes[3]===0x04;
+      const isText=["txt","csv"].includes(extension)&&!bytes.includes(0);
+      if(isPdf){mime="application/pdf";ext="pdf";}
+      else if(isDoc){mime="application/msword";ext="doc";}
+      else if(isOfficeZip&&extension==="docx"){mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document";ext="docx";}
+      else if(isOfficeZip&&extension==="xlsx"){mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";ext="xlsx";}
+      else if(isText&&extension==="txt"){mime="text/plain";ext="txt";}
+      else if(isText&&extension==="csv"){mime="text/csv";ext="csv";}
+      else throw new HttpError("รองรับไฟล์ PDF, DOC, DOCX, XLSX, TXT หรือ CSV เท่านั้น");
+    }
+    const id=randomId(),rawName=String(file.name||("upload."+ext)).split(/[\\\\/]/).pop(),safeName=rawName.replace(/[\r\n\0]/g,"_").slice(0,160)||("upload."+ext);
+    await env.ASSETS.put("player-uploads/"+id,bytes,{
+      httpMetadata:{contentType:mime,cacheControl:"private, no-store"},
+      customMetadata:{user_id:user.id,package_id:packageId,game_id:field.game_id,field_key:fieldKey,original_name:safeName,mime_type:mime,size:String(file.size),uploaded_at:nowSql()}
+    });
+    return json({success:true,id,name:safeName,size:file.size,type:mime},201);
+  }
+
   if (path.startsWith("/api/admin/")) {
     const admin = await adminRequired(request,env);
     if(path==="/api/admin/access"&&method==="GET"){
@@ -2782,9 +2840,21 @@ if(path==="/api/admin/management"&&method==="GET"){
     }
     const playerDataRoute=path.match(/^\/api\/admin\/orders\/([^/]+)\/player-data$/);
     if(playerDataRoute && method==="GET"){
-      const o=await env.DB.prepare("SELECT id,order_no,player_id,player_data_enc FROM orders WHERE id=?").bind(decodeURIComponent(playerDataRoute[1])).first();
+      const o=await env.DB.prepare("SELECT id,order_no,game_id,player_id,player_data_enc FROM orders WHERE id=?").bind(decodeURIComponent(playerDataRoute[1])).first();
       if(!o) throw new HttpError("ไม่พบคำสั่งซื้อ",404);
       const values=await decryptPlayerData(env,o.player_data_enc);
+      for(const [fieldKey,value] of Object.entries(values)){
+        if(!Array.isArray(value))continue;
+        const descriptors=[];
+        for(const id of value){
+          if(typeof id!=="string"||!/^[0-9a-f-]{36}$/i.test(id))continue;
+          const object=await env.ASSETS.head("player-uploads/"+id);
+          if(!object)continue;
+          const meta=object.customMetadata||{};
+          descriptors.push({id,name:meta.original_name||"ไฟล์แนบ",size:Number(meta.size)||0,type:meta.mime_type||"application/octet-stream"});
+        }
+        values[fieldKey]=descriptors;
+      }
       return json({success:true,order_no:o.order_no,player_id:o.player_id,player_data:values});
     }
     const refundRoute=path.match(/^\/api\/admin\/orders\/([^/]+)\/refund$/);
