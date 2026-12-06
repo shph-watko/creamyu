@@ -331,9 +331,18 @@ async function createWalletDeposit(){
  try{const d=await api('/api/wallet/deposits',{method:'POST',body:JSON.stringify({amount_satang:Math.round(amount*100)})});await openWalletDeposit(d.deposit.id)}catch(e){notify(e.message)}
 }
 async function openWalletDeposit(id){
- const payment=await getPublicPaymentSettings();
- const dynamicQr=payment.dynamic_promptpay_enabled?'<div id="wallet-qr" style="text-align:center;margin:12px 0"><button class="btn btn-soft" onclick="loadWalletQR(&quot;'+esc(id)+'&quot;)"><i class="fa-solid fa-qrcode"></i> สร้าง QR พร้อมเพย์ตามยอด</button></div>':'';
- showModal('<h2>เติมเครดิต</h2><p class="modal-desc">เลือกช่องทางชำระเงิน โอนตามจำนวนที่ต้องการเติม แล้วแนบสลิป</p>'+renderPaymentMethods(payment)+dynamicQr+'<div class="field"><label>แนบสลิป</label><input id="wallet-slip" type="file" accept="image/png,image/jpeg,image/webp" onchange="document.getElementById(\'wallet-slip-submit\').disabled=!this.files.length"></div><div id="wallet-slip-feedback" class="help" role="status"></div><button id="wallet-slip-submit" class="btn btn-primary" style="width:100%" disabled onclick="uploadWalletSlip(&quot;'+esc(id)+'&quot;)">ส่งสลิปให้แอดมินตรวจสอบ</button>');
+ const [payment,wallet]=await Promise.all([getPublicPaymentSettings(),api('/api/wallet')]);
+ const deposit=(wallet.deposits||[]).find(x=>x.id===id);
+ const canSubmit=!!deposit&&deposit.status==='pending_review'&&!deposit.has_slip;
+ const dynamicQr=payment.dynamic_promptpay_enabled&&canSubmit?'<div id="wallet-qr" style="text-align:center;margin:12px 0"><button class="btn btn-soft" onclick="loadWalletQR(&quot;'+esc(id)+'&quot;)"><i class="fa-solid fa-qrcode"></i> สร้าง QR พร้อมเพย์ตามยอด</button></div>':'';
+ let stateNote='';
+ if(deposit?.has_slip)stateNote='<div class="notice-box">ระบบได้รับสลิปเติมเครดิตรายการนี้แล้ว ขณะนี้กำลังรอแอดมินตรวจสอบ ไม่ต้องส่งซ้ำ</div>';
+ else if(deposit?.status==='approved')stateNote='<div class="notice-box">รายการเติมเครดิตนี้ได้รับการอนุมัติแล้ว</div>';
+ else if(deposit?.status==='rejected')stateNote='<div class="notice-box">รายการเติมเครดิตนี้ถูกปฏิเสธ กรุณาสร้างรายการใหม่และแนบสลิปใหม่</div>';
+ const slipForm=canSubmit?'<div class="field"><label>แนบสลิป</label><input id="wallet-slip" type="file" accept="image/png,image/jpeg,image/webp"></div><div id="wallet-slip-feedback" class="help" role="status"></div><button id="wallet-slip-submit" class="btn btn-primary" style="width:100%" disabled onclick="uploadWalletSlip(&quot;'+esc(id)+'&quot;)">ส่งสลิปให้แอดมินตรวจสอบ</button>':stateNote||'<div class="notice-box">ไม่พบรายการเติมเครดิตนี้ หรือรายการยังไม่พร้อมรับสลิป</div>';
+ showModal('<h2>เติมเครดิต</h2><p class="modal-desc">เลือกช่องทางชำระเงิน โอนตามจำนวนที่ต้องการเติม แล้วแนบสลิป</p>'+renderPaymentMethods(payment)+dynamicQr+slipForm);
+ const input=document.getElementById('wallet-slip'),button=document.getElementById('wallet-slip-submit');
+ input?.addEventListener('change',()=>{if(button)button.disabled=!input.files?.length});
 }
 async function loadWalletQR(id){
  try{const d=await api('/api/wallet/deposits/'+encodeURIComponent(id)+'/qr',{method:'POST',body:'{}'});document.getElementById('wallet-qr').innerHTML='<img class="qr-image" src="data:'+esc(d.mime)+';base64,'+d.image+'" alt="PromptPay QR"><div class="help">ชำระตามยอดที่กรอกไว้</div>'}catch(e){notify(e.message)}
@@ -349,7 +358,7 @@ async function uploadWalletSlip(id){
   closeModal();notify('ระบบบันทึกสลิปเติมเครดิตแล้ว กรุณารอแอดมินตรวจสอบ','ส่งหลักฐานสำเร็จ');walletPage();
  }catch(e){
   let current=null;try{const data=await api('/api/wallet');current=(data.deposits||[]).find(x=>x.id===id)}catch{}
-  if(current?.status==='pending_review' && current?.slip_key){
+  if(current?.status==='pending_review' && current?.has_slip){
    closeModal();notify('ตรวจพบว่าระบบรับสลิปเติมเครดิตแล้ว ไม่ต้องส่งซ้ำ','ระบบรับสลิปแล้ว');walletPage();return;
   }
   const duplicate=/เคยถูกใช้ยืนยันรายการอื่น|ถูกส่งเข้าระบบแล้ว/.test(e.message||'');
