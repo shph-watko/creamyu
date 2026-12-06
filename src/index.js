@@ -278,6 +278,7 @@ function sqlTimeMs(value) {
 }
 
 
+
 const OAUTH_PROVIDERS=["facebook","discord","line","x","tiktok","apple","steam","roblox"];
 function oauthProviderReady(env,provider){
   if(provider==="facebook")return !!(env.FACEBOOK_APP_ID&&env.FACEBOOK_APP_SECRET);
@@ -290,32 +291,29 @@ function oauthProviderReady(env,provider){
   if(provider==="roblox")return !!(env.ROBLOX_CLIENT_ID&&env.ROBLOX_CLIENT_SECRET);
   return false;
 }
-function oauthProviderStatus(env){
-  return Object.fromEntries(OAUTH_PROVIDERS.map(p=>[p,oauthProviderReady(env,p)]));
-}
+function oauthProviderStatus(env){return Object.fromEntries(OAUTH_PROVIDERS.map(p=>[p,oauthProviderReady(env,p)]))}
 function oauthRedirect(request,path,cookie){
   const headers=new Headers({Location:new URL(path,new URL(request.url).origin).toString(),"cache-control":"no-store","referrer-policy":"no-referrer"});
   if(cookie)headers.append("Set-Cookie",cookie);
   return new Response(null,{status:302,headers});
 }
-function oauthErrorPath(flow,message){
-  return (flow==="link"?"/account":"/signin")+"?oauth_error="+encodeURIComponent(message.slice(0,180));
-}
-async function formPost(url,values,headers){
-  const response=await fetch(url,{method:"POST",headers:Object.assign({"content-type":"application/x-www-form-urlencoded"},headers||{}),body:new URLSearchParams(values)});
+function oauthErrorPath(flow,message){return (flow==="link"?"/account":"/signin")+"?oauth_error="+encodeURIComponent(String(message||"ไม่สามารถเชื่อมต่อแพลตฟอร์มได้").slice(0,180))}
+async function oauthPostForm(url,values,headers){
+  const response=await fetch(url,{method:"POST",headers:Object.assign({"content-type":"application/x-www-form-urlencoded","accept":"application/json"},headers||{}),body:new URLSearchParams(values)});
   let data={};try{data=await response.json()}catch{}
-  if(!response.ok)throw new Error("Provider token exchange failed ("+response.status+")");
+  if(!response.ok)throw new Error("OAuth token exchange failed ("+response.status+")");
   return data;
 }
-async function providerJson(url,token,provider){
+async function oauthGetJson(url,token){
   const response=await fetch(url,{headers:{authorization:"Bearer "+token,accept:"application/json"}});
   let data={};try{data=await response.json()}catch{}
-  if(!response.ok)throw new Error(provider+" profile request failed ("+response.status+")");
+  if(!response.ok)throw new Error("Provider profile request failed ("+response.status+")");
   return data;
 }
+async function pkceChallenge(verifier){return b64(await crypto.subtle.digest("SHA-256",enc.encode(verifier)))}
 function oauthInfo(provider,data){
   if(provider==="facebook")return {id:String(data.id||""),username:data.name||"Facebook user",displayName:data.name||"Facebook",avatarUrl:data.picture?.data?.url||"",email:data.email||null,emailVerified:false};
-  if(provider==="discord")return {id:String(data.id||""),username:data.username||"Discord user",displayName:data.global_name||data.username||"Discord",avatarUrl:data.avatar||"",email:data.verified?data.email||null:null,emailVerified:!!data.verified};
+  if(provider==="discord")return {id:String(data.id||""),username:data.username||"Discord user",displayName:data.global_name||data.username||"Discord",avatarUrl:data.avatar?("https://cdn.discordapp.com/avatars/"+data.id+"/"+data.avatar+".png"):"",email:data.verified?data.email||null:null,emailVerified:!!data.verified};
   if(provider==="line")return {id:String(data.userId||""),username:data.displayName||"LINE user",displayName:data.displayName||"LINE",avatarUrl:data.pictureUrl||"",email:null,emailVerified:false};
   if(provider==="x")return {id:String(data.data?.id||""),username:data.data?.username||"X user",displayName:data.data?.name||data.data?.username||"X",avatarUrl:data.data?.profile_image_url||"",email:null,emailVerified:false};
   if(provider==="tiktok")return {id:String(data.data?.user?.open_id||""),username:data.data?.user?.display_name||"TikTok user",displayName:data.data?.user?.display_name||"TikTok",avatarUrl:data.data?.user?.avatar_url||"",email:null,emailVerified:false};
@@ -350,18 +348,74 @@ async function verifyAppleIdentity(idToken,expectedNonce,env){
   if(!valid)throw new Error("Apple signature rejected");
   return payload;
 }
-async function getProviderIdentity(provider,code,state,origin,request,form){
+async function fetchProviderIdentity(provider,code,state,origin,form,env){
   const redirectUri=origin+"/oauth/callback/"+provider;
+  let token,profile;
   if(provider==="facebook"){
-    const token=await formPost("https://graph.facebook.com/v27.0/oauth/access_token",{client_id:envValue(state,"client_id"),code},"");
+    const u=new URL("https://graph.facebook.com/v27.0/oauth/access_token");
+    u.search=new URLSearchParams({client_id:env.FACEBOOK_APP_ID,client_secret:env.FACEBOOK_APP_SECRET,redirect_uri:redirectUri,code});
+    const r=await fetch(u);const d=await r.json();if(!r.ok||!d.access_token)throw new Error("Facebook token exchange failed");token=d.access_token;
+    profile=await oauthGetJson("https://graph.facebook.com/v27.0/me?fields=id,name,email,picture&access_token="+encodeURIComponent(token),token).catch(async()=>{
+      const r2=await fetch("https://graph.facebook.com/v27.0/me?fields=id,name,email,picture&access_token="+encodeURIComponent(token));const d2=await r2.json();if(!r2.ok)throw new Error("Facebook profile request failed");return d2;
+    });
+  }else if(provider==="discord"){
+    const data=await oauthPostForm("https://discord.com/api/v10/oauth2/token",{client_id:env.DISCORD_CLIENT_ID,client_secret:env.DISCORD_CLIENT_SECRET,grant_type:"authorization_code",code,redirect_uri:redirectUri});
+    token=data.access_token;if(!token)throw new Error("Discord token missing");
+    profile=await oauthGetJson("https://discord.com/api/v10/users/@me",token);
+  }else if(provider==="line"){
+    const data=await oauthPostForm("https://api.line.me/oauth2/v2.1/token",{grant_type:"authorization_code",code,redirect_uri:redirectUri,client_id:env.LINE_LOGIN_CHANNEL_ID,client_secret:env.LINE_LOGIN_CHANNEL_SECRET,code_verifier:state.code_verifier||""});
+    token=data.access_token;if(!token)throw new Error("LINE token missing");
+    profile=await oauthGetJson("https://api.line.me/v2/profile",token);
+    if(data.id_token){
+      const verified=await oauthPostForm("https://api.line.me/oauth2/v2.1/verify",{id_token:data.id_token,client_id:env.LINE_LOGIN_CHANNEL_ID});
+      if(verified.nonce!==state.nonce||verified.sub!==profile.userId)throw new Error("LINE identity token rejected");
+    }
+  }else if(provider==="x"){
+    const basic=btoa(env.X_CLIENT_ID+":"+env.X_CLIENT_SECRET);
+    const data=await oauthPostForm("https://api.x.com/2/oauth2/token",{code,grant_type:"authorization_code",redirect_uri:redirectUri,code_verifier:state.code_verifier},{authorization:"Basic "+basic});
+    token=data.access_token;if(!token)throw new Error("X token missing");
+    profile=await oauthGetJson("https://api.x.com/2/users/me?user.fields=profile_image_url,name,username",token);
+  }else if(provider==="tiktok"){
+    const data=await oauthPostForm("https://open.tiktokapis.com/v2/oauth/token/",{client_key:env.TIKTOK_CLIENT_KEY,client_secret:env.TIKTOK_CLIENT_SECRET,code,grant_type:"authorization_code",redirect_uri:redirectUri});
+    token=data.access_token;if(!token)throw new Error("TikTok token missing");
+    const r=await fetch("https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url",{headers:{authorization:"Bearer "+token}});
+    profile=await r.json();if(!r.ok)throw new Error("TikTok profile request failed");
+  }else if(provider==="apple"){
+    const secret=await appleClientSecret(env);
+    const data=await oauthPostForm("https://appleid.apple.com/auth/token",{client_id:env.APPLE_SERVICE_ID,client_secret:secret,code,grant_type:"authorization_code",redirect_uri:redirectUri});
+    profile=await verifyAppleIdentity(data.id_token,state.nonce,env);
+    const userData=form.get("user");if(userData){try{const parsed=JSON.parse(userData);const name=[parsed.name?.firstName,parsed.name?.lastName].filter(Boolean).join(" ");if(name)profile.name=name}catch{}}
+  }else if(provider==="roblox"){
+    const data=await oauthPostForm("https://apis.roblox.com/oauth/v1/token",{client_id:env.ROBLOX_CLIENT_ID,client_secret:env.ROBLOX_CLIENT_SECRET,code,code_verifier:state.code_verifier||"",grant_type:"authorization_code",redirect_uri:redirectUri});
+    token=data.access_token;if(!token)throw new Error("Roblox token missing");
+    profile=await oauthGetJson("https://apis.roblox.com/oauth/v1/userinfo",token);
+    if(data.id_token){
+      const tokenParts=String(data.id_token).split(".");
+      if(tokenParts.length!==3)throw new Error("Roblox ID token invalid");
+      const claims=JSON.parse(new TextDecoder().decode(unb64(tokenParts[1])));
+      if(claims.iss!=="https://apis.roblox.com/oauth/"||String(claims.sub)!==String(profile.sub)||Number(claims.exp||0)*1000<=Date.now()||claims.nonce!==state.nonce)throw new Error("Roblox ID token claims rejected");
+    }
   }
-  return null;
+  return oauthInfo(provider,profile);
+}
+async function verifySteamIdentity(url,request,state){
+  const params=new URLSearchParams();
+  for(const [key,value] of url.searchParams.entries())if(key.startsWith("openid."))params.set(key,value);
+  if(params.get("openid.mode")!=="id_res"||params.get("openid.op_endpoint")!=="https://steamcommunity.com/openid/login"||params.get("openid.return_to")!==state.return_to)throw new Error("Steam OpenID response rejected");
+  params.set("openid.mode","check_authentication");
+  const response=await fetch("https://steamcommunity.com/openid/login",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:params});
+  const body=await response.text();
+  if(!response.ok||!/\bis_valid:true\b/.test(body))throw new Error("Steam OpenID verification failed");
+  const claimed=params.get("openid.claimed_id")||"";
+  const match=claimed.match(/^https?:\/\/steamcommunity\.com\/openid\/id\/(\d{15,25})$/);
+  if(!match)throw new Error("Steam user ID invalid");
+  return {id:match[1],username:"Steam "+match[1],displayName:"Steam "+match[1],avatarUrl:""};
 }
 async function createOAuthProviderIdentity(provider,profile,state,request,env){
   if(!profile||!profile.id)throw new HttpError("ไม่สามารถอ่านข้อมูลบัญชีจากแพลตฟอร์มได้",401);
   const providerUserId=String(profile.id).slice(0,200);
   const existing=await env.DB.prepare("SELECT user_id FROM provider_accounts WHERE provider=? AND provider_user_id=?").bind(provider,providerUserId).first();
-  let userId=null,cookie=null;
+  let userId;
   if(state.flow==="link"){
     userId=state.user_id;
     if(existing&&existing.user_id!==userId)throw new HttpError("บัญชีแพลตฟอร์มนี้ผูกกับบัญชี CREAMYU อื่นแล้ว",409);
@@ -401,7 +455,7 @@ async function createOAuthProviderIdentity(provider,profile,state,request,env){
       await audit(env,userId,"provider.signup","provider_account",provider,{provider});
     }
   }
-  cookie=await createSession(request,env,userId);
+  const cookie=await createSession(request,env,userId);
   const target=state.flow==="link"?"/account?connected="+encodeURIComponent(provider):"/?oauth=success";
   return oauthRedirect(request,target,cookie);
 }
@@ -413,15 +467,14 @@ async function oauthStart(request,env,provider){
   if(!oauthProviderReady(env,provider))return oauthRedirect(request,oauthErrorPath(flow,"แพลตฟอร์มนี้ยังไม่ได้ตั้งค่าการเชื่อมต่อ"),null);
   const accept=url.searchParams.get("accept_terms")==="1";
   if(flow==="login"&&!accept)return oauthRedirect(request,"/signin?oauth_error="+encodeURIComponent("กรุณายอมรับเงื่อนไขและนโยบายก่อนเข้าสู่ระบบด้วยแพลตฟอร์ม"),null);
-  const state=randomToken(),nonce=randomToken(),verifier=(["x","line","roblox"].includes(provider))?randomToken():null;
+  const state=randomToken(),nonce=randomToken(),verifier=["x","line","roblox"].includes(provider)?randomToken():null;
   const origin=url.origin,redirectUri=origin+"/oauth/callback/"+provider;
   const stateHash=await digest(state),expires=new Date(Date.now()+10*60*1000).toISOString().replace("T"," ").replace(/\.\d{3}Z$/,"");
   let returnTo=null;
   if(provider==="steam")returnTo=origin+"/oauth/callback/steam?state="+encodeURIComponent(state);
   await env.DB.prepare("INSERT INTO provider_oauth_states(state_hash,provider,flow,user_id,accept_terms,accept_privacy,code_verifier,nonce,return_to,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
     .bind(stateHash,provider,flow,user?.id||null,accept?1:0,accept?1:0,verifier,nonce,returnTo,expires).run();
-  const auth=new URL("https://example.invalid");
-  const params={};
+  const auth=new URL("https://example.invalid"),params={};
   if(provider==="facebook"){
     auth.href="https://www.facebook.com/v27.0/dialog/oauth";
     Object.assign(params,{client_id:env.FACEBOOK_APP_ID,redirect_uri:redirectUri,response_type:"code",scope:"public_profile,email",state});
@@ -430,10 +483,10 @@ async function oauthStart(request,env,provider){
     Object.assign(params,{client_id:env.DISCORD_CLIENT_ID,redirect_uri:redirectUri,response_type:"code",scope:"identify email",state});
   }else if(provider==="line"){
     auth.href="https://access.line.me/oauth2/v2.1/authorize";
-    Object.assign(params,{client_id:env.LINE_LOGIN_CHANNEL_ID,redirect_uri:redirectUri,response_type:"code",scope:"profile openid",state,nonce,code_challenge:verifier?b64(crypto.subtle.digest?new Uint8Array(0):new Uint8Array(0)):""});
+    Object.assign(params,{client_id:env.LINE_LOGIN_CHANNEL_ID,redirect_uri:redirectUri,response_type:"code",scope:"profile openid",state,nonce,code_challenge:await pkceChallenge(verifier),code_challenge_method:"S256"});
   }else if(provider==="x"){
     auth.href="https://x.com/i/oauth2/authorize";
-    Object.assign(params,{client_id:env.X_CLIENT_ID,redirect_uri:redirectUri,response_type:"code",scope:"users.read",state,code_challenge_method:"S256"});
+    Object.assign(params,{client_id:env.X_CLIENT_ID,redirect_uri:redirectUri,response_type:"code",scope:"users.read",state,code_challenge:await pkceChallenge(verifier),code_challenge_method:"S256"});
   }else if(provider==="tiktok"){
     auth.href="https://www.tiktok.com/v2/auth/authorize/";
     Object.assign(params,{client_key:env.TIKTOK_CLIENT_KEY,redirect_uri:redirectUri,response_type:"code",scope:"user.info.basic",state});
@@ -445,18 +498,37 @@ async function oauthStart(request,env,provider){
     Object.assign(params,{"openid.ns":"http://specs.openid.net/auth/2.0","openid.mode":"checkid_setup","openid.return_to":returnTo,"openid.realm":origin,"openid.identity":"http://specs.openid.net/auth/2.0/identifier_select","openid.claimed_id":"http://specs.openid.net/auth/2.0/identifier_select"});
   }else if(provider==="roblox"){
     auth.href="https://apis.roblox.com/oauth/v1/authorize";
-    Object.assign(params,{client_id:env.ROBLOX_CLIENT_ID,redirect_uri:redirectUri,response_type:"code",scope:"openid profile",state,nonce,code_challenge:verifier?await pkceChallenge(verifier):"",code_challenge_method:"S256"});
-  }
-  if(provider==="line"){
-    Object.assign(params,{code_challenge:verifier?await pkceChallenge(verifier):undefined,code_challenge_method:verifier?"S256":undefined});
-  }
-  if(provider==="x"){
-    params.code_challenge=await pkceChallenge(randomToken());
-    // X uses the original verifier stored with the state.
-    await env.DB.prepare("UPDATE provider_oauth_states SET code_verifier=? WHERE state_hash=?").bind(params.code_challenge?null:null,stateHash).run();
+    Object.assign(params,{client_id:env.ROBLOX_CLIENT_ID,redirect_uri:redirectUri,response_type:"code",scope:"openid profile",state,nonce,code_challenge:await pkceChallenge(verifier),code_challenge_method:"S256"});
   }
   auth.search=new URLSearchParams(Object.entries(params).filter(([k,v])=>v!==undefined&&v!=="").map(([k,v])=>[k,String(v)])).toString();
   return Response.redirect(auth.toString(),302);
+}
+async function oauthCallback(request,env,provider){
+  let flow="login";
+  try{
+    const url=new URL(request.url),origin=url.origin;
+    const form=provider==="apple"&&request.method==="POST"?await request.formData():null;
+    const stateValue=form?String(form.get("state")||""):String(url.searchParams.get("state")||"");
+    const stateHash=await digest(stateValue);
+    const state=await env.DB.prepare("SELECT * FROM provider_oauth_states WHERE state_hash=? AND provider=? AND expires_at>datetime('now')").bind(stateHash,provider).first();
+    if(!state)throw new HttpError("คำขอเชื่อมต่อหมดอายุหรือไม่ถูกต้อง กรุณาลองใหม่",400);
+    flow=state.flow;
+    await env.DB.prepare("DELETE FROM provider_oauth_states WHERE state_hash=?").bind(stateHash).run();
+    const providerError=form?form.get("error"):url.searchParams.get("error");
+    if(providerError)throw new HttpError("ยกเลิกหรือไม่ได้รับอนุญาตจากแพลตฟอร์ม",400);
+    let profile;
+    if(provider==="steam"){
+      profile=oauthInfo("steam",await verifySteamIdentity(url,request,state));
+    }else{
+      const code=String(form?form.get("code")||"":url.searchParams.get("code")||"");
+      if(!code)throw new HttpError("ไม่ได้รับรหัสยืนยันจากแพลตฟอร์ม",400);
+      profile=await fetchProviderIdentity(provider,code,state,origin,form,env);
+    }
+    return await createOAuthProviderIdentity(provider,profile,state,request,env);
+  }catch(error){
+    console.error("creamyu_oauth_callback_failed",provider,error&&error.message?error.message:"unknown");
+    return oauthRedirect(request,oauthErrorPath(flow,error instanceof HttpError?error.message:"ไม่สามารถยืนยันบัญชีจากแพลตฟอร์มได้ กรุณาลองอีกครั้ง"),null);
+  }
 }
 
 async function rateKey(env, key) {
