@@ -14,16 +14,40 @@
 - D1: `DB` → `creamyu-db`
 - R2: `ASSETS` → `creamyu-assets`
 
-## Required Worker secrets
-Set these through Cloudflare Worker settings or `npx wrangler secret put NAME`:
-- `BOOTSTRAP_ADMIN_KEY` — one-time key for creating the first store administrator
-- `THUNDER_API_KEY` — Thunder QR generation API key
-- `TERM24_API_KEY` — 24Term game top-up API key
+## Worker variables and secrets
 
-Optional Worker variable:
-- `GOOGLE_CLIENT_ID` — Google OAuth Web client ID
+Configure only the credentials for features you enable. Add variables and secrets in the Cloudflare Worker settings; never commit credential values to GitHub.
 
-Never commit API keys or the bootstrap key to GitHub.
+**Worker variables**
+- `GOOGLE_CLIENT_ID` — Google Sign-In Web client ID.
+- `GMAIL_SMTP_USER` — Gmail address used as the SMTP sender for email OTP.
+
+**Worker secrets**
+- `GMAIL_APP_PASSWORD` — Gmail App Password used with `GMAIL_SMTP_USER`.
+- `TERM24_API_KEY` — 24Term catalog and top-up integration.
+- `THUNDER_API_KEY` — Thunder PromptPay QR generation.
+- `PLAYER_DATA_ENCRYPTION_KEY` — exactly 64 hexadecimal characters; required before configuring password-type game fields.
+
+**Optional social sign-in credentials**
+
+Set each provider's values as Worker secrets unless explicitly marked as a variable. The callback/redirect URI to register with each provider is:
+
+`https://creamyu.mywebapp.website/auth/provider/callback`
+
+| Provider | Required Worker values |
+| --- | --- |
+| Facebook | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` |
+| Discord | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` |
+| LINE | `LINE_CHANNEL_ID`, `LINE_CHANNEL_SECRET` |
+| X | `X_CLIENT_ID`, `X_CLIENT_SECRET` |
+| TikTok | `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` |
+| Apple | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` |
+| Steam | No client ID or secret; uses Steam OpenID |
+| Roblox | `ROBLOX_CLIENT_ID`, `ROBLOX_CLIENT_SECRET` |
+
+A provider's button is enabled only when its required credentials are configured. Steam uses OpenID rather than OAuth client credentials. Google is configured separately through `GOOGLE_CLIENT_ID`.
+
+`BOOTSTRAP_ADMIN_KEY` was a one-time setup secret. The first administrator has already been created and the bootstrap secret removed, so it is not required for normal operation.
 
 ## First setup
 The first administrator account has already been created and the one-time bootstrap secret has been removed. Sign in using that administrator account at `/admin`.
@@ -50,7 +74,7 @@ npx wrangler dev
 ```
 
 ## Current scope
-The current implementation includes the public catalogue, username/password accounts, optional Google Sign-in, order history, private slip uploads with manual administrator review, game/package management with scheduled promotional pricing, wallet deposits and wallet checkout, agent applications and pricing, admin member credit adjustments, one-time refunds for confirmed failed orders, banners/announcements, legal page management, admin notifications, profit reporting, configurable game fields, and 24Term catalog/top-up status integration.
+The current implementation includes the public catalogue, username/password accounts, Google Sign-In, optional social sign-in and linked-account management (Facebook, Discord, LINE, X, TikTok, Apple, Steam and Roblox), order history, private slip uploads with manual administrator review, game/package management with scheduled promotional pricing, wallet deposits and wallet checkout, agent applications and pricing, admin member credit adjustments, one-time refunds for confirmed failed orders, banners/announcements, legal page management, admin notifications, profit reporting, configurable game fields, and 24Term catalog/top-up status integration.
 
 Slip verification remains manual by design. Password-type game fields require the `PLAYER_DATA_ENCRYPTION_KEY` secret before they can be configured. Provider credentials must be added before their features can be tested with live services. Review all prices, terms, privacy content, PromptPay details and game-specific input instructions before accepting real payments.
 
