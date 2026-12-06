@@ -1,0 +1,26 @@
+-- Allow store owners to control the built-in player UID field and richer player input types.
+ALTER TABLE games ADD COLUMN player_id_enabled INTEGER NOT NULL DEFAULT 1;
+
+CREATE TABLE game_input_fields_new (
+  id TEXT PRIMARY KEY,
+  game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  field_key TEXT NOT NULL,
+  label TEXT NOT NULL,
+  input_type TEXT NOT NULL DEFAULT 'text' CHECK(input_type IN ('text','password','email','url','number','image','file')),
+  placeholder TEXT NOT NULL DEFAULT '',
+  required INTEGER NOT NULL DEFAULT 1,
+  is_sensitive INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  max_files INTEGER NOT NULL DEFAULT 1 CHECK(max_files BETWEEN 1 AND 10),
+  UNIQUE(game_id,field_key)
+);
+
+INSERT INTO game_input_fields_new
+  (id,game_id,field_key,label,input_type,placeholder,required,is_sensitive,active,sort_order,max_files)
+SELECT
+  id,game_id,field_key,label,input_type,placeholder,required,is_sensitive,active,sort_order,1
+FROM game_input_fields;
+
+DROP TABLE game_input_fields;
+ALTER TABLE game_input_fields_new RENAME TO game_input_fields;
