@@ -870,7 +870,7 @@ async function api(request, env, ctx) {
   checkOrigin(request);
   const url = new URL(request.url), path = url.pathname, method = request.method;
   const mutating=["POST","PUT","PATCH","DELETE"].includes(method);
-  const restrictionExempt=path==="/api/auth/login"||path==="/api/auth/google"||path==="/api/auth/logout"||path==="/api/auth/mfa/verify"||path.startsWith("/api/auth/password-reset/")||
+  const restrictionExempt=path==="/api/auth/login"||path==="/api/auth/google"||path==="/api/auth/logout"||path==="/api/auth/mfa/verify"||path==="/api/auth/mfa/cancel"||path.startsWith("/api/auth/password-reset/")||
     path==="/api/push/subscribe"||path.startsWith("/api/notifications/")||path==="/api/account/ban-appeal";
   if(mutating&&!path.startsWith("/api/admin/")&&!restrictionExempt){
     const actor=await currentUser(request,env);
@@ -1157,6 +1157,11 @@ async function api(request, env, ctx) {
     const challenge=await env.DB.prepare("SELECT purpose,method,expires_at FROM auth_challenges WHERE challenge_hash=?").bind(await digest(token)).first();
     if(!challenge||sqlTimeMs(challenge.expires_at)<=Date.now())return json({success:true,active:false});
     return json({success:true,active:true,purpose:challenge.purpose,method:challenge.method,expires_in:Math.max(0,Math.floor((sqlTimeMs(challenge.expires_at)-Date.now())/1000))});
+  }
+  if(path==="/api/auth/mfa/cancel"&&method==="POST"){
+    const token=getCookie(request,"creamyu_auth_challenge");
+    if(token)await env.DB.prepare("DELETE FROM auth_challenges WHERE challenge_hash=?").bind(await digest(token)).run();
+    return jsonWithCookies({success:true},200,[expiredAuthChallengeCookie(request)]);
   }
   if(path==="/api/auth/mfa/verify"&&method==="POST"){
     const challenge=await requireAuthChallenge(request,env,"login"),body=await readJson(request);
