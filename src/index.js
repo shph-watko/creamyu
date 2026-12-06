@@ -618,12 +618,14 @@ async function finishProviderIdentity(request,env,tx,identity) {
   return oauthRedirect(request,"/",await createSession(request,env,uid));
 }
 async function oauthCallback(request,env) {
+  let returnPath="/signin";
   try{
     const url=new URL(request.url),params=request.method==="POST"?new URLSearchParams(await request.text()):url.searchParams;
     const state=String(params.get("state")||"");
     if(!state)throw new HttpError("ไม่พบ OAuth state",400);
     const tx=await env.DB.prepare("SELECT state_hash,provider,flow,user_id,code_verifier,nonce,accept_terms,expires_at FROM oauth_transactions WHERE state_hash=?").bind(await digest(state)).first();
     if(!tx)throw new HttpError("คำขอเข้าสู่ระบบหมดอายุหรือไม่ถูกต้อง กรุณาเริ่มใหม่",400);
+    returnPath=tx.flow==="link"?"/account":"/signin";
     await env.DB.prepare("DELETE FROM oauth_transactions WHERE state_hash=?").bind(tx.state_hash).run();
     if(sqlTimeMs(tx.expires_at)<=Date.now())throw new HttpError("คำขอเข้าสู่ระบบหมดอายุ กรุณาลองใหม่",410);
     const providerError=params.get("error");
@@ -653,7 +655,8 @@ async function oauthCallback(request,env) {
   }catch(error){
     console.error("creamyu_oauth_callback_failed",error&&error.message?error.message:"unknown");
     const message=error instanceof HttpError?error.message:"การเชื่อมต่อแพลตฟอร์มไม่สำเร็จ กรุณาตรวจสอบการตั้งค่าแล้วลองใหม่";
-    const target=oauthRedirectTarget(request,{oauth_error:message});
+    const target=new URL(returnPath,new URL(request.url).origin);
+    target.searchParams.set("oauth_error",message);
     return oauthRedirect(request,target.toString());
   }
 }
