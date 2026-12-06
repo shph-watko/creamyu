@@ -2596,7 +2596,7 @@ export default {
       }
       const appIconAssets={"/app-icons/creamyu-192.jpg":"app-icons/creamyu-192.jpg","/app-icons/creamyu-512.jpg":"app-icons/creamyu-512.jpg","/app-icons/creamyu-180.jpg":"app-icons/creamyu-180.jpg","/app-icons/creamyu-32.jpg":"app-icons/creamyu-32.jpg"};
       if(appIconAssets[url.pathname]&&["GET","HEAD"].includes(request.method)){
-        const object=await env.ASSETS.get(appIconAssets[url.pathname])||await env.ASSETS.get("brand/creamyu-logo.jpg")||await env.ASSETS.get("app-icons/creamyu-192.jpg");if(!object)return new Response("Not Found",{status:404});
+        const [icon,brand]=await Promise.all([env.ASSETS.get(appIconAssets[url.pathname]),env.ASSETS.get("brand/creamyu-logo.jpg")]);const object=icon&&brand&&icon.uploaded>brand.uploaded?icon:brand||icon;if(!object)return new Response("Not Found",{status:404});
         const headers=new Headers();object.writeHttpMetadata(headers);headers.set("content-type","image/jpeg");headers.set("cache-control","public, max-age=300");headers.set("x-content-type-options","nosniff");
         return new Response(request.method==="HEAD"?null:object.body,{headers});
       }
