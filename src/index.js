@@ -78,14 +78,33 @@ async function createSession(request, env, uid) {
 async function currentUser(request, env) {
   const token = getCookie(request, SESSION_COOKIE);
   if (!token) return null;
-  return await env.DB.prepare(
-    "SELECT u.id,u.username,u.email,u.email_verified_at,u.role,u.agent_status,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') LIMIT 1"
+  const u=await env.DB.prepare(
+    "SELECT u.id,u.username,u.email,u.email_verified_at,u.role,u.agent_status,u.agent_suspended_until,u.agent_suspension_reason,u.agent_suspension_image_url,u.agent_revoked_reason,u.agent_revoked_image_url,u.agent_action_at,u.account_status,u.suspended_until,u.restriction_reason,u.restriction_image_url,u.restricted_at,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') LIMIT 1"
   ).bind(await digest(token)).first();
+  if(!u)return null;
+  if(u.account_status==="suspended"&&u.suspended_until){
+    const expired=await env.DB.prepare("UPDATE users SET account_status='active',suspended_until=NULL,restriction_reason=NULL,restriction_image_url=NULL,restricted_at=NULL,updated_at=datetime('now') WHERE id=? AND account_status='suspended' AND suspended_until<=datetime('now')").bind(u.id).run();
+    if(expired.meta.changes){u.account_status="active";u.suspended_until=null;u.restriction_reason=null;u.restriction_image_url=null;u.restricted_at=null;}
+  }
+  if(u.agent_suspended_until){
+    const expiredAgent=await env.DB.prepare("UPDATE users SET agent_suspended_until=NULL,updated_at=datetime('now') WHERE id=? AND agent_suspended_until<=datetime('now')").bind(u.id).run();
+    if(expiredAgent.meta.changes)u.agent_suspended_until=null;
+  }
+  return u;
 }
 function exposeUser(u) {
   if (!u) return null;
-  return { id:u.id, username:u.username, email:u.email || null, email_verified_at:u.email_verified_at || null, email_verified:!!u.email_verified_at, role:u.role, agent_status:u.agent_status, created_at:u.created_at };
+  return {
+    id:u.id,username:u.username,email:u.email||null,email_verified_at:u.email_verified_at||null,email_verified:!!u.email_verified_at,
+    role:u.role,agent_status:u.agent_status,agent_suspended_until:u.agent_suspended_until||null,
+    agent_suspension_reason:u.agent_suspension_reason||null,agent_suspension_image_url:u.agent_suspension_image_url||null,
+    agent_revoked_reason:u.agent_revoked_reason||null,agent_revoked_image_url:u.agent_revoked_image_url||null,
+    account_status:u.account_status||"active",suspended_until:u.suspended_until||null,
+    restriction_reason:u.restriction_reason||null,restriction_image_url:u.restriction_image_url||null,
+    created_at:u.created_at
+  };
 }
+function isActiveAgent(user){return !!(user&&user.agent_status==="approved"&&!user.agent_suspended_until);}
 async function userRequired(request, env) {
   const u = await currentUser(request, env);
   if (!u) throw new HttpError("กรุณาเข้าสู่ระบบก่อนใช้งาน", 401);
@@ -727,7 +746,16 @@ const SW_SOURCE = "const CACHE_NAME=\"creamyu-shell-v1\";\nself.addEventListener
 async function api(request, env, ctx) {
   checkOrigin(request);
   const url = new URL(request.url), path = url.pathname, method = request.method;
-
+  const mutating=["POST","PUT","PATCH","DELETE"].includes(method);
+  const restrictionExempt=path==="/api/auth/login"||path==="/api/auth/google"||path==="/api/auth/logout"||
+    path==="/api/push/subscribe"||path.startsWith("/api/notifications/")||path==="/api/account/ban-appeal";
+  if(mutating&&!path.startsWith("/api/admin/")&&!restrictionExempt){
+    const actor=await currentUser(request,env);
+    if(actor&&actor.role!=="admin"){
+      if(actor.account_status==="banned")throw new HttpError("บัญชีของคุณถูกแบน ไม่สามารถทำรายการได้",423);
+      if(actor.account_status==="suspended")throw new HttpError("บัญชีของคุณถูกระงับการใช้งาน"+(actor.suspended_until?" ถึง "+actor.suspended_until:"")+" ไม่สามารถทำรายการได้",423);
+    }
+  }
 
   if (path === "/api/push/public-key" && method === "GET") return json({success:true,public_key:VAPID_PUBLIC_KEY});
   if (path === "/api/push/subscribe" && method === "POST") {
@@ -751,6 +779,41 @@ async function api(request, env, ctx) {
     const user=await userRequired(request,env),id=decodeURIComponent(userNotificationRead[1]);
     await env.DB.prepare("INSERT OR IGNORE INTO notification_reads(notification_id,user_id) SELECT id,? FROM notifications WHERE id=? AND (user_id=? OR user_id IS NULL)").bind(user.id,id,user.id).run();
     return json({success:true});
+  }
+
+
+  if (path === "/api/account/ban-appeal" && (method === "GET" || method === "POST")) {
+    const user=await userRequired(request,env);
+    if(user.account_status!=="banned")throw new HttpError("บัญชีนี้ไม่ได้อยู่ในสถานะแบน");
+    if(method==="GET"){
+      const [profile,platforms,appeal]=await Promise.all([
+        env.DB.prepare("SELECT username,email,COALESCE((SELECT display_name FROM connected_accounts WHERE user_id=users.id AND display_name IS NOT NULL AND display_name<>'' ORDER BY created_at LIMIT 1),username) AS account_name FROM users WHERE id=?").bind(user.id).first(),
+        env.DB.prepare("SELECT provider,username,display_name,avatar_url FROM connected_accounts WHERE user_id=? ORDER BY provider").bind(user.id).all(),
+        env.DB.prepare("SELECT id,appeal_message,image_url,status,admin_note,created_at,reviewed_at FROM ban_appeals WHERE user_id=?").bind(user.id).first()
+      ]);
+      return json({success:true,profile:{username:profile?.username||"",account_name:profile?.account_name||profile?.username||"",email:profile?.email||"",platforms:platforms.results||[]},appeal:appeal||null});
+    }
+    const form=await request.formData(),message=String(form.get("appeal_message")||"").trim().slice(0,4000),file=form.get("image");
+    if(message.length<20)throw new HttpError("กรุณาอธิบายคำโต้แย้งอย่างน้อย 20 ตัวอักษร");
+    let imageUrl=null;
+    if(file instanceof File&&file.size>0){
+      if(file.size>MAX_SLIP_BYTES)throw new HttpError("รูปภาพต้องมีขนาดไม่เกิน 5 MB");
+      const bytes=new Uint8Array(await file.arrayBuffer()),mime=await slipMime(bytes);
+      if(!mime)throw new HttpError("รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP");
+      const id=randomId(),ext=mime==="image/png"?"png":mime==="image/webp"?"webp":"jpg";
+      await env.ASSETS.put("images/"+id+"."+ext,bytes,{httpMetadata:{contentType:mime,cacheControl:"public, max-age=31536000, immutable"}});
+      imageUrl="/media/"+id;
+    }
+    const id=randomId();
+    try{
+      await env.DB.prepare("INSERT INTO ban_appeals(id,user_id,appeal_message,image_url) VALUES(?,?,?,?)").bind(id,user.id,message,imageUrl).run();
+    }catch(error){
+      if(String(error&&error.message||"").includes("UNIQUE"))throw new HttpError("บัญชีนี้ส่งคำร้องโต้แย้งไปแล้ว ไม่สามารถส่งซ้ำได้");
+      throw error;
+    }
+    await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)").bind(randomId(),"ban_appeal","มีคำร้องโต้แย้งปลดแบนบัญชีใหม่","ผู้ใช้ "+user.username+" ส่งคำร้องโต้แย้งปลดแบน","ban_appeal",id).run();
+    await audit(env,user.id,"ban_appeal.submit","ban_appeal",id,{has_image:!!imageUrl});
+    return json({success:true,appeal:{id,status:"pending"}},201);
   }
 
   if (path === "/api/healthz" && method === "GET") return json({success:true, service:"creamyu"});
@@ -905,7 +968,7 @@ async function api(request, env, ctx) {
     const b = await readJson(request), username = String(b.username || "").trim(), password = String(b.password || "");
     if (!username || !password) throw new HttpError("กรุณากรอกชื่อผู้ใช้และรหัสผ่าน");
     const ip = request.headers.get("CF-Connecting-IP") || "unknown", key = await rateKey(env,ip+"|"+username.toLowerCase());
-    const u = await env.DB.prepare("SELECT id,username,email,email_verified_at,password_hash,password_salt,role,agent_status FROM users WHERE username=? COLLATE NOCASE LIMIT 1").bind(username).first();
+    const u = await env.DB.prepare("SELECT id,username,email,email_verified_at,password_hash,password_salt,role,agent_status,agent_suspended_until,agent_suspension_reason,agent_suspension_image_url,agent_revoked_reason,agent_revoked_image_url,agent_action_at,account_status,suspended_until,restriction_reason,restriction_image_url,restricted_at,created_at FROM users WHERE username=? COLLATE NOCASE LIMIT 1").bind(username).first();
     let ok = false;
     if (u && u.password_hash && u.password_salt) {
       const h = await passwordHash(password,u.password_salt); ok = equal(h.hash,u.password_hash);
@@ -930,7 +993,7 @@ async function api(request, env, ctx) {
     const t = await response.json();
     if (t.aud !== env.GOOGLE_CLIENT_ID || !["accounts.google.com","https://accounts.google.com"].includes(t.iss) ||
         Number(t.exp || 0)*1000 <= Date.now() || t.email_verified !== "true" || !t.sub) throw new HttpError("บัญชี Google ไม่ผ่านการตรวจสอบ",401);
-    let u = await env.DB.prepare("SELECT id,username,email,email_verified_at,role,agent_status FROM users WHERE google_sub=?").bind(t.sub).first();
+    let u = await env.DB.prepare("SELECT id,username,email,email_verified_at,role,agent_status,agent_suspended_until,agent_suspension_reason,agent_suspension_image_url,agent_revoked_reason,agent_revoked_image_url,agent_action_at,account_status,suspended_until,restriction_reason,restriction_image_url,restricted_at,created_at FROM users WHERE google_sub=?").bind(t.sub).first();
     if (!u) {
       if (b.accept_terms !== true || b.accept_privacy !== true) throw new HttpError("กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัวก่อนลงทะเบียนด้วย Google");
       const terms = await pageData(env,"terms"), privacy = await pageData(env,"privacy");
@@ -945,7 +1008,7 @@ async function api(request, env, ctx) {
         username = base + String(1000 + Math.floor(Math.random()*9000));
       }
       const uid = await createUser(env,{username,email,googleSub:t.sub,termsVersion:terms?.version||"1.0",privacyVersion:privacy?.version||"1.0"});
-      u = await env.DB.prepare("SELECT id,username,email,email_verified_at,role,agent_status FROM users WHERE id=?").bind(uid).first();
+      u = await env.DB.prepare("SELECT id,username,email,email_verified_at,role,agent_status,agent_suspended_until,agent_suspension_reason,agent_suspension_image_url,agent_revoked_reason,agent_revoked_image_url,agent_action_at,account_status,suspended_until,restriction_reason,restriction_image_url,restricted_at,created_at FROM users WHERE id=?").bind(uid).first();
     }
     await env.DB.prepare("UPDATE users SET email_verified_at=COALESCE(email_verified_at,datetime('now')) WHERE id=? AND email IS NOT NULL").bind(u.id).run();
     u = await env.DB.prepare("SELECT id,username,email,email_verified_at,role,agent_status,created_at FROM users WHERE id=?").bind(u.id).first();
@@ -1014,15 +1077,15 @@ async function api(request, env, ctx) {
 
   if (path === "/api/agent/status" && method === "GET") {
     const u = await userRequired(request,env);
-    return json({success:true,status:u.agent_status||"none",is_agent:u.agent_status==="approved"});
+    return json({success:true,status:u.agent_status||"none",is_agent:isActiveAgent(u)});
   }
   if (path === "/api/agent/apply" && method === "POST") {
     const u = await userRequired(request,env);
-    if (u.agent_status==="approved") throw new HttpError("บัญชีของคุณเป็นตัวแทนจำหน่ายอยู่แล้ว");
+    if (isActiveAgent(u)) throw new HttpError("บัญชีของคุณเป็นตัวแทนจำหน่ายอยู่แล้ว");
     if (u.agent_status==="pending") throw new HttpError("คำขอสมัครตัวแทนของคุณอยู่ระหว่างตรวจสอบ");
     const b = await readJson(request);
     const note = String(b.note||"").trim().slice(0,500);
-    await env.DB.prepare("UPDATE users SET agent_status='pending',updated_at=datetime('now') WHERE id=?").bind(u.id).run();
+    await env.DB.prepare("UPDATE users SET agent_status='pending',agent_suspended_until=NULL,agent_suspension_reason=NULL,agent_suspension_image_url=NULL,agent_revoked_reason=NULL,agent_revoked_image_url=NULL,agent_action_at=NULL,updated_at=datetime('now') WHERE id=?").bind(u.id).run();
     await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)")
       .bind(randomId(),"agent_application","มีคำขอสมัครตัวแทนใหม่","ผู้ใช้ "+u.username+(note?" · "+note:""),"user",u.id).run();
     await audit(env,u.id,"agent.apply","user",u.id);
@@ -1099,7 +1162,7 @@ async function api(request, env, ctx) {
     const g = await env.DB.prepare("SELECT id,slug,name,description,image_url,is_featured,is_active,card_style,card_image_fit,card_image_ratio,card_image_position,card_radius,card_image_radius FROM games WHERE id=? AND is_active=1").bind(decodeURIComponent(game[1])).first();
     if (!g) throw new HttpError("ไม่พบเกมที่เลือก",404);
     const viewer = await currentUser(request,env);
-    const isAgent = !!(viewer && viewer.agent_status==="approved");
+    const isAgent = isActiveAgent(viewer);
     const ps = await env.DB.prepare("SELECT id,name,detail,retail_price_satang,agent_price_satang,promo_price_satang,promo_active,promo_starts_at,promo_ends_at,CASE WHEN ?=1 AND agent_price_satang>0 THEN agent_price_satang WHEN promo_active=1 AND promo_price_satang>0 AND (promo_starts_at IS NULL OR promo_starts_at<=datetime('now')) AND (promo_ends_at IS NULL OR promo_ends_at>=datetime('now')) THEN promo_price_satang ELSE retail_price_satang END AS price_satang,CASE WHEN promo_active=1 AND promo_price_satang>0 AND (promo_starts_at IS NULL OR promo_starts_at<=datetime('now')) AND (promo_ends_at IS NULL OR promo_ends_at>=datetime('now')) THEN 1 ELSE 0 END AS is_promo FROM packages WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(isAgent?1:0,g.id).all();
     const fields = await env.DB.prepare("SELECT field_key,label,input_type,placeholder,required,sort_order FROM game_input_fields WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(g.id).all();
     return json({success:true,game:g,is_agent:isAgent,packages:ps.results || [],fields:(fields.results||[]).map(x=>Object.assign({},x,{required:!!x.required}))});
@@ -1126,7 +1189,7 @@ async function api(request, env, ctx) {
     }
     for (const key of Object.keys(input)) if (!allowed.has(key)) throw new HttpError("พบข้อมูลผู้เล่นที่ไม่ถูกต้อง");
     const playerDataEnc = await encryptPlayerData(env,input,fields.results||[]);
-    const isAgent = u.agent_status==="approved";
+    const isAgent = isActiveAgent(u);
     const currentUtc=nowSql();
     const promoActive=Number(p.promo_active)===1 && Number(p.promo_price_satang||0)>0 &&
       (!p.promo_starts_at || String(p.promo_starts_at)<=currentUtc) &&
@@ -1595,9 +1658,71 @@ async function api(request, env, ctx) {
       await audit(env,admin.id,"store.settings.update","settings","public",{payment_methods:["promptpay","bank","truemoney"]});
       return json({success:true});
     }
+
+    const userRestriction=path.match(/^\/api\/admin\/users\/([^/]+)\/restriction$/);
+    if(userRestriction&&method==="POST"){
+      const uid=decodeURIComponent(userRestriction[1]),b=await readJson(request),action=String(b.action||"");
+      const target=await env.DB.prepare("SELECT id,username,account_status FROM users WHERE id=?").bind(uid).first();
+      if(!target)throw new HttpError("ไม่พบสมาชิก",404);
+      if(action==="unban"){
+        await env.DB.prepare("UPDATE users SET account_status='active',suspended_until=NULL,restriction_reason=NULL,restriction_image_url=NULL,restricted_at=NULL,updated_at=datetime('now') WHERE id=?").bind(uid).run();
+        await audit(env,admin.id,"member.unrestrict","user",uid);
+        await createUserNotification(env,uid,{title:"บัญชีของคุณกลับมาใช้งานได้แล้ว",message:"แอดมินได้คืนสิทธิ์การใช้งานบัญชีของคุณแล้ว",link_url:"/account",category:"account"},ctx,{push:true,email:true});
+        return json({success:true});
+      }
+      const reason=String(b.reason||"").trim().slice(0,1500),imageUrl=String(b.image_url||"").trim();
+      if(!reason)throw new HttpError("กรุณาระบุเหตุผล");
+      if(imageUrl&&!/^https:\/\/[^\s]+$/i.test(imageUrl)&&!/^\/media\/[0-9a-f-]{36}$/i.test(imageUrl))throw new HttpError("รูปภาพประกอบไม่ถูกต้อง");
+      if(action==="suspend"){
+        const until=new Date(String(b.suspended_until||""));
+        if(!Number.isFinite(until.getTime())||until.getTime()<=Date.now())throw new HttpError("กรุณากำหนดวันและเวลาสิ้นสุดการระงับในอนาคต");
+        const sqlUntil=until.toISOString().slice(0,19).replace("T"," ");
+        await env.DB.prepare("UPDATE users SET account_status='suspended',suspended_until=?,restriction_reason=?,restriction_image_url=?,restricted_at=datetime('now'),updated_at=datetime('now') WHERE id=?").bind(sqlUntil,reason,imageUrl||null,uid).run();
+        await audit(env,admin.id,"member.suspend","user",uid,{suspended_until:sqlUntil,has_image:!!imageUrl});
+        await createUserNotification(env,uid,{title:"บัญชีของคุณถูกระงับการใช้งานชั่วคราว",message:reason,image_url:imageUrl||null,link_url:"/account",category:"account"},ctx,{push:true,email:true});
+        return json({success:true,account_status:"suspended",suspended_until:sqlUntil});
+      }
+      if(action==="ban"){
+        await env.DB.prepare("UPDATE users SET account_status='banned',suspended_until=NULL,restriction_reason=?,restriction_image_url=?,restricted_at=datetime('now'),updated_at=datetime('now') WHERE id=?").bind(reason,imageUrl||null,uid).run();
+        await audit(env,admin.id,"member.ban","user",uid,{has_image:!!imageUrl});
+        await createUserNotification(env,uid,{title:"บัญชีของคุณถูกแบน",message:reason,image_url:imageUrl||null,link_url:"/account",category:"account"},ctx,{push:true,email:true});
+        return json({success:true,account_status:"banned"});
+      }
+      throw new HttpError("รูปแบบการจัดการบัญชีไม่ถูกต้อง");
+    }
+
+    if(path==="/api/admin/ban-appeals"&&method==="GET"){
+      const rows=await env.DB.prepare("SELECT a.id,a.user_id,a.appeal_message,a.image_url,a.status,a.admin_note,a.created_at,a.reviewed_at,u.username,u.email,COALESCE((SELECT display_name FROM connected_accounts WHERE user_id=u.id AND display_name IS NOT NULL AND display_name<>'' ORDER BY created_at LIMIT 1),u.username) AS account_name FROM ban_appeals a JOIN users u ON u.id=a.user_id ORDER BY CASE a.status WHEN 'pending' THEN 0 ELSE 1 END,a.created_at DESC LIMIT 100").all();
+      const appeals=rows.results||[];
+      for(const appeal of appeals){
+        const providers=await env.DB.prepare("SELECT provider,username,display_name,avatar_url FROM connected_accounts WHERE user_id=? ORDER BY provider").bind(appeal.user_id).all();
+        appeal.platforms=providers.results||[];
+      }
+      return json({success:true,appeals});
+    }
+    const banAppealReview=path.match(/^\/api\/admin\/ban-appeals\/([^/]+)$/);
+    if(banAppealReview&&method==="PATCH"){
+      const id=decodeURIComponent(banAppealReview[1]),b=await readJson(request),decision=String(b.status||""),note=String(b.admin_note||"").trim().slice(0,1500);
+      if(!["approved","rejected"].includes(decision))throw new HttpError("กรุณาเลือกผลการพิจารณา");
+      const appeal=await env.DB.prepare("SELECT id,user_id,status FROM ban_appeals WHERE id=?").bind(id).first();
+      if(!appeal)throw new HttpError("ไม่พบคำร้อง",404);
+      if(appeal.status!=="pending")throw new HttpError("คำร้องนี้ได้รับการพิจารณาแล้ว");
+      if(decision==="approved"){
+        await env.DB.batch([
+          env.DB.prepare("UPDATE ban_appeals SET status='approved',admin_note=?,reviewed_by=?,reviewed_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND status='pending'").bind(note,admin.id,id),
+          env.DB.prepare("UPDATE users SET account_status='active',suspended_until=NULL,restriction_reason=NULL,restriction_image_url=NULL,restricted_at=NULL,updated_at=datetime('now') WHERE id=? AND account_status='banned'").bind(appeal.user_id)
+        ]);
+      }else{
+        await env.DB.prepare("UPDATE ban_appeals SET status='rejected',admin_note=?,reviewed_by=?,reviewed_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND status='pending'").bind(note,admin.id,id).run();
+      }
+      await audit(env,admin.id,"ban_appeal."+decision,"ban_appeal",id);
+      await createUserNotification(env,appeal.user_id,{title:decision==="approved"?"คำร้องปลดแบนได้รับการอนุมัติ":"ผลการพิจารณาคำร้องปลดแบน",message:decision==="approved"?"แอดมินอนุมัติคำร้องแล้ว บัญชีของคุณกลับมาใช้งานได้ตามปกติ":("คำร้องของคุณยังไม่ได้รับการอนุมัติ"+(note?" · "+note:"")),link_url:"/account",category:"account"},ctx,{push:true,email:true});
+      return json({success:true});
+    }
+
     if (path === "/api/admin/users" && method === "GET") {
       const search=String(url.searchParams.get("q")||"").trim().slice(0,80);
-      const rows=await env.DB.prepare("SELECT u.id,u.username,u.email,u.role,u.agent_status,u.created_at,COALESCE(w.balance_satang,0) AS balance_satang FROM users u LEFT JOIN wallets w ON w.user_id=u.id WHERE (?='' OR u.username LIKE '%'||?||'%' OR u.email LIKE '%'||?||'%') ORDER BY u.created_at DESC LIMIT 100").bind(search,search,search).all();
+      const rows=await env.DB.prepare("SELECT u.id,u.username,u.email,u.role,u.agent_status,u.account_status,u.suspended_until,u.restriction_reason,u.restriction_image_url,u.agent_suspended_until,u.agent_suspension_reason,u.agent_suspension_image_url,u.agent_revoked_reason,u.agent_revoked_image_url,u.created_at,COALESCE(w.balance_satang,0) AS balance_satang,(SELECT status FROM ban_appeals ba WHERE ba.user_id=u.id LIMIT 1) AS ban_appeal_status FROM users u LEFT JOIN wallets w ON w.user_id=u.id WHERE (?='' OR u.username LIKE '%'||?||'%' OR u.email LIKE '%'||?||'%') ORDER BY u.created_at DESC LIMIT 100").bind(search,search,search).all();
       return json({success:true,users:rows.results||[]});
     }
     const userCredit=path.match(/^\/api\/admin\/users\/([^/]+)\/credit$/);
@@ -1650,6 +1775,18 @@ async function api(request, env, ctx) {
       const summary=await env.DB.prepare("SELECT COUNT(*) AS orders,COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved' AND NOT EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='refund:'||orders.id)").first();
       const daily=await env.DB.prepare("SELECT date(created_at) AS day,COUNT(*) AS orders,COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved' AND NOT EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='refund:'||orders.id) GROUP BY date(created_at) ORDER BY day DESC LIMIT 30").all();
       return json({success:true,summary, daily:daily.results||[]});
+    }
+
+
+    const campaignDelete=path.match(/^\/api\/admin\/notification-campaigns\/([^/]+)$/);
+    if(campaignDelete&&method==="DELETE"){
+      const id=decodeURIComponent(campaignDelete[1]),campaign=await env.DB.prepare("SELECT id,image_url FROM notifications WHERE id=? AND user_id IS NULL").bind(id).first();
+      if(!campaign)throw new HttpError("ไม่พบประกาศที่ต้องการลบ",404);
+      const media=String(campaign.image_url||"").match(/^\/media\/([0-9a-f-]{36})$/i);
+      if(media){const listed=await env.ASSETS.list({prefix:"images/"+media[1]+".",limit:2});for(const object of listed.objects||[])await env.ASSETS.delete(object.key);}
+      await env.DB.prepare("DELETE FROM notifications WHERE id=? AND user_id IS NULL").bind(id).run();
+      await audit(env,admin.id,"notification.broadcast.delete","notification",id);
+      return json({success:true});
     }
 
     if (path === "/api/admin/notification-campaigns" && method === "GET") {
@@ -1734,15 +1871,44 @@ async function api(request, env, ctx) {
       return json({success:true});
     }
     if (path === "/api/admin/agents" && method === "GET") {
-      const rows=await env.DB.prepare("SELECT id,username,email,agent_status,created_at FROM users WHERE agent_status IN ('pending','approved','rejected') ORDER BY CASE agent_status WHEN 'pending' THEN 0 ELSE 1 END,created_at DESC LIMIT 200").all();
+      const rows=await env.DB.prepare("SELECT id,username,email,agent_status,agent_suspended_until,agent_suspension_reason,agent_suspension_image_url,agent_revoked_reason,agent_revoked_image_url,agent_action_at,created_at FROM users WHERE agent_status IN ('pending','approved','rejected') OR agent_action_at IS NOT NULL ORDER BY CASE agent_status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,created_at DESC LIMIT 200").all();
       return json({success:true,agents:rows.results||[]});
     }
     const agentReview=path.match(/^\/api\/admin\/agents\/([^/]+)$/);
     if(agentReview && method==="PATCH"){
-      const uid=decodeURIComponent(agentReview[1]),b=await readJson(request);
-      if(!["approved","rejected"].includes(b.status)) throw new HttpError("สถานะไม่ถูกต้อง");
-      const r=await env.DB.prepare("UPDATE users SET agent_status=?,updated_at=datetime('now') WHERE id=? AND agent_status IN ('pending','approved','rejected')").bind(b.status,uid).run();
-      if(!r.meta.changes) throw new HttpError("ไม่พบคำขอตัวแทน",404);
+      const uid=decodeURIComponent(agentReview[1]),b=await readJson(request),action=String(b.action||"");
+      const target=await env.DB.prepare("SELECT id,username,agent_status FROM users WHERE id=?").bind(uid).first();
+      if(!target)throw new HttpError("ไม่พบสมาชิก",404);
+      if(action==="revoke"){
+        const reason=String(b.reason||"").trim().slice(0,1500),imageUrl=String(b.image_url||"").trim();
+        if(!reason)throw new HttpError("กรุณาระบุเหตุผลการปลดตัวแทน");
+        if(imageUrl&&!/^https:\/\/[^\s]+$/i.test(imageUrl)&&!/^\/media\/[0-9a-f-]{36}$/i.test(imageUrl))throw new HttpError("รูปภาพประกอบไม่ถูกต้อง");
+        await env.DB.prepare("UPDATE users SET agent_status='none',agent_suspended_until=NULL,agent_suspension_reason=NULL,agent_suspension_image_url=NULL,agent_revoked_reason=?,agent_revoked_image_url=?,agent_action_at=datetime('now'),updated_at=datetime('now') WHERE id=?").bind(reason,imageUrl||null,uid).run();
+        await audit(env,admin.id,"agent.revoke","user",uid,{has_image:!!imageUrl});
+        await createUserNotification(env,uid,{title:"สิทธิ์ตัวแทนจำหน่ายถูกยกเลิก",message:reason,image_url:imageUrl||null,link_url:"/agent",category:"agent"},ctx,{push:true,email:true});
+        return json({success:true});
+      }
+      if(action==="suspend"){
+        const reason=String(b.reason||"").trim().slice(0,1500),imageUrl=String(b.image_url||"").trim(),until=new Date(String(b.suspended_until||""));
+        if(!reason)throw new HttpError("กรุณาระบุเหตุผลการระงับตัวแทน");
+        if(!Number.isFinite(until.getTime())||until.getTime()<=Date.now())throw new HttpError("กรุณากำหนดวันและเวลาสิ้นสุดการระงับในอนาคต");
+        if(imageUrl&&!/^https:\/\/[^\s]+$/i.test(imageUrl)&&!/^\/media\/[0-9a-f-]{36}$/i.test(imageUrl))throw new HttpError("รูปภาพประกอบไม่ถูกต้อง");
+        const sqlUntil=until.toISOString().slice(0,19).replace("T"," ");
+        await env.DB.prepare("UPDATE users SET agent_suspended_until=?,agent_suspension_reason=?,agent_suspension_image_url=?,agent_action_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND agent_status='approved'").bind(sqlUntil,reason,imageUrl||null,uid).run();
+        const saved=await env.DB.prepare("SELECT agent_suspended_until FROM users WHERE id=?").bind(uid).first();
+        if(!saved?.agent_suspended_until)throw new HttpError("บัญชีนี้ยังไม่ได้เป็นตัวแทนที่ใช้งานได้",409);
+        await audit(env,admin.id,"agent.suspend","user",uid,{suspended_until:sqlUntil,has_image:!!imageUrl});
+        await createUserNotification(env,uid,{title:"สิทธิ์ตัวแทนจำหน่ายถูกระงับชั่วคราว",message:reason,image_url:imageUrl||null,link_url:"/agent",category:"agent"},ctx,{push:true,email:true});
+        return json({success:true,suspended_until:sqlUntil});
+      }
+      if(action==="restore"){
+        await env.DB.prepare("UPDATE users SET agent_suspended_until=NULL,agent_suspension_reason=NULL,agent_suspension_image_url=NULL,agent_action_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND agent_status='approved'").bind(uid).run();
+        await audit(env,admin.id,"agent.restore","user",uid);
+        await createUserNotification(env,uid,{title:"สิทธิ์ตัวแทนจำหน่ายกลับมาใช้งานแล้ว",message:"แอดมินได้คืนสิทธิ์ตัวแทนจำหน่ายให้คุณแล้ว",link_url:"/agent",category:"agent"},ctx,{push:true,email:true});
+        return json({success:true});
+      }
+      if(!["approved","rejected"].includes(b.status))throw new HttpError("สถานะไม่ถูกต้อง");
+      await env.DB.prepare("UPDATE users SET agent_status=?,agent_suspended_until=NULL,agent_suspension_reason=NULL,agent_suspension_image_url=NULL,agent_revoked_reason=NULL,agent_revoked_image_url=NULL,agent_action_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND agent_status IN ('pending','approved','rejected','none')").bind(b.status,uid).run();
       await audit(env,admin.id,"agent."+b.status,"user",uid);
       await createUserNotification(env,uid,{title:b.status==="approved"?"ยินดีด้วย! คำขอตัวแทนได้รับการอนุมัติ":"ผลการพิจารณาคำขอตัวแทน",message:b.status==="approved"?"บัญชีของคุณได้รับสิทธิ์ตัวแทนจำหน่ายแล้ว สามารถเข้าสู่ระบบเพื่อดูราคาตัวแทนได้":"คำขอสมัครตัวแทนยังไม่ได้รับการอนุมัติในครั้งนี้ หากต้องการสอบถามสามารถติดต่อแอดมินได้",link_url:"/agent",category:"agent"},ctx,{push:true,email:true});
       return json({success:true});
