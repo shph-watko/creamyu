@@ -2813,7 +2813,7 @@ if(path==="/api/admin/management"&&method==="GET"){
       if(type==="password"&&!/^[0-9a-fA-F]{64}$/.test(String(env.PLAYER_DATA_ENCRYPTION_KEY||""))) throw new HttpError("ต้องตั้งค่า PLAYER_DATA_ENCRYPTION_KEY ก่อนเพิ่มช่องรหัส");
       const fid=randomId();
       await env.DB.prepare("INSERT INTO game_input_fields(id,game_id,field_key,label,input_type,placeholder,required,is_sensitive,active,sort_order,max_files) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
-        .bind(fid,gid,key,label,type,String(b.placeholder||"").slice(0,120),b.required===false?0:1,type==="password"?1:0,b.active===false?0:1,Number(b.sort_order||0),maxFiles).run();
+        .bind(fid,gid,key,label,type,String(b.placeholder||"").slice(0,120),b.required===false?0:1,["password","image","file"].includes(type)?1:0,b.active===false?0:1,Number(b.sort_order||0),maxFiles).run();
       await audit(env,admin.id,"game.field.create","game_field",fid,{input_type:type,max_files:maxFiles}); return json({success:true,id:fid},201);
     }
     const playerIdFieldRoute=path.match(/^\/api\/admin\/games\/([^/]+)\/player-id-field$/);
@@ -2830,7 +2830,7 @@ if(path==="/api/admin/management"&&method==="GET"){
       if(!/^[a-z][a-z0-9_]{1,39}$/.test(key)||!label) throw new HttpError("ข้อมูลช่องข้อมูลไม่ถูกต้อง");
       if(type==="password"&&!/^[0-9a-fA-F]{64}$/.test(String(env.PLAYER_DATA_ENCRYPTION_KEY||""))) throw new HttpError("ต้องตั้งค่า PLAYER_DATA_ENCRYPTION_KEY ก่อนเพิ่มช่องรหัส");
       await env.DB.prepare("UPDATE game_input_fields SET field_key=?,label=?,input_type=?,placeholder=?,required=?,is_sensitive=?,active=?,sort_order=?,max_files=? WHERE id=? AND game_id=?")
-        .bind(key,label,type,String(b.placeholder||"").slice(0,120),b.required===false?0:1,type==="password"?1:0,b.active===false?0:1,Number(b.sort_order||0),maxFiles,fid,gid).run();
+        .bind(key,label,type,String(b.placeholder||"").slice(0,120),b.required===false?0:1,["password","image","file"].includes(type)?1:0,b.active===false?0:1,Number(b.sort_order||0),maxFiles,fid,gid).run();
       await audit(env,admin.id,"game.field.update","game_field",fid,{input_type:type,max_files:maxFiles}); return json({success:true});
     }
     if(fieldRoute && method==="DELETE"){
