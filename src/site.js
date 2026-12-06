@@ -26,6 +26,19 @@ export const APP_HTML = String.raw`<!doctype html>
 .admin-game-thumb span{display:grid;place-items:center;width:100%;height:100%;font-size:23px}
 .admin-game-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;min-width:0}
 .admin-game-actions .btn{white-space:nowrap}
+.admin-permission-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}
+.admin-permission-group{border:1px solid var(--line);border-radius:16px;padding:13px;background:#fff;min-width:0}
+.admin-permission-group h4{margin:0 0 8px;font-size:13px;color:#5c4b62}
+.admin-permission-check{display:flex;align-items:flex-start;gap:8px;padding:6px 0;font-size:12px;color:#6d6272;line-height:1.5}
+.admin-permission-check input{margin:3px 0 0;accent-color:#b97794;flex:0 0 auto}
+.admin-management-card{border:1px solid var(--line);border-radius:18px;padding:15px;background:#fff;margin:12px 0}
+.admin-management-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.admin-management-row>div:first-child{min-width:0}
+.admin-invite-result{border:1px solid #e8d6e1;border-radius:16px;padding:15px;background:#fff8fb;margin:14px 0}
+.admin-invite-result input{width:100%;min-width:0;border:1px solid var(--line);border-radius:11px;padding:11px;color:var(--ink);background:#fff;margin:8px 0;overflow-wrap:anywhere}
+.admin-permission-count{color:var(--muted);font-size:11px}
+@media(max-width:600px){.admin-permission-groups{grid-template-columns:1fr}.admin-management-row{align-items:flex-start;flex-direction:column}.admin-management-row .btn{width:100%}}
+
 @media(max-width:600px){
  .admin-game-info{display:grid;grid-template-columns:54px minmax(0,1fr);grid-template-rows:auto auto;align-items:center;gap:10px;width:100%}
  .admin-game-thumb{width:54px;height:54px;flex-basis:54px}
