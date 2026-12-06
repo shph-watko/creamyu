@@ -880,16 +880,33 @@ async function sendGmailHtml(env,to,subject,html,text){
   await writer.write(enc.encode(message+"\r\n.\r\n"));const sent=await smtpReadReply(session);if(sent.code!==250)throw new Error("SMTP message rejected");await smtpCommand(session,"QUIT",[221]);
  }finally{try{if(reader)reader.releaseLock()}catch{}try{if(writer)writer.releaseLock()}catch{}try{if(socket)await socket.close()}catch{}}
 }
+
+function brandLogoUploadPage(){
+ return \`<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#fff7fc"><title>เปลี่ยนโลโก้ CREAMYU</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:24px;background:#fff8fc;color:#30283a;font-family:Arial,Tahoma,sans-serif}.wrap{max-width:560px;margin:36px auto}.card{background:#fff;border:1px solid #f0e7f1;border-radius:24px;padding:26px;box-shadow:0 18px 55px rgba(116,76,128,.10)}.brand{display:flex;align-items:center;justify-content:center;gap:12px;font-size:24px;font-weight:800;margin-bottom:24px}.mark{width:44px;height:44px;border-radius:14px;background:#b97794;color:white;display:grid;place-items:center}.hint{color:#897f91;font-size:14px;line-height:1.7}.preview{width:190px;height:190px;object-fit:cover;border-radius:24px;border:1px solid #eee0e8;display:block;margin:20px auto;background:#fff5f9}.field{display:grid;gap:8px;margin:18px 0}.field label{font-weight:700;font-size:13px}.field input{width:100%;padding:13px;border:1px solid #e9dfe7;border-radius:12px;background:#fff}.btn{width:100%;border:0;border-radius:13px;padding:14px;background:#b97794;color:#fff;font-weight:700;font-size:15px}.btn:disabled{opacity:.5}.status{margin-top:15px;padding:12px;border-radius:12px;background:#f9f0f4;color:#7b5369;font-size:13px;line-height:1.6;display:none}.status.show{display:block}.back{display:block;text-align:center;color:#a45d83;margin-top:18px}
+</style></head><body><main class="wrap"><section class="card"><div class="brand"><span class="mark">✦</span><span>CREAMYU</span></div><h1 style="font-size:22px;margin:0 0 8px">เปลี่ยนโลโก้ระบบ</h1><p class="hint">อัปโหลดไฟล์โลโก้ใหม่หนึ่งครั้ง ระบบจะใช้รูปนี้กับอีเมลแจ้งเตือน, ไอคอน Web Push และไอคอนแอป CREAMYU</p>
+<img id="preview" class="preview" src="/brand/creamyu-logo.jpg?v=3" alt="โลโก้ CREAMYU">
+<form id="form"><div class="field"><label for="logo">เลือกไฟล์โลโก้ (JPG)</label><input id="logo" type="file" accept="image/jpeg,.jpg,.jpeg" required></div><button id="submit" class="btn" type="submit">บันทึกโลโก้ใหม่</button></form><div id="status" class="status" role="status"></div><a class="back" href="/admin">กลับไปหน้าจัดการระบบ</a></section></main>
+<script>
+const input=document.getElementById("logo"),preview=document.getElementById("preview"),form=document.getElementById("form"),button=document.getElementById("submit"),statusBox=document.getElementById("status");
+input.addEventListener("change",()=>{const f=input.files&&input.files[0];if(!f)return;if(f.type!=="image/jpeg"){statusBox.textContent="กรุณาเลือกไฟล์ JPG ที่ดาวน์โหลดจากหน้านี้";statusBox.className="status show";input.value="";return;}if(f.size>5*1024*1024){statusBox.textContent="ไฟล์ต้องมีขนาดไม่เกิน 5 MB";statusBox.className="status show";input.value="";return;}preview.src=URL.createObjectURL(f);statusBox.className="status";});
+form.addEventListener("submit",async event=>{event.preventDefault();const f=input.files&&input.files[0];if(!f){statusBox.textContent="กรุณาเลือกไฟล์โลโก้ก่อน";statusBox.className="status show";return;}button.disabled=true;button.textContent="กำลังบันทึก...";statusBox.className="status";
+try{const data=new FormData();data.append("file",f);const response=await fetch("/api/admin/brand-logo",{method:"POST",body:data,credentials:"same-origin"});const result=await response.json().catch(()=>({}));if(!response.ok||!result.success)throw new Error(result.message||"อัปโหลดไม่สำเร็จ");preview.src="/brand/creamyu-logo.jpg?v=3&refresh="+Date.now();statusBox.textContent="เปลี่ยนโลโก้สำเร็จแล้ว อีเมลและ Web Push ที่ส่งใหม่จะใช้โลโก้นี้";statusBox.className="status show";input.value="";}catch(error){statusBox.textContent=error.message;statusBox.className="status show";}finally{button.disabled=false;button.textContent="บันทึกโลโก้ใหม่";}});
+fetch("/api/auth/me",{credentials:"same-origin"}).then(r=>r.json()).then(d=>{if(!d.user){statusBox.textContent="กรุณาเข้าสู่ระบบบัญชีผู้ดูแลก่อนอัปโหลด";statusBox.className="status show";button.disabled=true;}else if(d.user.role!=="admin"){statusBox.textContent="หน้านี้สำหรับผู้ดูแลระบบเท่านั้น";statusBox.className="status show";button.disabled=true;}}).catch(()=>{});
+</script></body></html>\`;
+}
+
 function emailHtml(n){
  const esc=s=>String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
  const title=esc(n.title),message=esc(n.message).replace(/\r?\n/g,"<br>"),image=n.image_url?'<img src="'+esc(new URL(n.image_url,"https://creamyu.mywebapp.website").href)+'" alt="'+title+'" style="display:block;width:100%;max-width:560px;height:auto;border-radius:14px;margin:0 auto 22px">':"",link=new URL(n.link_url||"/","https://creamyu.mywebapp.website").href;
- return '<!doctype html><html lang="th"><head><meta charset="utf-8"></head><body style="margin:0;padding:24px 10px;background:#fff7fc;font-family:Arial,Tahoma,sans-serif;color:#30283a"><div style="max-width:620px;margin:0 auto;background:#fff;border:1px solid #f0e7f1;border-radius:22px;overflow:hidden"><div style="padding:24px;background:#fff0f8;text-align:center"><img src="https://creamyu.mywebapp.website/app-icon-192.jpg" width="76" height="76" alt="CREAMYU" style="display:block;margin:0 auto 10px;border-radius:19px"><div style="font-size:22px;font-weight:700">CREAMYU</div><div style="font-size:12px;color:#897f91;margin-top:4px">ข่าวสารและการแจ้งเตือนจากร้านค้า</div></div><div style="padding:28px 26px"><div style="font-size:12px;font-weight:700;color:#b45f9f;letter-spacing:1px;margin-bottom:8px">แจ้งเตือนจาก CREAMYU</div><h1 style="font-size:22px;line-height:1.4;margin:0 0 18px">'+title+'</h1>'+image+'<div style="font-size:15px;line-height:1.9;color:#65596d">'+message+'</div><div style="text-align:center;margin:28px 0 8px"><a href="'+esc(link)+'" style="display:inline-block;padding:13px 24px;border-radius:13px;background:#b66f98;color:#fff;text-decoration:none;font-weight:700">เปิด CREAMYU</a></div><p style="font-size:11px;color:#a49aa9;line-height:1.7;margin:23px 0 0">คุณได้รับอีเมลนี้เนื่องจากเป็นสมาชิกหรือผู้ใช้บริการ CREAMYU</p></div><div style="padding:17px;background:#fffafd;border-top:1px solid #f0e7f1;text-align:center;font-size:11px;color:#897f91">© '+new Date().getFullYear()+' CREAMYU · เติมเกมง่าย ๆ ในสไตล์ที่เป็นคุณ</div></div></body></html>';
+ return '<!doctype html><html lang="th"><head><meta charset="utf-8"></head><body style="margin:0;padding:24px 10px;background:#fff7fc;font-family:Arial,Tahoma,sans-serif;color:#30283a"><div style="max-width:620px;margin:0 auto;background:#fff;border:1px solid #f0e7f1;border-radius:22px;overflow:hidden"><div style="padding:24px;background:#fff0f8;text-align:center"><img src="https://creamyu.mywebapp.website/brand/creamyu-logo.jpg?v=3" width="76" height="76" alt="CREAMYU" style="display:block;margin:0 auto 10px;border-radius:19px"><div style="font-size:22px;font-weight:700">CREAMYU</div><div style="font-size:12px;color:#897f91;margin-top:4px">ข่าวสารและการแจ้งเตือนจากร้านค้า</div></div><div style="padding:28px 26px"><div style="font-size:12px;font-weight:700;color:#b45f9f;letter-spacing:1px;margin-bottom:8px">แจ้งเตือนจาก CREAMYU</div><h1 style="font-size:22px;line-height:1.4;margin:0 0 18px">'+title+'</h1>'+image+'<div style="font-size:15px;line-height:1.9;color:#65596d">'+message+'</div><div style="text-align:center;margin:28px 0 8px"><a href="'+esc(link)+'" style="display:inline-block;padding:13px 24px;border-radius:13px;background:#b66f98;color:#fff;text-decoration:none;font-weight:700">เปิด CREAMYU</a></div><p style="font-size:11px;color:#a49aa9;line-height:1.7;margin:23px 0 0">คุณได้รับอีเมลนี้เนื่องจากเป็นสมาชิกหรือผู้ใช้บริการ CREAMYU</p></div><div style="padding:17px;background:#fffafd;border-top:1px solid #f0e7f1;text-align:center;font-size:11px;color:#897f91">© '+new Date().getFullYear()+' CREAMYU · เติมเกมง่าย ๆ ในสไตล์ที่เป็นคุณ</div></div></body></html>';
 }
 async function dispatchNotification(env,id){
  const n=await env.DB.prepare("SELECT * FROM notifications WHERE id=?").bind(id).first();if(!n)return;
  const absolute=value=>value?new URL(value,"https://creamyu.mywebapp.website").href:"";
  if(Number(n.send_push)===1){
-  const rows=await env.DB.prepare("SELECT id,endpoint,p256dh,auth FROM push_subscriptions WHERE (? IS NULL OR user_id=?)").bind(n.user_id,n.user_id).all(),payload={title:n.title,body:n.message,icon:"https://creamyu.mywebapp.website/app-icon-192.jpg",badge:"https://creamyu.mywebapp.website/app-icon-96.png",image:n.image_url?absolute(n.image_url):undefined,tag:"creamyu-"+n.id,data:{url:n.link_url||"/"}},list=rows.results||[];
+  const rows=await env.DB.prepare("SELECT id,endpoint,p256dh,auth FROM push_subscriptions WHERE (? IS NULL OR user_id=?)").bind(n.user_id,n.user_id).all(),payload={title:n.title,body:n.message,icon:"https://creamyu.mywebapp.website/brand/creamyu-logo.jpg?v=3",badge:"https://creamyu.mywebapp.website/brand/creamyu-logo.jpg?v=3",image:n.image_url?absolute(n.image_url):undefined,tag:"creamyu-"+n.id,data:{url:n.link_url||"/"}},list=rows.results||[];
   for(let i=0;i<list.length;i+=8)await Promise.all(list.slice(i,i+8).map(async sub=>{try{const response=await sendWebPush(sub,payload,env);if(response.status===404||response.status===410)await env.DB.prepare("DELETE FROM push_subscriptions WHERE id=?").bind(sub.id).run();else if(!response.ok)console.error("creamyu_push_delivery_failed",response.status);}catch(error){console.error("creamyu_push_delivery_failed",error&&error.message?error.message:"unknown");}}));
   await env.DB.prepare("UPDATE notifications SET push_sent_at=datetime('now') WHERE id=?").bind(id).run();
  }
@@ -907,7 +924,7 @@ async function createUserNotification(env,userId,values,ctx,channels){
  if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(task);else await task;return id;
 }
 
-const SW_SOURCE = "const CACHE_NAME=\"creamyu-shell-v1\";\nself.addEventListener(\"install\",event=>{self.skipWaiting();event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll([\"/\",\"/manifest.webmanifest\",\"/app-icon-192.jpg\"]).catch(()=>{})));});\nself.addEventListener(\"activate\",event=>{event.waitUntil((async()=>{const keys=await caches.keys();await Promise.all(keys.filter(key=>key!==CACHE_NAME).map(key=>caches.delete(key)));await self.clients.claim();})());});\nself.addEventListener(\"fetch\",event=>{if(event.request.method!==\"GET\"||event.request.mode!==\"navigate\")return;event.respondWith(fetch(event.request).catch(async()=>await caches.match(\"/\")||Response.error()));});\nself.addEventListener(\"push\",event=>{let data={};try{data=event.data?event.data.json():{};}catch(error){data={body:event.data?event.data.text():\"\"};}const options={body:data.body||\"มีการแจ้งเตือนใหม่จาก CREAMYU\",icon:data.icon||\"/app-icon-192.jpg\",badge:data.badge||\"/app-icon-96.png\",image:data.image||undefined,tag:data.tag||\"creamyu-notification\",data:data.data||{url:\"/\"},renotify:false};event.waitUntil(self.registration.showNotification(data.title||\"CREAMYU\",options));});\nself.addEventListener(\"notificationclick\",event=>{event.notification.close();const path=event.notification.data&&event.notification.data.url||\"/\",target=new URL(path,self.location.origin).href;event.waitUntil(self.clients.matchAll({type:\"window\",includeUncontrolled:true}).then(clients=>{for(const client of clients){if(client.url.startsWith(self.location.origin)){client.navigate(target);return client.focus();}}return self.clients.openWindow(target);}));});";
+const SW_SOURCE = "const CACHE_NAME=\"creamyu-shell-v3\";\nself.addEventListener(\"install\",event=>{self.skipWaiting();event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll([\"/\",\"/manifest.webmanifest\",\"/brand/creamyu-logo.jpg?v=3\"]).catch(()=>{})));});\nself.addEventListener(\"activate\",event=>{event.waitUntil((async()=>{const keys=await caches.keys();await Promise.all(keys.filter(key=>key!==CACHE_NAME).map(key=>caches.delete(key)));await self.clients.claim();})());});\nself.addEventListener(\"fetch\",event=>{if(event.request.method!==\"GET\"||event.request.mode!==\"navigate\")return;event.respondWith(fetch(event.request).catch(async()=>await caches.match(\"/\")||Response.error()));});\nself.addEventListener(\"push\",event=>{let data={};try{data=event.data?event.data.json():{};}catch(error){data={body:event.data?event.data.text():\"\"};}const options={body:data.body||\"มีการแจ้งเตือนใหม่จาก CREAMYU\",icon:data.icon||\"/brand/creamyu-logo.jpg?v=3\",badge:data.badge||\"/brand/creamyu-logo.jpg?v=3\",image:data.image||undefined,tag:data.tag||\"creamyu-notification\",data:data.data||{url:\"/\"},renotify:false};event.waitUntil(self.registration.showNotification(data.title||\"CREAMYU\",options));});\nself.addEventListener(\"notificationclick\",event=>{event.notification.close();const path=event.notification.data&&event.notification.data.url||\"/\",target=new URL(path,self.location.origin).href;event.waitUntil(self.clients.matchAll({type:\"window\",includeUncontrolled:true}).then(clients=>{for(const client of clients){if(client.url.startsWith(self.location.origin)){client.navigate(target);return client.focus();}}return self.clients.openWindow(target);}));});";
 async function api(request, env, ctx) {
   checkOrigin(request);
   const url = new URL(request.url), path = url.pathname, method = request.method;
@@ -1735,6 +1752,15 @@ async function api(request, env, ctx) {
   if (path.startsWith("/api/admin/")) {
     const admin = await adminRequired(request,env);
 
+    if (path === "/api/admin/brand-logo" && method === "POST") {
+      const form=await request.formData(),file=form.get("file");
+      if(!(file instanceof File)||file.size<1||file.size>MAX_SLIP_BYTES)throw new HttpError("กรุณาเลือกรูปโลโก้ JPG ขนาดไม่เกิน 5 MB");
+      const bytes=new Uint8Array(await file.arrayBuffer()),mime=await slipMime(bytes);
+      if(mime!=="image/jpeg")throw new HttpError("กรุณาใช้ไฟล์ creamyu-logo-master.jpg ที่ดาวน์โหลดจากหน้า CREAMYU");
+      await env.ASSETS.put("brand/creamyu-logo.jpg",bytes,{httpMetadata:{contentType:"image/jpeg",cacheControl:"public, max-age=300"}});
+      await audit(env,admin.id,"asset.brand_logo.replace","brand_asset","creamyu-logo",{mime_type:mime,size:bytes.length});
+      return json({success:true,url:"/brand/creamyu-logo.jpg?v=3"});
+    }
     if (path === "/api/admin/uploads/images" && method === "POST") {
       const form=await request.formData(),file=form.get("file");
       if(!(file instanceof File)||file.size<1||file.size>MAX_SLIP_BYTES)throw new HttpError("กรุณาเลือกรูปภาพขนาดไม่เกิน 5 MB");
@@ -2528,7 +2554,7 @@ export default {
       const url = new URL(request.url);
 
       if (url.pathname === "/manifest.webmanifest" && ["GET","HEAD"].includes(request.method)) {
-        const manifest={id:"/",name:"CREAMYU — Game Top Up",short_name:"CREAMYU",description:"เติมเกมง่าย ๆ ในสไตล์ที่เป็นคุณ",start_url:"/",scope:"/",display:"standalone",orientation:"portrait-primary",background_color:"#fff7fc",theme_color:"#fff7fc",icons:[{src:"/app-icon-192.jpg",sizes:"192x192",type:"image/jpeg",purpose:"any maskable"}]};
+        const manifest={id:"/",name:"CREAMYU — Game Top Up",short_name:"CREAMYU",description:"เติมเกมง่าย ๆ ในสไตล์ที่เป็นคุณ",start_url:"/",scope:"/",display:"standalone",orientation:"portrait-primary",background_color:"#fff7fc",theme_color:"#fff7fc",icons:[{src:"/brand/creamyu-logo.jpg?v=3",sizes:"384x384",type:"image/jpeg",purpose:"any"}]};
         return new Response(request.method==="HEAD"?null:JSON.stringify(manifest),{headers:{"content-type":"application/manifest+json; charset=utf-8","cache-control":"public, max-age=3600","x-content-type-options":"nosniff"}});
       }
       if (url.pathname === "/sw.js" && ["GET","HEAD"].includes(request.method)) {
@@ -2544,6 +2570,10 @@ export default {
           }
         });
       }
+      if(url.pathname==="/admin/brand-logo"&&["GET","HEAD"].includes(request.method)){
+        const headers={"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin","content-security-policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; base-uri 'self'; form-action 'self'"};
+        return new Response(request.method==="HEAD"?null:brandLogoUploadPage(),{headers});
+      }
       if(url.pathname==="/line-login"&&request.method==="GET")return Response.redirect(new URL("/line-login/",request.url),308);
       if(url.pathname==="/line-login/"&&["GET","HEAD"].includes(request.method)){
         if(!env.LINE_LIFF_ID)return new Response("LINE Login ยังไม่ได้ตั้งค่า",{status:503,headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
@@ -2554,10 +2584,17 @@ export default {
       if(url.pathname.startsWith("/api/"))return await api(request,env,ctx);
 
 
-      const appIcons={"/app-icon-192.jpg":"app-icons/creamyu-192.jpg","/app-icon-96.png":"app-icons/creamyu-96.png"};
+      if(url.pathname==="/brand/creamyu-logo.jpg"&&["GET","HEAD"].includes(request.method)){
+        const object=await env.ASSETS.get("brand/creamyu-logo.jpg")||await env.ASSETS.get("app-icons/creamyu-192.jpg");
+        if(!object)return new Response("Not Found",{status:404});
+        const headers=new Headers();object.writeHttpMetadata(headers);headers.set("content-type","image/jpeg");headers.set("cache-control","public, max-age=300");headers.set("x-content-type-options","nosniff");
+        return new Response(request.method==="HEAD"?null:object.body,{headers});
+      }
+      const appIcons={"/app-icon-192.jpg":"brand/creamyu-logo.jpg","/app-icon-96.png":"brand/creamyu-logo.jpg"};
       if(appIcons[url.pathname]&&["GET","HEAD"].includes(request.method)){
-        const object=await env.ASSETS.get(appIcons[url.pathname]);if(!object)return new Response("Not Found",{status:404});
-        const headers=new Headers();object.writeHttpMetadata(headers);headers.set("content-type",url.pathname.endsWith(".jpg")?"image/jpeg":"image/png");headers.set("cache-control","public, max-age=31536000, immutable");headers.set("x-content-type-options","nosniff");
+        const brand=await env.ASSETS.get("brand/creamyu-logo.jpg");
+        const object=brand||await env.ASSETS.get(url.pathname.endsWith(".jpg")?"app-icons/creamyu-192.jpg":"app-icons/creamyu-96.png");if(!object)return new Response("Not Found",{status:404});
+        const headers=new Headers();object.writeHttpMetadata(headers);headers.set("content-type",brand?"image/jpeg":(url.pathname.endsWith(".jpg")?"image/jpeg":"image/png"));headers.set("cache-control","public, max-age=300");headers.set("x-content-type-options","nosniff");
         return new Response(request.method==="HEAD"?null:object.body,{headers});
       }
 
