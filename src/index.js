@@ -2313,6 +2313,7 @@ if(path==="/api/admin/management"&&method==="GET"){
       const gid=randomId();
       await env.DB.prepare("INSERT INTO games(id,slug,name,description,image_url,is_featured,is_active,card_style,card_image_fit,card_image_ratio,card_image_position,card_radius,card_image_radius) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
         .bind(gid,slug,name,String(b.description||"").slice(0,300),String(b.image_url||"").slice(0,500),b.is_featured?1:0,b.is_active===false?0:1,cardStyle,imageFit,imageRatio,imagePosition,cardRadius,imageRadius).run();
+      await env.DB.prepare("INSERT INTO game_countries(id,game_id,country_code,name,sort_order,active) VALUES(?,?,'TH','ประเทศไทย',0,1)").bind(randomId(),gid).run();
       await audit(env,admin.id,"game.create","game",gid,{card_style:cardStyle,image_fit:imageFit,image_ratio:imageRatio});
       return json({success:true,id:gid},201);
     }
