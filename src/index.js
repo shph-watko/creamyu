@@ -807,8 +807,13 @@ async function api(request, env, ctx) {
     if(imageBytes){
       const imageId=randomId(),ext=imageMime==="image/png"?"png":imageMime==="image/webp"?"webp":"jpg";
       imageObjectKey="images/"+imageId+"."+ext;
-      await env.ASSETS.put(imageObjectKey,imageBytes,{httpMetadata:{contentType:imageMime,cacheControl:"public, max-age=31536000, immutable"}});
-      imageUrl="/media/"+imageId;
+      try{
+        await env.ASSETS.put(imageObjectKey,imageBytes,{httpMetadata:{contentType:imageMime,cacheControl:"public, max-age=31536000, immutable"}});
+        imageUrl="/media/"+imageId;
+      }catch(error){
+        await env.DB.prepare("UPDATE users SET ban_appeal_submitted_at=NULL WHERE id=? AND NOT EXISTS(SELECT 1 FROM ban_appeals WHERE user_id=?)").bind(user.id,user.id).run();
+        throw error;
+      }
     }
     const id=randomId();
     try{
