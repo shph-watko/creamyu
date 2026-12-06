@@ -667,7 +667,24 @@ async function api(request, env) {
   if (path === "/api/healthz" && method === "GET") return json({success:true, service:"creamyu"});
   if (path === "/api/config" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env)),google_client_id:env.GOOGLE_CLIENT_ID || "",oauth_providers:Object.fromEntries(providerStatus(env).map(p=>[p.id,p.available]))});
   if (path === "/api/auth/me" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env))});
-  if (path === "/api/public-settings" && method === "GET") return json({success:true,contact_url:await setting(env,"store_contact_url")});
+  if (path === "/api/public-settings" && method === "GET") {
+    const rows=await env.DB.prepare("SELECT key,value FROM site_settings WHERE key IN ('store_contact_url','promptpay_id','promptpay_qr_url','bank_name','bank_account_number','bank_account_name','truemoney_phone','truemoney_account_name','truemoney_qr_url')").all();
+    const s=Object.fromEntries((rows.results||[]).map(x=>[x.key,x.value]));
+    return json({
+      success:true,
+      contact_url:s.store_contact_url||"",
+      payment:{
+        promptpay_id:s.promptpay_id||"",
+        promptpay_qr_url:s.promptpay_qr_url||"",
+        bank_name:s.bank_name||"",
+        bank_account_number:s.bank_account_number||"",
+        bank_account_name:s.bank_account_name||"",
+        truemoney_phone:s.truemoney_phone||"",
+        truemoney_account_name:s.truemoney_account_name||"",
+        truemoney_qr_url:s.truemoney_qr_url||""
+      }
+    });
+  }
 
   if (path === "/api/auth/providers" && method === "GET")
     return json({success:true,providers:[{id:"google",available:!!env.GOOGLE_CLIENT_ID},...providerStatus(env)]});
@@ -1410,17 +1427,49 @@ async function api(request, env) {
     }
     if (path==="/api/admin/settings" && method==="GET") {
       const rows=await env.DB.prepare("SELECT key,value FROM site_settings").all(), s=Object.fromEntries((rows.results||[]).map(r=>[r.key,r.value]));
-      return json({success:true,settings:{promptpay_id:s.promptpay_id||"",contact_url:s.store_contact_url||""}});
+      return json({success:true,settings:{
+        promptpay_id:s.promptpay_id||"",
+        promptpay_qr_url:s.promptpay_qr_url||"",
+        bank_name:s.bank_name||"",
+        bank_account_number:s.bank_account_number||"",
+        bank_account_name:s.bank_account_name||"",
+        truemoney_phone:s.truemoney_phone||"",
+        truemoney_account_name:s.truemoney_account_name||"",
+        truemoney_qr_url:s.truemoney_qr_url||"",
+        contact_url:s.store_contact_url||""
+      }});
     }
     if (path==="/api/admin/settings" && method==="PUT") {
-      const b=await readJson(request), pp=String(b.promptpay_id||"").replace(/\D/g,""), contact=String(b.contact_url||"").trim().slice(0,500);
+      const b=await readJson(request);
+      const existingRows=await env.DB.prepare("SELECT key,value FROM site_settings").all();
+      const current=Object.fromEntries((existingRows.results||[]).map(r=>[r.key,r.value]));
+      const value=(key,max)=>String(b[key]===undefined?(current[key]||""):(b[key]||"")).trim().slice(0,max);
+      const pp=value("promptpay_id",32).replace(/\D/g,"");
+      const contact=value("contact_url",500);
+      const bankName=value("bank_name",100);
+      const bankAccountNumber=value("bank_account_number",30);
+      const bankAccountName=value("bank_account_name",120);
+      const truemoneyPhone=value("truemoney_phone",20).replace(/\D/g,"");
+      const truemoneyAccountName=value("truemoney_account_name",120);
+      const promptpayQr=value("promptpay_qr_url",100);
+      const truemoneyQr=value("truemoney_qr_url",100);
       if (pp && !/^0\d{9}$/.test(pp)) throw new HttpError("PromptPay ID ต้องเป็นเบอร์โทรศัพท์ 10 หลัก");
       if (contact && !/^https:\/\/[^\s]+$/i.test(contact)) throw new HttpError("ลิงก์ติดต่อควรเริ่มต้นด้วย https://");
-      await env.DB.batch([
-        env.DB.prepare("INSERT INTO site_settings(key,value,updated_by,updated_at) VALUES('promptpay_id',?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=datetime('now')").bind(pp,admin.id),
-        env.DB.prepare("INSERT INTO site_settings(key,value,updated_by,updated_at) VALUES('store_contact_url',?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=datetime('now')").bind(contact,admin.id)
-      ]);
-      await audit(env,admin.id,"store.settings.update","settings","public"); return json({success:true});
+      if (bankAccountNumber && (!/^[0-9-]{6,30}$/.test(bankAccountNumber)||bankAccountNumber.replace(/\D/g,"").length<6)) throw new HttpError("กรุณาตรวจสอบเลขบัญชีธนาคาร");
+      if (truemoneyPhone && !/^0\d{9}$/.test(truemoneyPhone)) throw new HttpError("เบอร์ TrueMoney Wallet ต้องเป็นเบอร์โทรศัพท์ 10 หลัก");
+      const validQr=value=>!value||/^\/media\/[0-9a-f-]{36}$/i.test(value);
+      if(!validQr(promptpayQr)||!validQr(truemoneyQr)) throw new HttpError("ไฟล์ QR ต้องอัปโหลดผ่านระบบของ CREAMYU");
+      const entries=[
+        ["promptpay_id",pp],["store_contact_url",contact],
+        ["promptpay_qr_url",promptpayQr],
+        ["bank_name",bankName],["bank_account_number",bankAccountNumber],["bank_account_name",bankAccountName],
+        ["truemoney_phone",truemoneyPhone],["truemoney_account_name",truemoneyAccountName],["truemoney_qr_url",truemoneyQr]
+      ];
+      await env.DB.batch(entries.map(([key,val])=>
+        env.DB.prepare("INSERT INTO site_settings(key,value,updated_by,updated_at) VALUES(?,?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(key,val,admin.id)
+      ));
+      await audit(env,admin.id,"store.settings.update","settings","public",{payment_methods:["promptpay","bank","truemoney"]});
+      return json({success:true});
     }
     if (path === "/api/admin/users" && method === "GET") {
       const search=String(url.searchParams.get("q")||"").trim().slice(0,80);
