@@ -1154,7 +1154,7 @@ async function api(request, env, ctx) {
   if(path==="/api/auth/mfa/pending"&&method==="GET"){
     const token=getCookie(request,"creamyu_auth_challenge");
     if(!token)return json({success:true,active:false});
-    const challenge=await env.DB.prepare("SELECT purpose,method,expires_at FROM auth_challenges WHERE challenge_hash=?").bind(await digest(token)).first();
+    const challenge=await env.DB.prepare("SELECT purpose,method,verified_at,expires_at FROM auth_challenges WHERE challenge_hash=?").bind(await digest(token)).first();
     if(!challenge||sqlTimeMs(challenge.expires_at)<=Date.now())return json({success:true,active:false});
     return json({success:true,active:true,purpose:challenge.purpose,method:challenge.method,verified:!!challenge.verified_at,expires_in:Math.max(0,Math.floor((sqlTimeMs(challenge.expires_at)-Date.now())/1000))});
   }
