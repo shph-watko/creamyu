@@ -727,6 +727,31 @@ async function api(request, env, ctx) {
   checkOrigin(request);
   const url = new URL(request.url), path = url.pathname, method = request.method;
 
+
+  if (path === "/api/push/public-key" && method === "GET") return json({success:true,public_key:VAPID_PUBLIC_KEY});
+  if (path === "/api/push/subscribe" && method === "POST") {
+    const body=await readJson(request),endpoint=String(body.endpoint||""),p256dh=String(body.keys?.p256dh||""),auth=String(body.keys?.auth||"");
+    if(!allowedPushEndpoint(endpoint)||endpoint.length>2048||p256dh.length<80||auth.length<16)throw new HttpError("ข้อมูลการสมัครรับการแจ้งเตือนไม่ถูกต้อง");
+    const user=await currentUser(request,env);
+    await env.DB.prepare("INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth) VALUES(?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=COALESCE(excluded.user_id,push_subscriptions.user_id),p256dh=excluded.p256dh,auth=excluded.auth,updated_at=datetime('now')").bind(randomId(),user?.id||null,endpoint,p256dh,auth).run();
+    return json({success:true});
+  }
+  if (path === "/api/push/subscribe" && method === "DELETE") {
+    const body=await readJson(request),endpoint=String(body.endpoint||"");if(!allowedPushEndpoint(endpoint)||endpoint.length>2048)throw new HttpError("ข้อมูลการสมัครรับการแจ้งเตือนไม่ถูกต้อง");
+    await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint=?").bind(endpoint).run();return json({success:true});
+  }
+  if (path === "/api/notifications" && method === "GET") {
+    const user=await userRequired(request,env);
+    const rows=await env.DB.prepare("SELECT n.id,n.title,n.message,n.image_url,n.link_url,n.category,n.created_at,CASE WHEN r.notification_id IS NULL THEN 0 ELSE 1 END AS is_read FROM notifications n LEFT JOIN notification_reads r ON r.notification_id=n.id AND r.user_id=? WHERE n.user_id=? OR n.user_id IS NULL ORDER BY n.created_at DESC LIMIT 80").bind(user.id,user.id).all();
+    return json({success:true,notifications:rows.results||[]});
+  }
+  const userNotificationRead=path.match(/^\/api\/notifications\/([^/]+)\/read$/);
+  if(userNotificationRead&&method==="POST"){
+    const user=await userRequired(request,env),id=decodeURIComponent(userNotificationRead[1]);
+    await env.DB.prepare("INSERT OR IGNORE INTO notification_reads(notification_id,user_id) SELECT id,? FROM notifications WHERE id=? AND (user_id=? OR user_id IS NULL)").bind(user.id,id,user.id).run();
+    return json({success:true});
+  }
+
   if (path === "/api/healthz" && method === "GET") return json({success:true, service:"creamyu"});
   if (path === "/api/config" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env)),google_client_id:env.GOOGLE_CLIENT_ID || "",oauth_providers:Object.fromEntries(providerStatus(env).map(p=>[p.id,p.available]))});
   if (path === "/api/auth/me" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env))});
@@ -1615,6 +1640,26 @@ async function api(request, env, ctx) {
       const daily=await env.DB.prepare("SELECT date(created_at) AS day,COUNT(*) AS orders,COALESCE(SUM(total_satang),0) AS revenue_satang,COALESCE(SUM(cost_satang),0) AS cost_satang,COALESCE(SUM(total_satang-cost_satang),0) AS profit_satang FROM orders WHERE payment_status='approved' AND NOT EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='refund:'||orders.id) GROUP BY date(created_at) ORDER BY day DESC LIMIT 30").all();
       return json({success:true,summary, daily:daily.results||[]});
     }
+
+    if (path === "/api/admin/notification-campaigns" && method === "GET") {
+      const rows=await env.DB.prepare("SELECT id,title,message,image_url,link_url,send_push,send_email,push_sent_at,email_sent_at,created_at FROM notifications WHERE user_id IS NULL ORDER BY created_at DESC LIMIT 40").all();
+      return json({success:true,campaigns:rows.results||[]});
+    }
+    if (path === "/api/admin/notifications/send" && method === "POST") {
+      const body=await readJson(request),title=String(body.title||"").trim().slice(0,160),message=String(body.message||"").trim().slice(0,3000);
+      const imageUrl=String(body.image_url||"").trim(),linkUrl=String(body.link_url||"/").trim()||"/",sendPush=body.send_push!==false,sendEmail=body.send_email===true;
+      if(!title||!message)throw new HttpError("กรุณากรอกหัวข้อและรายละเอียดการแจ้งเตือน");
+      if(!sendPush&&!sendEmail)throw new HttpError("กรุณาเลือกช่องทางแจ้งเตือนอย่างน้อยหนึ่งช่องทาง");
+      if(imageUrl&&!/^https:\/\/[^\s]+$/i.test(imageUrl)&&!/^\/media\/[0-9a-f-]{36}$/i.test(imageUrl))throw new HttpError("รูปภาพต้องเป็นไฟล์ที่อัปโหลดหรือ URL HTTPS");
+      if(!/^\/(?!\/)/.test(linkUrl)&&!/^https:\/\/[^\s]+$/i.test(linkUrl))throw new HttpError("ลิงก์ปลายทางต้องเป็นลิงก์ภายในเว็บไซต์หรือ HTTPS");
+      const id=randomId();
+      await env.DB.prepare("INSERT INTO notifications(id,user_id,title,message,image_url,link_url,category,created_by,send_push,send_email) VALUES(?,NULL,?,?,?,?,?,?,?,?)").bind(id,title,message,imageUrl||null,linkUrl,"broadcast",admin.id,sendPush?1:0,sendEmail?1:0).run();
+      await audit(env,admin.id,"notification.broadcast","notification",id,{send_push:sendPush,send_email:sendEmail,has_image:!!imageUrl});
+      const task=dispatchNotification(env,id).catch(error=>console.error("creamyu_broadcast_dispatch_failed",error&&error.message?error.message:"unknown"));
+      if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(task);else await task;
+      return json({success:true,id,queued:true},201);
+    }
+
     if (path === "/api/admin/notifications" && method === "GET") {
       const rows=await env.DB.prepare("SELECT id,type,title,message,entity_type,entity_id,is_read,created_at FROM admin_notifications ORDER BY created_at DESC LIMIT 100").all();
       return json({success:true,notifications:rows.results||[]});
@@ -1830,6 +1875,14 @@ export default {
   async fetch(request, env, ctx) {
     try {
       const url = new URL(request.url);
+
+      if (url.pathname === "/manifest.webmanifest" && ["GET","HEAD"].includes(request.method)) {
+        const manifest={id:"/",name:"CREAMYU — Game Top Up",short_name:"CREAMYU",description:"เติมเกมง่าย ๆ ในสไตล์ที่เป็นคุณ",start_url:"/",scope:"/",display:"standalone",orientation:"portrait-primary",background_color:"#fff7fc",theme_color:"#fff7fc",icons:[{src:"/app-icon-192.png",sizes:"192x192",type:"image/png",purpose:"any"},{src:"/app-icon-512.png",sizes:"512x512",type:"image/png",purpose:"any maskable"}]};
+        return new Response(request.method==="HEAD"?null:JSON.stringify(manifest),{headers:{"content-type":"application/manifest+json; charset=utf-8","cache-control":"public, max-age=3600","x-content-type-options":"nosniff"}});
+      }
+      if (url.pathname === "/sw.js" && ["GET","HEAD"].includes(request.method)) {
+        return new Response(request.method==="HEAD"?null:SW_SOURCE,{headers:{"content-type":"application/javascript; charset=utf-8","cache-control":"no-cache","service-worker-allowed":"/","x-content-type-options":"nosniff"}});
+      }
       if (url.pathname === "/tiktokfjfETOJJLuWukzRkdpNTyQyJWfiqXa11.txt" && (request.method === "GET" || request.method === "HEAD")) {
         const verification = "tiktok-developers-site-verification=fjfETOJJLuWukzRkdpNTyQyJWfiqXa11";
         return new Response(request.method === "HEAD" ? null : verification, {
@@ -1842,6 +1895,14 @@ export default {
       }
       if(url.pathname==="/auth/provider/callback" && ["GET","POST"].includes(request.method))return await oauthCallback(request,env);
       if(url.pathname.startsWith("/api/"))return await api(request,env,ctx);
+
+
+      const appIcons={"/app-icon-192.png":"app-icons/creamyu-192.png","/app-icon-512.png":"app-icons/creamyu-512.png","/app-icon-96.png":"app-icons/creamyu-96.png"};
+      if(appIcons[url.pathname]&&["GET","HEAD"].includes(request.method)){
+        const object=await env.ASSETS.get(appIcons[url.pathname]);if(!object)return new Response("Not Found",{status:404});
+        const headers=new Headers();object.writeHttpMetadata(headers);headers.set("content-type","image/png");headers.set("cache-control","public, max-age=31536000, immutable");headers.set("x-content-type-options","nosniff");
+        return new Response(request.method==="HEAD"?null:object.body,{headers});
+      }
 
       if (url.pathname.startsWith("/media/")) {
         const id=decodeURIComponent(url.pathname.slice("/media/".length));
