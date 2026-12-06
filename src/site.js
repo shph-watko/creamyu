@@ -356,13 +356,14 @@ async function resumeLoginMfa(){
  }catch(error){}
 }
 function renderLoginMfaStep(){
- app.innerHTML='<div class="page-shell"><div class="wrap"><div class="auth-wrap"><div class="auth-card"><div class="auth-brand"><div class="brand" style="justify-content:center"><span class="brand-mark"><i class="fa-solid fa-shield-halved"></i></span><span>CREAMYU</span></div><p>ยืนยันตัวตนเพื่อความปลอดภัย</p></div><h1>ยืนยันตัวตนสองขั้นตอน</h1><p class="auth-desc">กรอกรหัส 6 หลักจาก Duo Mobile หรือ Google Authenticator หรือใช้รหัสสำรองที่บันทึกไว้</p><form id="login-mfa-form" onsubmit="verifyLoginMfa(event)"><div class="field"><label for="login-mfa-code">รหัสยืนยัน</label><input id="login-mfa-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="24" required placeholder="รหัส 6 หลัก หรือรหัสสำรอง"></div><button class="btn btn-primary" style="width:100%">ยืนยันและเข้าสู่ระบบ</button></form><p class="auth-bottom"><a class="text-link" onclick="cancelLoginMfa()">ยกเลิกการเข้าสู่ระบบ</a></p></div></div></div></div>';
+ app.innerHTML='<div class="page-shell"><div class="wrap"><div class="auth-wrap"><div class="auth-card"><div class="auth-brand"><div class="brand" style="justify-content:center"><span class="brand-mark"><i class="fa-solid fa-shield-halved"></i></span><span>CREAMYU</span></div><p>ยืนยันตัวตนเพื่อความปลอดภัย</p></div><h1>ยืนยันตัวตนสองขั้นตอน</h1><p class="auth-desc">กรอกรหัส 6 หลักจาก Duo Mobile หรือ Google Authenticator หรือใช้รหัสสำรองที่บันทึกไว้</p><form id="login-mfa-form" onsubmit="verifyLoginMfa(event)"><div class="field"><label for="login-mfa-code">รหัสยืนยัน</label><input id="login-mfa-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="24" required placeholder="รหัส 6 หลัก หรือรหัสสำรอง"></div><label class="check-line" style="margin:14px 0 18px"><input id="login-mfa-remember" type="checkbox"><span><strong style="display:block;color:#6f6578;font-weight:500">ละเว้นการกรอกรหัสยืนยันชั่วคราว (7 วัน)</strong><small style="display:block;color:#897f91;font-size:11px;line-height:1.6">จำอุปกรณ์นี้ไว้ 7 วัน ระบบจะถามรหัสอีกครั้งเมื่อครบกำหนดหรือหลังรีเซ็ตรหัสผ่าน</small></span></label><button class="btn btn-primary" style="width:100%">ยืนยันและเข้าสู่ระบบ</button></form><p class="auth-bottom"><a class="text-link" onclick="cancelLoginMfa()">ยกเลิกการเข้าสู่ระบบ</a></p></div></div></div></div>';
  const input=document.getElementById('login-mfa-code');input?.focus();
 }
 async function verifyLoginMfa(event){
  event?.preventDefault();const code=String(document.getElementById('login-mfa-code')?.value||'').trim();
+ const rememberDevice=document.getElementById('login-mfa-remember')?.checked===true;
  if(!code){notify('กรุณากรอกรหัสยืนยัน');return}
- try{await api('/api/auth/mfa/verify',{method:'POST',body:JSON.stringify({code})});await refreshUser();go('home');notify('ยืนยันตัวตนสำเร็จ','เข้าสู่ระบบเรียบร้อยแล้ว')}
+ try{await api('/api/auth/mfa/verify',{method:'POST',body:JSON.stringify({code,remember_device:rememberDevice})});await refreshUser();go('home');notify('ยืนยันตัวตนสำเร็จ','เข้าสู่ระบบเรียบร้อยแล้ว')}
  catch(error){notify(error.message)}
 }
 async function cancelLoginMfa(){
