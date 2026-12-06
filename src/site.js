@@ -1050,8 +1050,24 @@ async function loadNotificationCampaigns(){
  const box=document.getElementById("admin-campaigns-list");if(!box)return;
  try{
   const d=await api("/api/admin/notification-campaigns");
-  box.innerHTML=d.campaigns.length?d.campaigns.map(x=>'<div class="contact-card" style="margin:8px 0;align-items:flex-start">'+(x.image_url?'<img src="'+esc(x.image_url)+'" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:10px">':'')+'<div style="flex:1;min-width:0"><strong>'+esc(x.title)+'</strong><div class="help" style="white-space:normal;margin-top:4px">'+esc(x.message)+'</div><div class="help" style="margin-top:6px">'+new Date(x.created_at+"Z").toLocaleString("th-TH")+' · '+(x.send_push?'Web Push':'')+(x.send_email?' · อีเมล':'')+'</div></div><button class="btn btn-danger btn-small" data-admin-permission="notifications.campaigns_delete" onclick="deleteNotificationCampaign(\''+esc(x.id)+'\')">ลบประกาศ</button></div>').join(""):'<div class="empty">ยังไม่มีประวัติการส่งแจ้งเตือน</div>';
+  box.innerHTML=d.campaigns.length?d.campaigns.map(x=>'<div class="contact-card" style="margin:8px 0;align-items:flex-start">'+(x.image_url?'<img src="'+esc(x.image_url)+'" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:10px">':'')+'<div style="flex:1;min-width:0"><strong>'+esc(x.title)+'</strong><div class="help" style="white-space:normal;margin-top:4px">'+esc(x.message)+'</div><div class="help" style="margin-top:6px">'+new Date(x.created_at+"Z").toLocaleString("th-TH")+' · '+(x.send_push?'Web Push':'')+(x.send_email?' · อีเมล':'')+'</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn btn-soft btn-small" data-admin-permission="notifications.send" onclick="resendNotificationCampaign(\''+esc(x.id)+'\')"><i class="fa-solid fa-rotate-right"></i> ส่งประกาศอีกครั้ง</button><button class="btn btn-danger btn-small" data-admin-permission="notifications.campaigns_delete" onclick="deleteNotificationCampaign(\''+esc(x.id)+'\')">ลบประกาศ</button></div></div>').join(""):'<div class="empty">ยังไม่มีประวัติการส่งแจ้งเตือน</div>';
  }catch(error){box.textContent="ไม่สามารถโหลดประวัติการส่งได้";}
+}
+function resendNotificationCampaign(id){
+ showModal('<h2>ยืนยันส่งประกาศอีกครั้ง</h2><p class="modal-desc">ระบบจะส่งประกาศนี้ผ่าน Web Push ไปยังอุปกรณ์ของสมาชิกที่เปิดรับการแจ้งเตือนอีกครั้ง โดยจะไม่ส่งอีเมลซ้ำ และจะบันทึกเป็นรายการใหม่ในประวัติการส่ง</p><div style="display:flex;gap:8px"><button class="btn btn-outline" style="flex:1" onclick="closeModal()">ยกเลิก</button><button id="confirm-resend-campaign" class="btn btn-primary" style="flex:1" onclick="confirmResendNotificationCampaign(&quot;'+esc(id)+'&quot;)">ยืนยันส่งอีกครั้ง</button></div>');
+}
+async function confirmResendNotificationCampaign(id){
+ const button=document.getElementById("confirm-resend-campaign");
+ if(button)button.disabled=true;
+ try{
+  const result=await api("/api/admin/notification-campaigns/"+encodeURIComponent(id)+"/resend",{method:"POST",body:"{}"});
+  closeModal();
+  notify("ส่งคำขอส่งประกาศอีกครั้งแล้ว","กำลังส่ง Web Push");
+  loadNotificationCampaigns();
+ }catch(error){
+  if(button)button.disabled=false;
+  notify(error.message||"ไม่สามารถส่งประกาศซ้ำได้");
+ }
 }
 function deleteNotificationCampaign(id){showModal('<h2>ยืนยันการลบประกาศ</h2><p class="modal-desc">ลบประวัติประกาศนี้ออกจาก CREAMYU หรือไม่ การแจ้งเตือนที่ส่งถึงอุปกรณ์ไปแล้วจะไม่สามารถเรียกคืนได้</p><button class="btn btn-danger" style="width:100%" onclick="confirmDeleteNotificationCampaign(&quot;'+esc(id)+'&quot;)">ยืนยันลบประกาศ</button>')}
 async function confirmDeleteNotificationCampaign(id){try{await api('/api/admin/notification-campaigns/'+encodeURIComponent(id),{method:'DELETE'});closeModal();loadNotificationCampaigns();notify('ลบประกาศแล้ว')}catch(error){notify(error.message||'ไม่สามารถลบประกาศได้')}}
