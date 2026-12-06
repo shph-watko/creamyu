@@ -2809,8 +2809,8 @@ export default {
         return new Response(request.method==="HEAD"?null:bytes,{headers});
       }
       if (url.pathname === "/manifest.webmanifest" && ["GET","HEAD"].includes(request.method)) {
-        const manifest={id:"/",name:"CREAMYU — Game Top Up",short_name:"CREAMYU",description:"เติมเกมง่าย ๆ ในสไตล์ที่เป็นคุณ",start_url:"/",scope:"/",display:"standalone",orientation:"portrait-primary",background_color:"#fff7fc",theme_color:"#fff7fc",icons:[{src:"/app-icons/creamyu-192.jpg?v=4",sizes:"192x192",type:"image/jpeg",purpose:"any"},{src:"/app-icons/creamyu-512.jpg?v=4",sizes:"512x512",type:"image/jpeg",purpose:"any"}]};
-        return new Response(request.method==="HEAD"?null:JSON.stringify(manifest),{headers:{"content-type":"application/manifest+json; charset=utf-8","cache-control":"public, max-age=3600","x-content-type-options":"nosniff"}});
+        const manifest={id:"/",name:"CREAMYU — Game Top Up",short_name:"CREAMYU",description:"เติมเกมง่าย ๆ ในสไตล์ที่เป็นคุณ",start_url:"/",scope:"/",display:"standalone",orientation:"portrait-primary",background_color:"#fff7fc",theme_color:"#fff7fc",icons:[{src:"/app-icons/creamyu-192.jpg?v=4",sizes:"192x192",type:"image/jpeg",purpose:"any"},{src:"/app-icons/creamyu-512.jpg?v=4",sizes:"512x512",type:"image/jpeg",purpose:"any"},{src:"/app-icons/creamyu-notification-badge.png?v=1",sizes:"96x96",type:"image/png",purpose:"monochrome"}]};
+        return new Response(request.method==="HEAD"?null:JSON.stringify(manifest),{headers:{"content-type":"application/manifest+json; charset=utf-8","cache-control":"no-cache","x-content-type-options":"nosniff"}});
       }
       if (url.pathname === "/sw.js" && ["GET","HEAD"].includes(request.method)) {
         return new Response(request.method==="HEAD"?null:SW_SOURCE,{headers:{"content-type":"application/javascript; charset=utf-8","cache-control":"no-cache","service-worker-allowed":"/","x-content-type-options":"nosniff"}});
