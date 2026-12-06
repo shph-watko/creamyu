@@ -661,7 +661,69 @@ async function verifyGoogleCredential(env,credential) {
     throw new HttpError("บัญชี Google ไม่ผ่านการตรวจสอบ",401);
   return t;
 }
-async function api(request, env) {
+
+const VAPID_PUBLIC_KEY = "BNtNmts8KpgNBk2Vm9LXaF6U4Q0-xgOsjuuY7DuFaOrQQ1lfNGo-deN06_62K6JQaMQswYVTxGj9bopXT_C27eo";
+function bytesJoin(){const parts=Array.from(arguments),length=parts.reduce((n,x)=>n+x.length,0),out=new Uint8Array(length);let offset=0;for(const part of parts){out.set(part,offset);offset+=part.length;}return out;}
+function allowedPushEndpoint(value){try{const u=new URL(value);return u.protocol==="https:"&&(u.hostname==="fcm.googleapis.com"||u.hostname==="updates.push.services.mozilla.com"||u.hostname==="web.push.apple.com"||u.hostname.endsWith(".notify.windows.com"));}catch{return false;}}
+async function hkdfBits(ikm,salt,info,length){const key=await crypto.subtle.importKey("raw",ikm,{name:"HKDF"},false,["deriveBits"]);return new Uint8Array(await crypto.subtle.deriveBits({name:"HKDF",hash:"SHA-256",salt,info},key,length*8));}
+async function vapidAuthorization(endpoint,env){
+ const url=new URL(endpoint),pub=unb64(VAPID_PUBLIC_KEY),d=String(env.VAPID_PRIVATE_KEY||"");if(!d)throw new Error("VAPID private key is not configured");
+ const jwk={kty:"EC",crv:"P-256",x:b64(pub.slice(1,33)),y:b64(pub.slice(33,65)),d,ext:true,key_ops:["sign"]};
+ const key=await crypto.subtle.importKey("jwk",jwk,{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+ const head=b64(enc.encode(JSON.stringify({typ:"JWT",alg:"ES256"}))),claims=b64(enc.encode(JSON.stringify({aud:url.origin,exp:Math.floor(Date.now()/1000)+43200,sub:"mailto:"+String(env.GMAIL_SMTP_USER||"support@creamyu.mywebapp.website")}))),unsigned=head+"."+claims;
+ const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,enc.encode(unsigned));return "vapid t="+unsigned+"."+b64(new Uint8Array(signature))+", k="+VAPID_PUBLIC_KEY;
+}
+async function sendWebPush(subscription,payload,env){
+ const endpoint=String(subscription.endpoint||"");if(!allowedPushEndpoint(endpoint))throw new Error("Push endpoint host is not allowed");
+ const userPublic=unb64(String(subscription.p256dh||"")),authSecret=unb64(String(subscription.auth||""));if(userPublic.length!==65||authSecret.length<16)throw new Error("Invalid push subscription keys");
+ const serverKeys=await crypto.subtle.generateKey({name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]),importedUser=await crypto.subtle.importKey("raw",userPublic,{name:"ECDH",namedCurve:"P-256"},false,[]);
+ const shared=new Uint8Array(await crypto.subtle.deriveBits({name:"ECDH",public:importedUser},serverKeys.privateKey,256)),serverPublic=new Uint8Array(await crypto.subtle.exportKey("raw",serverKeys.publicKey));
+ const info=bytesJoin(enc.encode("WebPush: info\u0000"),userPublic,serverPublic),ikm=await hkdfBits(shared,authSecret,info,32),salt=crypto.getRandomValues(new Uint8Array(16));
+ const cek=await hkdfBits(ikm,salt,enc.encode("Content-Encoding: aes128gcm\u0000"),16),nonce=await hkdfBits(ikm,salt,enc.encode("Content-Encoding: nonce\u0000"),12),key=await crypto.subtle.importKey("raw",cek,{name:"AES-GCM"},false,["encrypt"]);
+ const plain=bytesJoin(enc.encode(JSON.stringify(payload)),new Uint8Array([2])),cipher=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv:nonce,tagLength:128},key,plain));
+ const header=bytesJoin(salt,new Uint8Array([0,0,16,0]),new Uint8Array([serverPublic.length]),serverPublic);
+ return await fetch(endpoint,{method:"POST",headers:{"Authorization":await vapidAuthorization(endpoint,env),"TTL":"86400","Urgency":"normal","Content-Encoding":"aes128gcm","Content-Type":"application/octet-stream"},body:bytesJoin(header,cipher)});
+}
+async function sendGmailHtml(env,to,subject,html,text){
+ const from=emailCheck(env.GMAIL_SMTP_USER),password=String(env.GMAIL_APP_PASSWORD||"").replace(/\s+/g,"");if(!from||!password)throw new Error("Gmail SMTP is not configured");
+ let socket,reader,writer;
+ try{
+  socket=connect({hostname:"smtp.gmail.com",port:465},{secureTransport:"on",allowHalfOpen:false});await socket.opened;reader=socket.readable.getReader();writer=socket.writable.getWriter();
+  const session={reader,writer,decoder:new TextDecoder(),buffer:""},greeting=await smtpReadReply(session);if(greeting.code!==220)throw new Error("SMTP greeting failed");
+  await smtpCommand(session,"EHLO creamyu.mywebapp.website",[250]);await smtpCommand(session,"AUTH LOGIN",[334]);await smtpCommand(session,smtpBase64(enc.encode(from)),[334]);await smtpCommand(session,smtpBase64(enc.encode(password)),[235]);await smtpCommand(session,"MAIL FROM:<"+from+">",[250]);await smtpCommand(session,"RCPT TO:<"+emailCheck(to)+">",[250,251]);await smtpCommand(session,"DATA",[354]);
+  const boundary="----CREAMYU_"+randomId().replace(/-/g,""),encodeBody=value=>(smtpBase64(enc.encode(String(value||""))).match(/.{1,76}/g)||[""]).join("\r\n");
+  const message=["From: CREAMYU <"+from+">","To: "+emailCheck(to),"Subject: =?UTF-8?B?"+smtpBase64(enc.encode(subject))+"?=","MIME-Version: 1.0","Content-Type: multipart/alternative; boundary=\""+boundary+"\"","Date: "+new Date().toUTCString(),"Message-ID: <"+randomId()+"@creamyu.mywebapp.website>","","--"+boundary,"Content-Type: text/plain; charset=UTF-8","Content-Transfer-Encoding: base64","",encodeBody(text),"--"+boundary,"Content-Type: text/html; charset=UTF-8","Content-Transfer-Encoding: base64","",encodeBody(html),"--"+boundary+"--",""].join("\r\n").replace(/\r\n\./g,"\r\n..");
+  await writer.write(enc.encode(message+"\r\n.\r\n"));const sent=await smtpReadReply(session);if(sent.code!==250)throw new Error("SMTP message rejected");await smtpCommand(session,"QUIT",[221]);
+ }finally{try{if(reader)reader.releaseLock()}catch{}try{if(writer)writer.releaseLock()}catch{}try{if(socket)await socket.close()}catch{}}
+}
+function emailHtml(n){
+ const esc=s=>String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+ const title=esc(n.title),message=esc(n.message).replace(/\r?\n/g,"<br>"),image=n.image_url?'<img src="'+esc(new URL(n.image_url,"https://creamyu.mywebapp.website").href)+'" alt="'+title+'" style="display:block;width:100%;max-width:560px;height:auto;border-radius:14px;margin:0 auto 22px">':"",link=new URL(n.link_url||"/","https://creamyu.mywebapp.website").href;
+ return '<!doctype html><html lang="th"><head><meta charset="utf-8"></head><body style="margin:0;padding:24px 10px;background:#fff7fc;font-family:Arial,Tahoma,sans-serif;color:#30283a"><div style="max-width:620px;margin:0 auto;background:#fff;border:1px solid #f0e7f1;border-radius:22px;overflow:hidden"><div style="padding:24px;background:#fff0f8;text-align:center"><img src="https://creamyu.mywebapp.website/app-icon-192.png" width="76" height="76" alt="CREAMYU" style="display:block;margin:0 auto 10px;border-radius:19px"><div style="font-size:22px;font-weight:700">CREAMYU</div><div style="font-size:12px;color:#897f91;margin-top:4px">ข่าวสารและการแจ้งเตือนจากร้านค้า</div></div><div style="padding:28px 26px"><div style="font-size:12px;font-weight:700;color:#b45f9f;letter-spacing:1px;margin-bottom:8px">แจ้งเตือนจาก CREAMYU</div><h1 style="font-size:22px;line-height:1.4;margin:0 0 18px">'+title+'</h1>'+image+'<div style="font-size:15px;line-height:1.9;color:#65596d">'+message+'</div><div style="text-align:center;margin:28px 0 8px"><a href="'+esc(link)+'" style="display:inline-block;padding:13px 24px;border-radius:13px;background:#b66f98;color:#fff;text-decoration:none;font-weight:700">เปิด CREAMYU</a></div><p style="font-size:11px;color:#a49aa9;line-height:1.7;margin:23px 0 0">คุณได้รับอีเมลนี้เนื่องจากเป็นสมาชิกหรือผู้ใช้บริการ CREAMYU</p></div><div style="padding:17px;background:#fffafd;border-top:1px solid #f0e7f1;text-align:center;font-size:11px;color:#897f91">© '+new Date().getFullYear()+' CREAMYU · เติมเกมง่าย ๆ ในสไตล์ที่เป็นคุณ</div></div></body></html>';
+}
+async function dispatchNotification(env,id){
+ const n=await env.DB.prepare("SELECT * FROM notifications WHERE id=?").bind(id).first();if(!n)return;
+ const absolute=value=>value?new URL(value,"https://creamyu.mywebapp.website").href:"";
+ if(Number(n.send_push)===1){
+  const rows=await env.DB.prepare("SELECT id,endpoint,p256dh,auth FROM push_subscriptions WHERE (? IS NULL OR user_id=?)").bind(n.user_id,n.user_id).all(),payload={title:n.title,body:n.message,icon:"https://creamyu.mywebapp.website/app-icon-192.png",badge:"https://creamyu.mywebapp.website/app-icon-96.png",image:n.image_url?absolute(n.image_url):undefined,tag:"creamyu-"+n.id,data:{url:n.link_url||"/"}},list=rows.results||[];
+  for(let i=0;i<list.length;i+=8)await Promise.all(list.slice(i,i+8).map(async sub=>{try{const response=await sendWebPush(sub,payload,env);if(response.status===404||response.status===410)await env.DB.prepare("DELETE FROM push_subscriptions WHERE id=?").bind(sub.id).run();else if(!response.ok)console.error("creamyu_push_delivery_failed",response.status);}catch(error){console.error("creamyu_push_delivery_failed",error&&error.message?error.message:"unknown");}}));
+  await env.DB.prepare("UPDATE notifications SET push_sent_at=datetime('now') WHERE id=?").bind(id).run();
+ }
+ if(Number(n.send_email)===1){
+  const rows=n.user_id?await env.DB.prepare("SELECT email FROM users WHERE id=? AND email IS NOT NULL AND email_verified_at IS NOT NULL").bind(n.user_id).all():await env.DB.prepare("SELECT email FROM users WHERE email IS NOT NULL AND email_verified_at IS NOT NULL ORDER BY id").all();
+  const recipients=rows.results||[],html=emailHtml(n),textBody=n.title+"\n\n"+n.message+"\n\nเปิด CREAMYU: "+absolute(n.link_url||"/");
+  for(let i=0;i<recipients.length;i+=5)await Promise.all(recipients.slice(i,i+5).map(async user=>{try{await sendGmailHtml(env,user.email,"CREAMYU: "+n.title,html,textBody);}catch(error){console.error("creamyu_notification_email_failed",error&&error.message?error.message:"unknown");}}));
+  await env.DB.prepare("UPDATE notifications SET email_sent_at=datetime('now') WHERE id=?").bind(id).run();
+ }
+}
+async function createUserNotification(env,userId,values,ctx,channels){
+ const v=values||{},c=channels||{},id=randomId();
+ await env.DB.prepare("INSERT INTO notifications(id,user_id,title,message,image_url,link_url,category,send_push,send_email) VALUES(?,?,?,?,?,?,?,?,?)").bind(id,userId,String(v.title||"แจ้งเตือนจาก CREAMYU").slice(0,160),String(v.message||"").slice(0,3000),v.image_url||null,v.link_url||"/",String(v.category||"system").slice(0,40),c.push===false?0:1,c.email===false?0:1).run();
+ const task=dispatchNotification(env,id).catch(error=>console.error("creamyu_notification_dispatch_failed",error&&error.message?error.message:"unknown"));
+ if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(task);else await task;return id;
+}
+
+async function api(request, env, ctx) {
   checkOrigin(request);
   const url = new URL(request.url), path = url.pathname, method = request.method;
 
@@ -1765,7 +1827,7 @@ export default {
       }
     })());
   },
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     try {
       const url = new URL(request.url);
       if (url.pathname === "/tiktokfjfETOJJLuWukzRkdpNTyQyJWfiqXa11.txt" && (request.method === "GET" || request.method === "HEAD")) {
@@ -1779,7 +1841,7 @@ export default {
         });
       }
       if(url.pathname==="/auth/provider/callback" && ["GET","POST"].includes(request.method))return await oauthCallback(request,env);
-      if(url.pathname.startsWith("/api/"))return await api(request,env);
+      if(url.pathname.startsWith("/api/"))return await api(request,env,ctx);
 
       if (url.pathname.startsWith("/media/")) {
         const id=decodeURIComponent(url.pathname.slice("/media/".length));
