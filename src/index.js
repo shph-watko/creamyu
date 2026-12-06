@@ -1212,6 +1212,7 @@ async function api(request, env, ctx) {
         valid=!!challenge.proof_hash&&equal(expected,challenge.proof_hash);
       }
     }
+    if(challenge.verified_at)throw new HttpError("รหัสนี้ได้รับการยืนยันแล้ว กรุณาตั้งรหัสผ่านใหม่ต่อได้เลย",409);
     if(!valid){
       await env.DB.prepare("UPDATE auth_challenges SET attempts=attempts+1 WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
       throw new HttpError("รหัสยืนยันไม่ถูกต้อง กรุณาตรวจสอบแล้วลองอีกครั้ง",401);
@@ -1229,7 +1230,7 @@ async function api(request, env, ctx) {
     const user=await env.DB.prepare("SELECT id,email FROM users WHERE id=? AND email=? COLLATE NOCASE").bind(challenge.user_id,challenge.email).first();
     if(!user)throw new HttpError("ไม่สามารถยืนยันข้อมูลบัญชีได้ กรุณาเริ่มขั้นตอนใหม่",401);
     const hashed=await passwordHash(password);
-    await env.DB.prepare("UPDATE users SET password_hash=?,password_salt=?,updated_at=datetime('now') WHERE id=?").bind(hashed.hash,hashed.salt,user.id).run();
+    await env.DB.prepare("UPDATE users SET password_hash=?,password_salt=?,email_verified_at=COALESCE(email_verified_at,datetime('now')),updated_at=datetime('now') WHERE id=?").bind(hashed.hash,hashed.salt,user.id).run();
     await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(user.id).run();
     await env.DB.prepare("DELETE FROM auth_challenges WHERE user_id=?").bind(user.id).run();
     await env.DB.prepare("DELETE FROM auth_rate_limits WHERE key_hash=?").bind(await digest("password-reset|"+(request.headers.get("CF-Connecting-IP")||"unknown")+"|"+challenge.email)).run();
