@@ -145,6 +145,13 @@ img,video,iframe,canvas{max-width:100%}
 .restriction-countdown{margin-top:18px;padding:15px;background:#fff7fc;border:1px solid var(--line);border-radius:15px}
 .restriction-countdown span,.restriction-countdown small{display:block;color:var(--muted);font-size:12px}.restriction-countdown strong{display:block;font-size:22px;color:#9f607b;margin:6px 0}.restriction-countdown small{line-height:1.6}
 .appeal-identity{padding:14px;border:1px solid var(--line);border-radius:16px;background:#fffafd;margin:18px 0}.appeal-identity .field{margin:10px 0}.appeal-identity input[readonly]{background:#f8f5f7;color:#615867}.appeal-status{margin-top:18px;padding:17px;border:1px solid var(--line);border-radius:15px;background:#fffafd}
+
+.mfa-qr-code{width:236px;height:236px;margin:16px auto;display:flex;align-items:center;justify-content:center;padding:12px;background:#fff;border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.mfa-qr-code img,.mfa-qr-code canvas{max-width:210px;max-height:210px}
+.mfa-secret-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.mfa-secret-row code{padding:10px 12px;background:#f8f4f8;border:1px solid var(--line);border-radius:10px;letter-spacing:1px;overflow-wrap:anywhere;flex:1}
+.mfa-recovery-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0}
+.mfa-recovery-code{display:block;padding:10px;text-align:center;background:#faf6fa;border:1px solid var(--line);border-radius:10px;font-weight:600;letter-spacing:.8px}
+@media(max-width:420px){.mfa-recovery-grid{grid-template-columns:1fr 1fr}.mfa-qr-code{width:220px;height:220px}}
 </style>
 </head>
 <body>
@@ -311,15 +318,86 @@ async function uploadSlip(id){
 function statusText(s){return ({awaiting_payment:'รอชำระเงิน',pending_review:'รอตรวจสอบสลิป',paid:'ชำระเงินแล้ว',processing:'กำลังเติมเกม',completed:'เติมสำเร็จ',failed:'เติมไม่สำเร็จ',cancelled:'ยกเลิก',unpaid:'ยังไม่ชำระ',approved:'อนุมัติแล้ว',rejected:'ไม่ผ่านการตรวจสอบ'})[s]||s}
 async function orders(){if(!state.user){app.innerHTML='<div class="page-shell"><div class="wrap"><div class="empty">กรุณาเข้าสู่ระบบเพื่อดูประวัติคำสั่งซื้อ<br><button class="btn btn-primary" onclick="go(&quot;signin&quot;)">เข้าสู่ระบบ</button></div></div></div>';return}try{const d=await api('/api/orders');app.innerHTML='<div class="page-shell"><div class="wrap"><div class="section-head"><div><div class="section-kicker">MY ACCOUNT</div><h2>ประวัติคำสั่งซื้อ</h2><p class="section-sub">ตรวจสอบสถานะและรายการสั่งซื้อของคุณ</p></div></div>'+(d.orders.length?'<div class="table-wrap"><table class="data-table"><thead><tr><th>เลขออเดอร์</th><th>รายการ</th><th>ยอดชำระ</th><th>สถานะ</th><th>วันที่</th><th></th></tr></thead><tbody>'+d.orders.map(o=>'<tr><td>'+esc(o.order_no)+'</td><td>'+esc(o.game_name_snapshot)+'<br><span style="color:#9b90a1">'+esc(o.package_name_snapshot)+'</span></td><td>'+money(o.total_satang)+'</td><td><span class="status '+(o.order_status==='completed'?'ok':o.order_status==='failed'?'bad':'pending')+'">'+esc(statusText(o.order_status))+'</span></td><td>'+new Date(o.created_at+'Z').toLocaleString('th-TH')+'</td><td><button class="btn btn-soft btn-small" onclick="openOrderPayment(&quot;'+esc(o.id)+'&quot;)">รายละเอียด</button></td></tr>').join('')+'</tbody></table></div>':'<div class="empty"><i class="fa-solid fa-receipt"></i><div>ยังไม่มีประวัติการสั่งซื้อ</div><button class="btn btn-primary" onclick="go(&quot;home&quot;)">เลือกเกม</button></div>')+'</div></div>'}catch(e){notify(e.message)}}
 function signIn(){
- app.innerHTML='<div class="page-shell"><div class="wrap"><div class="auth-wrap"><div class="auth-card"><div class="auth-brand"><a class="brand" href="/" onclick="go(&quot;home&quot;);return false"><span class="brand-mark"><i class="fa-solid fa-gamepad"></i></span><span>CREAMYU</span></a><p>ยินดีต้อนรับกลับมา</p></div><h1>เข้าสู่ระบบ</h1><p class="auth-desc">เข้าสู่ระบบเพื่อสั่งซื้อและติดตามคำสั่งซื้อของคุณ</p><div class="google-signin-host"><div id="google-signin-button" class="google-signin-render"></div><div id="google-signin-status" class="help" role="status" aria-live="polite" style="text-align:center;margin-top:7px">กำลังโหลดบริการเข้าสู่ระบบ Google...</div></div><label class="check-line"><input id="google-consent" type="checkbox"><span>สำหรับการลงทะเบียนครั้งแรก ฉันยอมรับ <a class="text-link" onclick="go(&quot;terms&quot;)">เงื่อนไขการให้บริการ</a> และ <a class="text-link" onclick="go(&quot;privacy&quot;)">นโยบายความเป็นส่วนตัว</a></span></label><div class="social-login-section"><div class="divider">หรือเข้าสู่ระบบด้วยแพลตฟอร์มอื่น</div><div id="oauth-login-grid" class="provider-social-grid"></div></div><div class="divider">หรือเข้าสู่ระบบด้วยบัญชี CREAMYU</div><form id="login-form"><div class="field"><label>ชื่อผู้ใช้</label><input name="username" autocomplete="username" required placeholder="กรอกชื่อผู้ใช้"></div><div class="field"><label>รหัสผ่าน</label><div class="input-wrap"><input id="login-password" name="password" type="password" autocomplete="current-password" required placeholder="กรอกรหัสผ่าน"><button class="eye-btn" type="button" onclick="toggleEye(&quot;login-password&quot;,this)"><i class="fa-regular fa-eye"></i></button></div></div><button class="btn btn-primary" style="width:100%;margin-top:8px">เข้าสู่ระบบ</button></form><p class="auth-bottom">เข้าใช้ครั้งแรก? <a class="text-link" onclick="go(&quot;signup&quot;)">ลงทะเบียนเลย</a></p></div></div></div></div>';
- document.getElementById('login-form').onsubmit=login;setupGoogle();renderOAuthLoginButtons();
+ app.innerHTML='<div class="page-shell"><div class="wrap"><div class="auth-wrap"><div class="auth-card"><div class="auth-brand"><a class="brand" href="/" onclick="go(&quot;home&quot;);return false"><span class="brand-mark"><i class="fa-solid fa-gamepad"></i></span><span>CREAMYU</span></a><p>ยินดีต้อนรับกลับมา</p></div><h1>เข้าสู่ระบบ</h1><p class="auth-desc">เข้าสู่ระบบเพื่อสั่งซื้อและติดตามคำสั่งซื้อของคุณ</p><div class="google-signin-host"><div id="google-signin-button" class="google-signin-render"></div><div id="google-signin-status" class="help" role="status" aria-live="polite" style="text-align:center;margin-top:7px">กำลังโหลดบริการเข้าสู่ระบบ Google...</div></div><label class="check-line"><input id="google-consent" type="checkbox"><span>สำหรับการลงทะเบียนครั้งแรก ฉันยอมรับ <a class="text-link" onclick="go(&quot;terms&quot;)">เงื่อนไขการให้บริการ</a> และ <a class="text-link" onclick="go(&quot;privacy&quot;)">นโยบายความเป็นส่วนตัว</a></span></label><div class="social-login-section"><div class="divider">หรือเข้าสู่ระบบด้วยแพลตฟอร์มอื่น</div><div id="oauth-login-grid" class="provider-social-grid"></div></div><div class="divider">หรือเข้าสู่ระบบด้วยบัญชี CREAMYU</div><form id="login-form"><div class="field"><label>ชื่อผู้ใช้</label><input name="username" autocomplete="username" required placeholder="กรอกชื่อผู้ใช้"></div><div class="field"><label>รหัสผ่าน</label><div class="input-wrap"><input id="login-password" name="password" type="password" autocomplete="current-password" required placeholder="กรอกรหัสผ่าน"><button class="eye-btn" type="button" onclick="toggleEye(&quot;login-password&quot;,this)"><i class="fa-regular fa-eye"></i></button></div></div><div style="display:flex;justify-content:flex-end;margin-top:-4px;margin-bottom:8px"><a class="text-link" onclick="forgotPassword()">ลืมรหัสใช่ไหม?</a></div><button class="btn btn-primary" style="width:100%;margin-top:8px">เข้าสู่ระบบ</button></form><p class="auth-bottom">เข้าใช้ครั้งแรก? <a class="text-link" onclick="go(&quot;signup&quot;)">ลงทะเบียนเลย</a></p></div></div></div></div>';
+ document.getElementById('login-form').onsubmit=login;setupGoogle();renderOAuthLoginButtons();resumeLoginMfa();
+}
+async function resumeLoginMfa(){
+ try{const pending=await api('/api/auth/mfa/pending');if(pending.active&&pending.purpose==='login')renderLoginMfaStep()}catch(error){}
+}
+function renderLoginMfaStep(){
+ app.innerHTML='<div class="page-shell"><div class="wrap"><div class="auth-wrap"><div class="auth-card"><div class="auth-brand"><div class="brand" style="justify-content:center"><span class="brand-mark"><i class="fa-solid fa-shield-halved"></i></span><span>CREAMYU</span></div><p>ยืนยันตัวตนเพื่อความปลอดภัย</p></div><h1>ยืนยันตัวตนสองขั้นตอน</h1><p class="auth-desc">กรอกรหัส 6 หลักจาก Duo Mobile หรือ Google Authenticator หรือใช้รหัสสำรองที่บันทึกไว้</p><form id="login-mfa-form" onsubmit="verifyLoginMfa(event)"><div class="field"><label for="login-mfa-code">รหัสยืนยัน</label><input id="login-mfa-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="24" required placeholder="รหัส 6 หลัก หรือรหัสสำรอง"></div><button class="btn btn-primary" style="width:100%">ยืนยันและเข้าสู่ระบบ</button></form><p class="auth-bottom"><a class="text-link" onclick="cancelLoginMfa()">ยกเลิกการเข้าสู่ระบบ</a></p></div></div></div></div>';
+ const input=document.getElementById('login-mfa-code');input?.focus();
+}
+async function verifyLoginMfa(event){
+ event?.preventDefault();const code=String(document.getElementById('login-mfa-code')?.value||'').trim();
+ if(!code){notify('กรุณากรอกรหัสยืนยัน');return}
+ try{await api('/api/auth/mfa/verify',{method:'POST',body:JSON.stringify({code})});await refreshUser();go('home');notify('ยืนยันตัวตนสำเร็จ','เข้าสู่ระบบเรียบร้อยแล้ว')}
+ catch(error){notify(error.message)}
+}
+async function cancelLoginMfa(){
+ try{await api('/api/auth/mfa/cancel',{method:'POST',body:'{}'})}catch{}
+ go('signin');
+}
+function forgotPassword(){
+ app.innerHTML='<div class="page-shell"><div class="wrap"><div class="auth-wrap"><div class="auth-card"><div class="auth-brand"><a class="brand" onclick="go(&quot;home&quot;);return false"><span class="brand-mark"><i class="fa-solid fa-gamepad"></i></span><span>CREAMYU</span></a><p>กู้คืนการเข้าถึงบัญชี</p></div><h1>ลืมรหัสผ่าน</h1><p class="auth-desc">กรอกอีเมลที่ผูกกับบัญชี CREAMYU เพื่อเริ่มยืนยันตัวตนและตั้งรหัสผ่านใหม่</p><form id="reset-email-form" onsubmit="startPasswordReset(event)"><div class="field"><label for="reset-email">อีเมลที่ผูกกับบัญชี</label><input id="reset-email" name="email" type="email" autocomplete="email" maxlength="254" required placeholder="name@example.com"></div><button class="btn btn-primary" style="width:100%">ดำเนินการต่อ</button></form><p class="auth-bottom"><a class="text-link" onclick="go(&quot;signin&quot;)">กลับไปเข้าสู่ระบบ</a></p></div></div></div></div>';
+ document.getElementById('reset-email')?.focus();
+}
+async function startPasswordReset(event){
+ event.preventDefault();const email=String(new FormData(event.currentTarget).get('email')||'').trim();
+ try{
+  const result=await api('/api/auth/password-reset/start',{method:'POST',body:JSON.stringify({email})});
+  renderPasswordResetCodeStep();notify(result.message||'หากพบข้อมูลบัญชี ระบบจะส่งวิธียืนยันตัวตนไปยังช่องทางที่ลงทะเบียนไว้');
+ }catch(error){notify(error.message)}
+}
+function renderPasswordResetCodeStep(){
+ app.innerHTML='<div class="page-shell"><div class="wrap"><div class="auth-wrap"><div class="auth-card"><div class="auth-brand"><div class="brand" style="justify-content:center"><span class="brand-mark"><i class="fa-solid fa-shield-halved"></i></span><span>CREAMYU</span></div><p>ตรวจสอบสิทธิ์การกู้คืนบัญชี</p></div><h1>ยืนยันตัวตน</h1><p class="auth-desc">กรอกรหัส 6 หลักจากแอป Authenticator หากบัญชีเปิด 2FA หรือกรอกรหัส OTP ที่ส่งไปยังอีเมลที่ผูกกับบัญชี</p><form id="reset-code-form" onsubmit="verifyPasswordResetCode(event)"><div class="field"><label for="reset-otp">รหัสยืนยัน</label><input id="reset-otp" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="24" required placeholder="กรอกรหัส 6 หลัก หรือรหัสสำรอง"></div><button class="btn btn-primary" style="width:100%">ยืนยันรหัส</button></form><p class="auth-bottom"><a class="text-link" onclick="forgotPassword()">ใช้อีเมลอื่น</a> · <a class="text-link" onclick="go(&quot;signin&quot;)">กลับไปเข้าสู่ระบบ</a></p></div></div></div></div>';
+ document.getElementById('reset-otp')?.focus();
+}
+async function verifyPasswordResetCode(event){
+ event.preventDefault();const code=String(new FormData(event.currentTarget).get('code')||'').trim();
+ try{await api('/api/auth/password-reset/verify',{method:'POST',body:JSON.stringify({code})});renderPasswordResetNewPassword()}
+ catch(error){notify(error.message)}
+}
+function checkResetPassword(){
+ const password=document.getElementById('reset-new-password')?.value||'';let score=0;
+ if(password.length>=8)score++;
+ if(/[a-z]/.test(password)&&/[A-Z]/.test(password))score++;
+ if(/[0-9]/.test(password))score++;
+ if(/[^A-Za-z0-9]/.test(password))score++;
+ const labels=['อ่อนมาก','อ่อน','ปานกลาง','ดี','แข็งแรง'],widths=['8%','25%','50%','75%','100%'];
+ const bar=document.getElementById('reset-strength-bar'),label=document.getElementById('reset-strength-label');
+ if(bar){bar.style.width=widths[score];bar.style.background=score<2?'#e77d91':score<4?'#e5b05e':'#77bd91'}
+ if(label)label.textContent='ระดับความปลอดภัยของรหัสผ่าน: '+(password?labels[score]:'ยังไม่ได้กรอก');
+ checkResetConfirm();
+}
+function checkResetConfirm(){
+ const a=document.getElementById('reset-new-password')?.value||'',b=document.getElementById('reset-confirm-password')?.value||'',m=document.getElementById('reset-confirm-msg');
+ if(!m)return;if(!b){m.textContent='';return}
+ m.textContent=a===b?'รหัสผ่านตรงกัน':'รหัสผ่านไม่ตรงกัน';m.style.color=a===b?'#4f9b6d':'#c45b72';
+}
+function renderPasswordResetNewPassword(){
+ app.innerHTML='<div class="page-shell"><div class="wrap"><div class="auth-wrap"><div class="auth-card"><div class="auth-brand"><div class="brand" style="justify-content:center"><span class="brand-mark"><i class="fa-solid fa-lock"></i></span><span>CREAMYU</span></div><p>ตั้งค่าความปลอดภัยบัญชี</p></div><h1>ตั้งรหัสผ่านใหม่</h1><p class="auth-desc">ตั้งรหัสผ่านใหม่เพื่อใช้เข้าสู่ระบบ CREAMYU</p><form id="reset-password-form" onsubmit="completePasswordReset(event)"><div class="field"><label for="reset-new-password">รหัสผ่านใหม่</label><div class="input-wrap"><input id="reset-new-password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" oninput="checkResetPassword()" placeholder="ตั้งรหัสผ่านอย่างน้อย 8 ตัวอักษร"><button class="eye-btn" type="button" onclick="toggleEye(&quot;reset-new-password&quot;,this)"><i class="fa-regular fa-eye"></i></button></div><div class="strength"><span id="reset-strength-bar"></span></div><div class="strength-label" id="reset-strength-label">ระดับความปลอดภัยของรหัสผ่าน: ยังไม่ได้กรอก</div><span class="help">ต้องมีอย่างน้อย 8 ตัวอักษร ประกอบด้วยตัวพิมพ์เล็ก ตัวพิมพ์ใหญ่ และตัวเลข แนะนำให้เพิ่มอักขระพิเศษ</span></div><div class="field"><label for="reset-confirm-password">ยืนยันรหัสผ่านใหม่</label><div class="input-wrap"><input id="reset-confirm-password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" oninput="checkResetConfirm()" placeholder="กรอกรหัสผ่านใหม่อีกครั้ง"><button class="eye-btn" type="button" onclick="toggleEye(&quot;reset-confirm-password&quot;,this)"><i class="fa-regular fa-eye"></i></button></div><div id="reset-confirm-msg" class="match-msg"></div></div><button class="btn btn-primary" style="width:100%">บันทึกรหัสผ่านใหม่</button></form><p class="auth-bottom"><a class="text-link" onclick="go(&quot;signin&quot;)">กลับไปเข้าสู่ระบบ</a></p></div></div></div></div>';
+}
+async function completePasswordReset(event){
+ event.preventDefault();const password=document.getElementById('reset-new-password')?.value||'',confirm=document.getElementById('reset-confirm-password')?.value||'';
+ if(password.length<8||!/[a-z]/.test(password)||!/[A-Z]/.test(password)||!/[0-9]/.test(password)){notify('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร และมีตัวพิมพ์เล็ก ตัวพิมพ์ใหญ่ และตัวเลข');return}
+ if(password!==confirm){notify('รหัสผ่านและการยืนยันไม่ตรงกัน');return}
+ try{const result=await api('/api/auth/password-reset/complete',{method:'POST',body:JSON.stringify({password,confirm})});notify(result.message||'ตั้งรหัสผ่านใหม่สำเร็จ');go('signin')}
+ catch(error){notify(error.message)}
 }
 function signUp(){app.innerHTML='<div class="page-shell"><div class="wrap"><div class="auth-wrap"><div class="auth-card"><div class="auth-brand"><a class="brand" href="/" onclick="go(&quot;home&quot;);return false"><span class="brand-mark"><i class="fa-solid fa-gamepad"></i></span><span>CREAMYU</span></a><p>สร้างบัญชีเพื่อเริ่มต้นใช้งาน</p></div><h1>ลงทะเบียนผู้ใช้งานใหม่</h1><p class="auth-desc">กรอกข้อมูลด้านล่างเพื่อสมัครสมาชิก CREAMYU</p><form id="register-form"><div class="field"><label>ชื่อผู้ใช้</label><input name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_.-]+" autocomplete="username" placeholder="3–24 ตัวอักษร ภาษาอังกฤษหรือตัวเลข"><span class="help">ใช้ตัวอักษรภาษาอังกฤษ ตัวเลข จุด ขีดกลาง หรือขีดล่าง</span></div><div class="field"><label>รหัสผ่าน</label><div class="input-wrap"><input id="reg-password" name="password" type="password" required autocomplete="new-password" placeholder="ตั้งรหัสผ่านอย่างน้อย 8 ตัวอักษร" oninput="checkPassword()"><button class="eye-btn" type="button" onclick="toggleEye(&quot;reg-password&quot;,this)"><i class="fa-regular fa-eye"></i></button></div><div class="strength"><span id="strength-bar"></span></div><div class="strength-label" id="strength-label">ระดับความปลอดภัยของรหัสผ่าน: ยังไม่ได้กรอก</div><span class="help">ควรมีอย่างน้อย 8 ตัวอักษร และผสมตัวพิมพ์เล็ก ตัวพิมพ์ใหญ่ ตัวเลข และอักขระพิเศษ</span></div><div class="field"><label>ยืนยันรหัสผ่าน</label><div class="input-wrap"><input id="reg-confirm" name="confirm" type="password" required autocomplete="new-password" placeholder="กรอกรหัสผ่านอีกครั้ง" oninput="checkConfirm()"><button class="eye-btn" type="button" onclick="toggleEye(&quot;reg-confirm&quot;,this)"><i class="fa-regular fa-eye"></i></button></div><div id="confirm-msg" class="match-msg"></div></div><div class="field"><label>อีเมล <span style="font-weight:400;color:#a89eac">(ไม่บังคับ)</span></label><input name="email" type="email" autocomplete="email" placeholder="name@example.com"></div><label class="check-line"><input type="checkbox" name="accept" required><span>ฉันได้อ่านและยอมรับ <a class="text-link" onclick="go(&quot;terms&quot;)">เงื่อนไขการให้บริการ</a> และ <a class="text-link" onclick="go(&quot;privacy&quot;)">นโยบายความเป็นส่วนตัว</a></span></label><button class="btn btn-primary" style="width:100%">สร้างบัญชี</button></form><p class="auth-bottom">มีบัญชีอยู่แล้ว? <a class="text-link" onclick="go(&quot;signin&quot;)">เข้าสู่ระบบ</a></p></div></div></div></div>';document.getElementById('register-form').onsubmit=register}
 function toggleEye(id,btn){const el=document.getElementById(id);el.type=el.type==='password'?'text':'password';btn.innerHTML=el.type==='password'?'<i class="fa-regular fa-eye"></i>':'<i class="fa-regular fa-eye-slash"></i>'}
 function checkPassword(){const p=document.getElementById('reg-password').value;let score=0;if(p.length>=8)score++;if(/[a-z]/.test(p)&&/[A-Z]/.test(p))score++;if(/[0-9]/.test(p))score++;if(/[^A-Za-z0-9]/.test(p))score++;const labels=['อ่อนมาก','อ่อน','ปานกลาง','ดี','แข็งแรง'];const widths=['8%','25%','50%','75%','100%'];const bar=document.getElementById('strength-bar');bar.style.width=widths[score];bar.style.background=score<2?'#e77d91':score<4?'#e5b05e':'#77bd91';document.getElementById('strength-label').textContent='ระดับความปลอดภัยของรหัสผ่าน: '+(p?labels[score]:'ยังไม่ได้กรอก');checkConfirm()}
 function checkConfirm(){const a=document.getElementById('reg-password')?.value||'',b=document.getElementById('reg-confirm')?.value||'',m=document.getElementById('confirm-msg');if(!m)return;if(!b){m.textContent='';return}m.textContent=a===b?'รหัสผ่านตรงกัน':'รหัสผ่านไม่ตรงกัน';m.style.color=a===b?'#4f9b6d':'#c45b72'}
 async function register(e){e.preventDefault();const f=new FormData(e.target),username=String(f.get('username')||'').trim(),password=String(f.get('password')||''),confirm=String(f.get('confirm')||''),email=String(f.get('email')||'').trim();if(password.length<8||!/[a-z]/.test(password)||!/[A-Z]/.test(password)||!/[0-9]/.test(password)){notify('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร และมีตัวพิมพ์เล็ก ตัวพิมพ์ใหญ่ และตัวเลข');return}if(password!==confirm){notify('รหัสผ่านและการยืนยันไม่ตรงกัน');return}if(!f.get('accept')){notify('กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัว');return}try{await api('/api/auth/register',{method:'POST',body:JSON.stringify({username,password,email,accept_terms:true,accept_privacy:true})});await refreshUser();notify('สร้างบัญชีเรียบร้อยแล้ว','ยินดีต้อนรับสู่ CREAMYU');go('home')}catch(e){notify(e.message)}}
-async function login(e){e.preventDefault();const f=new FormData(e.target);try{await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:f.get('username'),password:f.get('password')})});await refreshUser();go('home');notify('เข้าสู่ระบบสำเร็จ','ยินดีต้อนรับกลับมา')}catch(e){notify(e.message)}}
+async function login(e){
+ e.preventDefault();const f=new FormData(e.target);
+ try{
+  const result=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:f.get('username'),password:f.get('password')})});
+  if(result.requires_2fa){renderLoginMfaStep();return}
+  await refreshUser();go('home');notify('เข้าสู่ระบบสำเร็จ','ยินดีต้อนรับกลับมา');
+ }catch(error){notify(error.message)}
+}
 function setupGoogle(){
  const host=document.getElementById('google-signin-button'),status=document.getElementById('google-signin-status');
  if(!host)return;
@@ -349,8 +427,11 @@ function setupGoogle(){
 async function googleCredential(resp){
  if(!resp?.credential){notify('Google ไม่ได้ส่งข้อมูลยืนยันตัวตน กรุณาลองอีกครั้ง');return}
  if(!document.getElementById('google-consent')?.checked){notify('กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัวก่อนดำเนินการด้วย Google');return}
- try{await api('/api/auth/google',{method:'POST',body:JSON.stringify({credential:resp.credential,accept_terms:true,accept_privacy:true})});await refreshUser();go('home');notify('เข้าสู่ระบบด้วย Google สำเร็จ')}
- catch(e){notify(e.message)}
+ try{
+  const result=await api('/api/auth/google',{method:'POST',body:JSON.stringify({credential:resp.credential,accept_terms:true,accept_privacy:true})});
+  if(result.requires_2fa){renderLoginMfaStep();return}
+  await refreshUser();go('home');notify('เข้าสู่ระบบด้วย Google สำเร็จ');
+ }catch(error){notify(error.message)}
 }
 async function logout(){try{await api('/api/auth/logout',{method:'POST',body:'{}'})}catch{}state.user=null;updateNav();go('home');notify('ออกจากระบบแล้ว')}
 async function legal(slug){try{const d=await api('/api/pages/'+slug);app.innerHTML='<div class="page-shell"><div class="wrap"><div class="content-card"><div class="section-kicker">CREAMYU DOCUMENT</div><h1>'+esc(d.page.title)+'</h1><div class="rich-content">'+(d.page.html_content||'<p>ยังไม่มีเนื้อหา</p>')+'</div><div style="margin-top:25px"><button class="btn btn-outline" onclick="history.back()">ย้อนกลับ</button></div></div></div></div>'}catch(e){notify(e.message)}}
@@ -505,8 +586,85 @@ async function account(){
  const emailPanel=state.user.email_verified
   ? '<div class="email-link-card"><div class="email-link-head"><div><div class="section-kicker">ACCOUNT SECURITY</div><h2>อีเมลที่ผูกกับบัญชี</h2></div><span class="status ok email-verified-badge"><span class="email-verified-icon" aria-hidden="true"><i class="fa-solid fa-check"></i></span><span class="email-verified-text">ยืนยันแล้ว</span></span></div><p class="email-address"><i class="fa-regular fa-envelope"></i> '+esc(state.user.email||'')+'</p><p class="help">อีเมลนี้ผ่านการยืนยันแล้ว ใช้สำหรับรับข้อมูลและการแจ้งเตือนจาก CREAMYU</p></div>'
   : '<div class="email-link-card"><div class="section-kicker">ACCOUNT SECURITY</div><h2>ผูกอีเมล</h2><p class="section-sub">ยืนยันอีเมลด้วยรหัส OTP ก่อนผูกเข้ากับบัญชี CREAMYU</p><div class="field"><label for="account-email">อีเมลที่ต้องการผูก</label><input id="account-email" type="email" maxlength="254" autocomplete="email" placeholder="name@example.com" value="'+esc(state.user.email||'')+'"></div>'+(state.user.email?'<p class="help">อีเมลนี้ยังไม่ได้ยืนยัน คุณสามารถยืนยันอีเมลเดิมหรือเปลี่ยนเป็นอีเมลอื่นได้</p>':'')+'<button id="send-email-otp" class="btn btn-primary" type="button" onclick="sendAccountEmailOtp()"><i class="fa-regular fa-paper-plane"></i> ส่งรหัส OTP</button><div id="email-otp-panel" class="email-otp-panel" style="display:none"><p id="email-otp-destination" class="help"></p><div class="field"><label for="account-email-otp">รหัส OTP 6 หลัก</label><input id="account-email-otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="กรอกรหัส 6 หลัก"></div><p class="help">รหัสมีอายุ 10 นาที และกรอกผิดได้ไม่เกิน 5 ครั้ง</p><button class="btn btn-primary" type="button" onclick="verifyAccountEmailOtp()"><i class="fa-solid fa-shield-check"></i> ยืนยันและผูกอีเมล</button><button class="btn btn-outline" type="button" style="margin-left:6px" onclick="sendAccountEmailOtp()">ส่งรหัสอีกครั้ง</button></div></div>';
- app.innerHTML='<div class="page-shell"><div class="wrap"><div class="content-card"><h1>บัญชีของฉัน</h1><p class="section-sub">ชื่อผู้ใช้: '+esc(state.user.username)+'</p><p class="section-sub">อีเมล: '+esc(state.user.email||'ยังไม่ได้ระบุ')+'</p><p class="section-sub">สถานะ: '+(state.user.role==='admin'?'ผู้ดูแลระบบ':'สมาชิก')+'</p>'+emailPanel+renderConnectedProviders(providerData)+'<div style="margin-top:18px"><button class="btn btn-soft" onclick="go(&quot;orders&quot;)">ประวัติคำสั่งซื้อ</button></div></div></div></div>';
+ app.innerHTML='<div class="page-shell"><div class="wrap"><div class="content-card"><h1>บัญชีของฉัน</h1><p class="section-sub">ชื่อผู้ใช้: '+esc(state.user.username)+'</p><p class="section-sub">อีเมล: '+esc(state.user.email||'ยังไม่ได้ระบุ')+'</p><p class="section-sub">สถานะ: '+(state.user.role==='admin'?'ผู้ดูแลระบบ':'สมาชิก')+'</p>'+emailPanel+'<div id="account-mfa-panel" class="email-link-card"><div class="help">กำลังโหลดการตั้งค่าความปลอดภัย...</div></div>'+renderConnectedProviders(providerData)+'<div style="margin-top:18px"><button class="btn btn-soft" onclick="go(&quot;orders&quot;)">ประวัติคำสั่งซื้อ</button></div></div></div></div>';
+ loadAccountMfa();
  setupGoogleLink();
+}
+async function loadAccountMfa(){
+ const panel=document.getElementById('account-mfa-panel');if(!panel)return;
+ try{
+  const data=await api('/api/account/2fa');
+  if(data.enabled){
+   panel.innerHTML='<div class="email-link-head"><div><div class="section-kicker">TWO-FACTOR AUTHENTICATION</div><h2>การยืนยันตัวตนสองขั้นตอน</h2></div><span class="status ok">เปิดใช้งานแล้ว</span></div><p class="help">ทุกครั้งที่เข้าสู่ระบบใหม่ ระบบจะขอรหัสจาก Authenticator ที่คุณผูกไว้</p><p class="help">รหัสสำรองที่ยังใช้ได้: <strong>'+data.recovery_codes_remaining+'</strong> รหัส</p><button class="btn btn-outline" type="button" onclick="openDisableMfa()">ปิดใช้งาน 2FA</button>';
+  }else if(!data.email_verified){
+   panel.innerHTML='<div class="section-kicker">TWO-FACTOR AUTHENTICATION</div><h2>การยืนยันตัวตนสองขั้นตอน</h2><p class="help">กรุณาผูกและยืนยันอีเมลในส่วนด้านบนก่อนเปิดใช้งาน 2FA เพื่อใช้ยืนยันการตั้งค่าและกู้คืนบัญชี</p><span class="status pending">ต้องยืนยันอีเมลก่อน</span>';
+  }else{
+   panel.innerHTML='<div class="email-link-head"><div><div class="section-kicker">TWO-FACTOR AUTHENTICATION</div><h2>การยืนยันตัวตนสองขั้นตอน</h2></div><span class="status pending">ยังไม่ได้เปิดใช้งาน</span></div><p class="help">เพิ่มความปลอดภัยให้บัญชีด้วยรหัส 6 หลักจากแอป Authenticator รองรับทั้ง Duo Mobile และ Google Authenticator</p><button class="btn btn-primary" type="button" onclick="startMfaSetup()"><i class="fa-solid fa-shield-halved"></i> เปิดใช้งาน 2FA</button>';
+  }
+ }catch(error){panel.innerHTML='<div class="section-kicker">TWO-FACTOR AUTHENTICATION</div><h2>การยืนยันตัวตนสองขั้นตอน</h2><p class="help">'+esc(error.message)+'</p>'}
+}
+async function startMfaSetup(){
+ const panel=document.getElementById('account-mfa-panel');if(!panel)return;
+ try{
+  await api('/api/account/2fa/setup/start',{method:'POST',body:'{}'});
+  panel.innerHTML='<div class="section-kicker">ตั้งค่า TWO-FACTOR AUTHENTICATION</div><h2>ยืนยันอีเมลก่อนตั้งค่า</h2><p class="help">ส่งรหัส OTP ไปยังอีเมลที่ยืนยันไว้แล้ว กรุณากรอกรหัสเพื่อยืนยันว่าเป็นเจ้าของบัญชี</p><div class="field"><label for="mfa-setup-email-code">รหัส OTP 6 หลัก</label><input id="mfa-setup-email-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="กรอกรหัสจากอีเมล"></div><button class="btn btn-primary" onclick="verifyMfaSetupEmail()">ยืนยันอีเมลและดำเนินการต่อ</button><button class="btn btn-outline" onclick="loadAccountMfa()">ยกเลิก</button>';
+ }catch(error){notify(error.message)}
+}
+async function verifyMfaSetupEmail(){
+ const code=String(document.getElementById('mfa-setup-email-code')?.value||'').trim();
+ if(!/^\d{6}$/.test(code)){notify('กรุณากรอกรหัส OTP 6 หลัก');return}
+ try{
+  await api('/api/account/2fa/setup/verify-email',{method:'POST',body:JSON.stringify({code})});
+  const data=await api('/api/account/2fa/setup/secret',{method:'POST',body:'{}'});
+  showMfaAuthenticatorSetup(data);
+ }catch(error){notify(error.message)}
+}
+function showMfaAuthenticatorSetup(data){
+ const panel=document.getElementById('account-mfa-panel');if(!panel)return;
+ panel.innerHTML='<div class="section-kicker">ตั้งค่า AUTHENTICATOR</div><h2>สแกน QR Code</h2><p class="help">เปิด Duo Mobile หรือ Google Authenticator แล้วเพิ่มบัญชีโดยสแกน QR Code ด้านล่าง คุณสามารถเลือกใช้แอปใดแอปหนึ่งได้</p><div id="mfa-qr-code" class="mfa-qr-code"><span class="help">กำลังสร้าง QR Code...</span></div><div class="field"><label>หรือกรอกรหัสตั้งค่าด้วยตนเอง</label><div class="mfa-secret-row"><code id="mfa-manual-secret">'+esc(data.secret)+'</code><button class="btn btn-outline btn-small" type="button" onclick="copyMfaSecret()">คัดลอก</button></div></div><div class="field"><label for="mfa-setup-totp-code">รหัส 6 หลักจากแอป</label><input id="mfa-setup-totp-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="กรอกรหัสจาก Authenticator"></div><button class="btn btn-primary" type="button" onclick="confirmMfaSetup()">ยืนยันและเปิดใช้งาน 2FA</button><p class="help">QR Code และรหัสตั้งค่านี้จะแสดงระหว่างการตั้งค่าเท่านั้น กรุณาอย่าเปิดเผยให้ผู้อื่น</p>';
+ renderMfaQr(data.otpauth_url);
+}
+function renderMfaQr(uri){
+ const render=()=>{
+  const host=document.getElementById('mfa-qr-code');if(!host)return;
+  if(window.QRCode){host.innerHTML='';new window.QRCode(host,{text:uri,width:210,height:210,colorDark:'#30283a',colorLight:'#ffffff',correctLevel:window.QRCode.CorrectLevel.M});}
+  else host.textContent='ไม่สามารถโหลด QR Code ได้ กรุณาใช้รหัสตั้งค่าด้วยตนเองด้านล่าง';
+ };
+ if(window.QRCode){render();return}
+ let script=document.getElementById('mfa-qrcode-script');
+ if(!script){script=document.createElement('script');script.id='mfa-qrcode-script';script.src='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';script.onload=render;script.onerror=render;document.head.appendChild(script)}
+ else{script.addEventListener('load',render,{once:true});script.addEventListener('error',render,{once:true})}
+}
+async function copyMfaSecret(){
+ const value=document.getElementById('mfa-manual-secret')?.textContent||'';
+ try{await navigator.clipboard.writeText(value);notify('คัดลอกรหัสตั้งค่าแล้ว')}
+ catch{notify('ไม่สามารถคัดลอกได้ กรุณาคัดลอกรหัสด้วยตนเอง')}
+}
+async function confirmMfaSetup(){
+ const code=String(document.getElementById('mfa-setup-totp-code')?.value||'').trim();
+ if(!/^\d{6}$/.test(code)){notify('กรุณากรอกรหัส 6 หลักจากแอป Authenticator');return}
+ try{
+  const data=await api('/api/account/2fa/setup/confirm',{method:'POST',body:JSON.stringify({code})});
+  showMfaRecoveryCodes(data.recovery_codes||[]);
+ }catch(error){notify(error.message)}
+}
+function showMfaRecoveryCodes(codes){
+ const panel=document.getElementById('account-mfa-panel');if(!panel)return;
+ const list=codes.map(code=>'<code class="mfa-recovery-code">'+esc(code)+'</code>').join('');
+ panel.innerHTML='<div class="section-kicker">2FA เปิดใช้งานแล้ว</div><h2>บันทึกรหัสสำรองของคุณ</h2><p class="help">รหัสแต่ละชุดใช้ได้ครั้งเดียว ใช้เข้าสู่ระบบหรือกู้คืนบัญชีเมื่อไม่สามารถใช้แอป Authenticator ได้ ระบบจะแสดงรหัสเหล่านี้เพียงครั้งเดียว</p><div id="mfa-recovery-codes" class="mfa-recovery-grid">'+list+'</div><button class="btn btn-outline" type="button" onclick="copyMfaRecoveryCodes()">คัดลอกรหัสสำรองทั้งหมด</button><button class="btn btn-primary" type="button" style="margin-left:6px" onclick="loadAccountMfa()">บันทึกรหัสแล้ว</button>';
+}
+async function copyMfaRecoveryCodes(){
+ const codes=Array.from(document.querySelectorAll('.mfa-recovery-code')).map(el=>el.textContent).join('\n');
+ try{await navigator.clipboard.writeText(codes);notify('คัดลอกรหัสสำรองแล้ว')}
+ catch{notify('ไม่สามารถคัดลอกได้ กรุณาบันทึกรหัสด้วยตนเอง')}
+}
+function openDisableMfa(){
+ showModal('<h2>ปิดใช้งาน 2FA</h2><p class="modal-desc">กรอกรหัสจาก Authenticator หรือรหัสสำรองเพื่อยืนยันการปิดใช้งาน</p><div class="field"><label for="disable-mfa-code">รหัสยืนยัน</label><input id="disable-mfa-code" type="text" autocomplete="one-time-code" maxlength="24" placeholder="รหัส 6 หลัก หรือรหัสสำรอง"></div><button class="btn btn-danger" style="width:100%" onclick="confirmDisableMfa()">ยืนยันปิดใช้งาน</button>');
+}
+async function confirmDisableMfa(){
+ const code=String(document.getElementById('disable-mfa-code')?.value||'').trim();
+ try{await api('/api/account/2fa/disable',{method:'POST',body:JSON.stringify({code})});closeModal();await loadAccountMfa();notify('ปิดใช้งาน 2FA แล้ว')}
+ catch(error){notify(error.message)}
 }
 async function sendAccountEmailOtp(){
  const input=document.getElementById('account-email'),button=document.getElementById('send-email-otp'),email=String(input?.value||'').trim();
