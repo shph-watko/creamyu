@@ -2382,7 +2382,7 @@ if(path==="/api/admin/management"&&method==="GET"){
       return json({success:true,countries:rows.results||[]});
     }
     if(countryList && method==="POST"){
-      const gid=decodeURIComponent(countryList[1]),b=await readJson(request),name=String(b.name||"").trim().replace(/\\s+/g," ").slice(0,80);
+      const gid=decodeURIComponent(countryList[1]),b=await readJson(request),name=String(b.name||"").trim().replace(/\s+/g," ").slice(0,80);
       if(name.length<2)throw new HttpError("กรุณากรอกชื่อประเทศอย่างน้อย 2 ตัวอักษร");
       const game=await env.DB.prepare("SELECT id FROM games WHERE id=?").bind(gid).first();
       if(!game)throw new HttpError("ไม่พบเกมที่ต้องการเพิ่มประเทศ",404);
