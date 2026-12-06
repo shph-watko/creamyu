@@ -396,14 +396,13 @@ async function submit24TermOrder(env, orderId) {
 }
 
 const OAUTH_CALLBACK = "https://creamyu.mywebapp.website/auth/provider/callback";
-const SOCIAL_PROVIDERS = ["facebook","discord","line","x","tiktok","apple","steam","roblox"];
+const SOCIAL_PROVIDERS = ["facebook","discord","line","x","tiktok","steam","roblox"];
 function providerReady(env,provider) {
   if(provider==="facebook")return !!(env.FACEBOOK_APP_ID&&env.FACEBOOK_APP_SECRET);
   if(provider==="discord")return !!(env.DISCORD_CLIENT_ID&&env.DISCORD_CLIENT_SECRET);
   if(provider==="line")return !!(env.LINE_CHANNEL_ID&&env.LINE_CHANNEL_SECRET);
   if(provider==="x")return !!(env.X_CLIENT_ID&&env.X_CLIENT_SECRET);
   if(provider==="tiktok")return !!(env.TIKTOK_CLIENT_KEY&&env.TIKTOK_CLIENT_SECRET);
-  if(provider==="apple")return !!(env.APPLE_CLIENT_ID&&env.APPLE_TEAM_ID&&env.APPLE_KEY_ID&&env.APPLE_PRIVATE_KEY);
   if(provider==="steam")return true;
   if(provider==="roblox")return !!(env.ROBLOX_CLIENT_ID&&env.ROBLOX_CLIENT_SECRET);
   return false;
@@ -457,10 +456,6 @@ async function oauthStart(request,env,provider,flow,acceptTerms) {
   }else if(provider==="tiktok"){
     endpoint="https://www.tiktok.com/v2/auth/authorize/";
     params.set("client_key",env.TIKTOK_CLIENT_KEY);params.set("scope","user.info.basic");
-  }else if(provider==="apple"){
-    endpoint="https://appleid.apple.com/auth/authorize";
-    params.set("client_id",env.APPLE_CLIENT_ID);params.set("response_type","code id_token");params.set("response_mode","form_post");
-    params.set("scope","name email");params.set("nonce",nonce);
   }else if(provider==="steam"){
     endpoint="https://steamcommunity.com/openid/login";
     const steam=new URLSearchParams({
@@ -504,36 +499,7 @@ function providerIdentity(provider,id,username,displayName,avatar,email,emailVer
   if(!id||id.length>255)throw new HttpError("แพลตฟอร์มไม่ส่งรหัสบัญชีผู้ใช้กลับมา",502);
   return {provider,id,username:String(username||displayName||"").slice(0,120),displayName:String(displayName||username||provider).slice(0,160),avatarUrl:/^https:\/\//i.test(String(avatar||""))?String(avatar).slice(0,1000):null,email:emailCheck(email),emailVerified:emailVerified===true||emailVerified==="true"};
 }
-function jwtPayload(token) {
-  const parts=String(token||"").split(".");
-  if(parts.length!==3)throw new HttpError("ID token ไม่ถูกต้อง",401);
-  try{return JSON.parse(new TextDecoder().decode(unb64(parts[1])))}catch{throw new HttpError("ID token ไม่ถูกต้อง",401)}
-}
-async function verifyAppleIdToken(token,nonce,clientId) {
-  const parts=String(token||"").split(".");
-  if(parts.length!==3)throw new HttpError("Apple ID token ไม่ถูกต้อง",401);
-  const header=JSON.parse(new TextDecoder().decode(unb64(parts[0])));
-  const payload=jwtPayload(token);
-  if(header.alg!=="RS256"||!header.kid)throw new HttpError("Apple ID token algorithm ไม่ถูกต้อง",401);
-  const keysResponse=await fetch("https://appleid.apple.com/auth/keys",{signal:AbortSignal.timeout(12000)});
-  if(!keysResponse.ok)throw new HttpError("ไม่สามารถตรวจสอบ Apple ID token ได้",502);
-  const keys=await keysResponse.json(),jwk=(keys.keys||[]).find(x=>x.kid===header.kid&&x.kty==="RSA");
-  if(!jwk)throw new HttpError("ไม่พบกุญแจยืนยันตัวตนของ Apple",401);
-  const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
-  const valid=await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,unb64(parts[2]),enc.encode(parts[0]+"."+parts[1]));
-  if(!valid||payload.iss!=="https://appleid.apple.com"||payload.aud!==clientId||Number(payload.exp||0)*1000<=Date.now()||payload.nonce!==nonce||!payload.sub)
-    throw new HttpError("Apple ไม่ผ่านการตรวจสอบตัวตน",401);
-  return payload;
-}
-async function appleClientSecret(env) {
-  const pem=String(env.APPLE_PRIVATE_KEY||"").replace(/\\n/g,"\n").replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g,"");
-  const key=await crypto.subtle.importKey("pkcs8",unb64(pem),{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
-  const now=Math.floor(Date.now()/1000),head=b64(enc.encode(JSON.stringify({alg:"ES256",kid:env.APPLE_KEY_ID})));
-  const body=b64(enc.encode(JSON.stringify({iss:env.APPLE_TEAM_ID,iat:now,exp:now+300,aud:"https://appleid.apple.com",sub:env.APPLE_CLIENT_ID})));
-  const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,enc.encode(head+"."+body));
-  return head+"."+body+"."+b64(signature);
-}
-async function exchangeProviderCode(env,provider,code,tx,appleForm) {
+async function exchangeProviderCode(env,provider,code,tx) {
   const id=tx.provider,redirect=OAUTH_CALLBACK;
   let token={},identity=null;
   if(id==="facebook"){
@@ -585,11 +551,6 @@ async function exchangeProviderCode(env,provider,code,tx,appleForm) {
     token=await formPost("https://apis.roblox.com/oauth/v1/token",{client_id:env.ROBLOX_CLIENT_ID,client_secret:env.ROBLOX_CLIENT_SECRET,grant_type:"authorization_code",code,redirect_uri:redirect,code_verifier:tx.code_verifier});
     const profile=await jsonGet("https://apis.roblox.com/oauth/v1/userinfo",token.access_token);
     identity=providerIdentity(id,profile.sub,profile.preferred_username,profile.name||profile.nickname,profile.picture,profile.email,profile.email_verified===true||profile.email_verified==="true");
-  }else if(id==="apple"){
-    const clientSecret=await appleClientSecret(env);
-    token=await formPost("https://appleid.apple.com/auth/token",{client_id:env.APPLE_CLIENT_ID,client_secret:clientSecret,grant_type:"authorization_code",code,redirect_uri:redirect});
-    const claims=await verifyAppleIdToken(token.id_token,tx.nonce,env.APPLE_CLIENT_ID);
-    identity=providerIdentity(id,claims.sub,claims.email||"Apple Account",claims.email||"Apple Account",null,claims.email,claims.email_verified===true||claims.email_verified==="true");
   }
   if(!identity)throw new HttpError("ไม่สามารถอ่านข้อมูลบัญชีจากแพลตฟอร์มนี้ได้",502);
   return identity;
@@ -647,6 +608,7 @@ async function oauthCallback(request,env) {
     returnPath=tx.flow==="link"?"/account":"/signin";
     await env.DB.prepare("DELETE FROM oauth_transactions WHERE state_hash=?").bind(tx.state_hash).run();
     if(sqlTimeMs(tx.expires_at)<=Date.now())throw new HttpError("คำขอเข้าสู่ระบบหมดอายุ กรุณาลองใหม่",410);
+    if(!SOCIAL_PROVIDERS.includes(tx.provider))throw new HttpError("ช่องทางเข้าสู่ระบบนี้ไม่รองรับแล้ว กรุณาเริ่มเข้าสู่ระบบด้วยช่องทางอื่น",400);
     const providerError=params.get("error");
     if(providerError)throw new HttpError("คุณยกเลิกหรือไม่อนุญาตให้เชื่อมต่อแพลตฟอร์ม",400);
     let identity;
@@ -674,9 +636,7 @@ async function oauthCallback(request,env) {
     }else{
       const code=String(params.get("code")||"");
       if(!code)throw new HttpError("แพลตฟอร์มไม่ส่ง authorization code กลับมา",400);
-      let appleForm={};
-      if(tx.provider==="apple")appleForm=Object.fromEntries(params.entries());
-      identity=await exchangeProviderCode(env,tx.provider,code,tx,appleForm);
+      identity=await exchangeProviderCode(env,tx.provider,code,tx);
     }
     return await finishProviderIdentity(request,env,tx,identity);
   }catch(error){
