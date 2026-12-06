@@ -453,7 +453,7 @@ async function oauthStart(request,env,provider,flow,acceptTerms) {
     params.set("client_id",env.LINE_CHANNEL_ID);params.set("scope","openid profile");params.set("nonce",nonce);
   }else if(provider==="x"){
     endpoint="https://x.com/i/oauth2/authorize";
-    params.set("client_id",env.X_CLIENT_ID);params.set("scope","users.read");params.set("code_challenge",await pkceChallenge(verifier));params.set("code_challenge_method","S256");
+    params.set("client_id",env.X_CLIENT_ID);params.set("scope","tweet.read users.read");params.set("code_challenge",await pkceChallenge(verifier));params.set("code_challenge_method","S256");
   }else if(provider==="tiktok"){
     endpoint="https://www.tiktok.com/v2/auth/authorize/";
     params.set("client_key",env.TIKTOK_CLIENT_KEY);params.set("scope","user.info.basic");
@@ -486,10 +486,17 @@ async function formPost(url,values,authorization) {
   if(!response.ok)throw new HttpError("แพลตฟอร์มปฏิเสธการยืนยันตัวตน กรุณาตรวจสอบการตั้งค่าแอป",502);
   return data;
 }
-async function jsonGet(url,token) {
+async function jsonGet(url,token,provider) {
   const response=await fetch(url,{headers:{authorization:"Bearer "+token},signal:AbortSignal.timeout(15000)});
   const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw new HttpError("ไม่สามารถอ่านข้อมูลโปรไฟล์จากแพลตฟอร์มได้",502);
+  if(!response.ok){
+    if(provider==="x"){
+      const detail=String(data.detail||(data.errors||[]).map(x=>x.detail||x.title||x.message).filter(Boolean).join("; ")||data.title||"").replace(/[\\r\\n]+/g," ").slice(0,240);
+      console.error("creamyu_x_profile_fetch_failed",{httpStatus:response.status,type:data.type||null,detail});
+      throw new HttpError("X ไม่อนุญาตให้อ่านข้อมูลโปรไฟล์ ("+response.status+")"+(detail?": "+detail:""),502);
+    }
+    throw new HttpError("ไม่สามารถอ่านข้อมูลโปรไฟล์จากแพลตฟอร์มได้",502);
+  }
   return data;
 }
 function providerIdentity(provider,id,username,displayName,avatar,email,emailVerified) {
@@ -567,7 +574,7 @@ async function exchangeProviderCode(env,provider,code,tx,appleForm) {
   }else if(id==="x"){
     const auth="Basic "+base64Basic(env.X_CLIENT_ID+":"+env.X_CLIENT_SECRET);
     token=await formPost("https://api.x.com/2/oauth2/token",{code,grant_type:"authorization_code",client_id:env.X_CLIENT_ID,redirect_uri:redirect,code_verifier:tx.code_verifier},auth);
-    const profile=await jsonGet("https://api.x.com/2/users/me?user.fields=profile_image_url,name,username",token.access_token);
+    const profile=await jsonGet("https://api.x.com/2/users/me?user.fields=profile_image_url,name,username",token.access_token,"x");
     identity=providerIdentity(id,profile.data?.id,profile.data?.username,profile.data?.name,profile.data?.profile_image_url,null,false);
   }else if(id==="tiktok"){
     token=await formPost("https://open.tiktokapis.com/v2/oauth/token/",{client_key:env.TIKTOK_CLIENT_KEY,client_secret:env.TIKTOK_CLIENT_SECRET,code,grant_type:"authorization_code",redirect_uri:redirect});
