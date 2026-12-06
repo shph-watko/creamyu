@@ -61,6 +61,7 @@ function adminApiPermission(path,method) {
   if(/^\/api\/admin\/games\/[^/]+\/fields$/.test(path)&&method==="GET")return "games.fields.view";
   if(/^\/api\/admin\/games\/[^/]+\/fields$/.test(path)&&method==="POST")return "games.fields.manage";
   if(/^\/api\/admin\/games\/[^/]+\/fields\/[^/]+$/.test(path)&&["PUT","DELETE"].includes(method))return "games.fields.manage";
+  if(/^\/api\/admin\/games\/[^/]+\/player-id-field$/.test(path)&&method==="PUT")return "games.fields.manage";
   if(path==="/api/admin/integrations/24term/products"&&method==="GET")return "games.import_24term";
   if(path==="/api/admin/integrations/24term/products/detail"&&method==="GET")return "games.import_24term";
   if(path==="/api/admin/pages"&&method==="GET")return "pages.view";
@@ -590,7 +591,7 @@ function toB64(bytes) {
 }
 async function encryptPlayerData(env, value, fields) {
   if (!value || !Object.keys(value).length) return "";
-  const hasSensitiveValue=(fields||[]).some(f=>f.input_type==="password" && String(value[f.field_key]||"").length>0);
+  const hasSensitiveValue=(fields||[]).some(f=>["password","image","file"].includes(f.input_type) && (Array.isArray(value[f.field_key])?value[f.field_key].length>0:String(value[f.field_key]||"").length>0));
   const payload=enc.encode(JSON.stringify(value));
   if (!hasSensitiveValue) return "p."+b64(payload);
   const hexKey = String(env.PLAYER_DATA_ENCRYPTION_KEY || "");
@@ -1832,12 +1833,12 @@ async function api(request, env, ctx) {
   }
   const game = path.match(/^\/api\/games\/([^/]+)$/);
   if (game && method === "GET") {
-    const g = await env.DB.prepare("SELECT id,slug,name,description,image_url,is_featured,is_active,card_style,card_image_fit,card_image_ratio,card_image_position,card_radius,card_image_radius FROM games WHERE id=? AND is_active=1").bind(decodeURIComponent(game[1])).first();
+    const g = await env.DB.prepare("SELECT id,slug,name,description,image_url,is_featured,is_active,player_id_enabled,card_style,card_image_fit,card_image_ratio,card_image_position,card_radius,card_image_radius FROM games WHERE id=? AND is_active=1").bind(decodeURIComponent(game[1])).first();
     if (!g) throw new HttpError("ไม่พบเกมที่เลือก",404);
     const viewer = await currentUser(request,env);
     const isAgent = isActiveAgent(viewer);
     const ps = await env.DB.prepare("SELECT id,name,detail,retail_price_satang,agent_price_satang,promo_price_satang,promo_active,promo_starts_at,promo_ends_at,CASE WHEN ?=1 AND agent_price_satang>0 THEN agent_price_satang WHEN promo_active=1 AND promo_price_satang>0 AND (promo_starts_at IS NULL OR promo_starts_at<=datetime('now')) AND (promo_ends_at IS NULL OR promo_ends_at>=datetime('now')) THEN promo_price_satang ELSE retail_price_satang END AS price_satang,CASE WHEN promo_active=1 AND promo_price_satang>0 AND (promo_starts_at IS NULL OR promo_starts_at<=datetime('now')) AND (promo_ends_at IS NULL OR promo_ends_at>=datetime('now')) THEN 1 ELSE 0 END AS is_promo FROM packages WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(isAgent?1:0,g.id).all();
-    const fields = await env.DB.prepare("SELECT field_key,label,input_type,placeholder,required,sort_order FROM game_input_fields WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(g.id).all();
+    const fields = await env.DB.prepare("SELECT field_key,label,input_type,placeholder,required,max_files,sort_order FROM game_input_fields WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(g.id).all();
     return json({success:true,game:g,is_agent:isAgent,packages:ps.results || [],fields:(fields.results||[]).map(x=>Object.assign({},x,{required:!!x.required}))});
   }
 
