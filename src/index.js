@@ -1211,6 +1211,27 @@ async function api(request, env) {
       await audit(env,admin.id,"order.delete","order",oid,{order_no:order.order_no,payment_status:order.payment_status});
       return json({success:true});
     }
+    const orderDelete = path.match(/^\/api\/admin\/orders\/([^/]+)$/);
+    if (orderDelete && method === "DELETE") {
+      const oid = decodeURIComponent(orderDelete[1]);
+      const order = await env.DB.prepare("SELECT id,order_no,payment_status,fulfillment_status,provider_order_id,total_satang FROM orders WHERE id=?").bind(oid).first();
+      if (!order) throw new HttpError("ไม่พบคำสั่งซื้อ",404);
+      if (!["unpaid","pending_review","rejected"].includes(order.payment_status) || order.fulfillment_status !== "not_started" || order.provider_order_id) {
+        throw new HttpError("ลบไม่ได้ เนื่องจากคำสั่งซื้อนี้ผ่านการอนุมัติหรือเริ่มดำเนินการแล้ว",409);
+      }
+      const slips = await env.DB.prepare("SELECT slip_key FROM payments WHERE order_id=?").bind(oid).all();
+      const removed = await env.DB.prepare("DELETE FROM orders WHERE id=? AND payment_status IN ('unpaid','pending_review','rejected') AND fulfillment_status='not_started' AND provider_order_id IS NULL").bind(oid).run();
+      if (!removed.meta.changes) throw new HttpError("รายการนี้เปลี่ยนสถานะแล้ว จึงไม่สามารถลบได้",409);
+      await env.DB.prepare("DELETE FROM admin_notifications WHERE entity_type='order' AND entity_id=?").bind(oid).run();
+      await audit(env,admin.id,"order.delete","order",oid,{order_no:order.order_no,payment_status:order.payment_status,total_satang:order.total_satang});
+      for (const row of slips.results || []) {
+        if (row.slip_key) {
+          try { await env.ASSETS.delete(row.slip_key); }
+          catch (error) { console.error("order_slip_cleanup_failed",oid); }
+        }
+      }
+      return json({success:true});
+    }
     const slipRoute = path.match(/^\/api\/admin\/orders\/([^/]+)\/slip$/);
     if (slipRoute && method === "GET") {
       const o = await env.DB.prepare("SELECT o.order_no,o.total_satang,p.slip_key FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.id=? ORDER BY p.created_at DESC LIMIT 1").bind(decodeURIComponent(slipRoute[1])).first();
@@ -1575,6 +1596,24 @@ async function api(request, env) {
       await env.DB.prepare("DELETE FROM admin_notifications WHERE entity_type='wallet_deposit' AND entity_id=?").bind(did).run();
       if(deposit.slip_key) { try{await env.ASSETS.delete(deposit.slip_key)}catch(error){console.error("wallet_slip_cleanup_failed",did)} }
       await audit(env,admin.id,"wallet.deposit.delete","wallet_deposit",did,{amount_satang:deposit.amount_satang,status:deposit.status});
+      return json({success:true});
+    }
+    const walletDelete = path.match(/^\/api\/admin\/wallet\/deposits\/([^/]+)$/);
+    if (walletDelete && method === "DELETE") {
+      const did = decodeURIComponent(walletDelete[1]);
+      const deposit = await env.DB.prepare("SELECT id,user_id,amount_satang,status,slip_key FROM wallet_deposits WHERE id=?").bind(did).first();
+      if (!deposit) throw new HttpError("ไม่พบรายการเติมเครดิต",404);
+      const credited = await env.DB.prepare("SELECT id FROM wallet_transactions WHERE reference=? AND type='deposit' LIMIT 1").bind("deposit:"+did).first();
+      if (deposit.status === "approved" || credited) throw new HttpError("ลบไม่ได้ เนื่องจากรายการนี้ได้รับการอนุมัติหรือเพิ่มเครดิตแล้ว",409);
+      if (!["pending_review","rejected"].includes(deposit.status)) throw new HttpError("สถานะรายการนี้ไม่อนุญาตให้ลบ",409);
+      const removed = await env.DB.prepare("DELETE FROM wallet_deposits WHERE id=? AND status IN ('pending_review','rejected') AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE reference='deposit:'||wallet_deposits.id AND type='deposit')").bind(did).run();
+      if (!removed.meta.changes) throw new HttpError("รายการนี้เปลี่ยนสถานะแล้ว จึงไม่สามารถลบได้",409);
+      await env.DB.prepare("DELETE FROM admin_notifications WHERE entity_type='wallet_deposit' AND entity_id=?").bind(did).run();
+      await audit(env,admin.id,"wallet.deposit.delete","wallet_deposit",did,{amount_satang:deposit.amount_satang,status:deposit.status,had_slip:!!deposit.slip_key});
+      if (deposit.slip_key) {
+        try { await env.ASSETS.delete(deposit.slip_key); }
+        catch (error) { console.error("wallet_slip_cleanup_failed",did); }
+      }
       return json({success:true});
     }
     const walletSlipAdmin=path.match(/^\/api\/admin\/wallet\/deposits\/([^/]+)\/slip$/);
