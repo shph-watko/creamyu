@@ -487,7 +487,7 @@ async function loadAdminWallet(){
    const canDelete=['pending_review','rejected'].includes(x.status);
    const reviewActions=x.status==='pending_review'?'<button class="btn btn-soft btn-small" onclick="reviewWalletSlip(&quot;'+esc(x.id)+'&quot;)">ดูสลิป</button><button class="btn btn-primary btn-small" onclick="reviewWalletDeposit(&quot;'+esc(x.id)+'&quot;,&quot;approve&quot;)">อนุมัติ</button><button class="btn btn-danger btn-small" onclick="reviewWalletDeposit(&quot;'+esc(x.id)+'&quot;,&quot;reject&quot;)">ปฏิเสธ</button>':x.status==='rejected'?'<button class="btn btn-soft btn-small" onclick="reviewWalletSlip(&quot;'+esc(x.id)+'&quot;)">ดูสลิป</button>':'<span class="help">บันทึกเครดิตแล้ว</span>';
    const deleteAction=canDelete?'<button class="btn btn-danger btn-small" onclick="confirmDeleteWalletDeposit(&quot;'+esc(x.id)+'&quot;,&quot;'+money(x.amount_satang)+'&quot;)"><i class="fa-solid fa-trash"></i> ลบ</button>':'';
-   return '<tr><td>'+esc(x.username)+'</td><td>'+money(x.amount_satang)+'</td><td><span class="status '+(x.status==='approved'?'ok':x.status==='rejected'?'bad':'pending')+'">'+(x.status==='approved'?'อนุมัติแล้ว':x.status==='rejected'?'ปฏิเสธ':'รอตรวจสอบ')+'</span></td><td>'+new Date(x.created_at+'Z').toLocaleString('th-TH')+'</td><td><div style="display:flex;gap:5px;flex-wrap:wrap">'+reviewActions+deleteAction+'</div></td></tr>';
+   return '<tr><td>'+esc(x.username)+'</td><td>'+money(x.amount_satang)+'</td><td><span class="status '+(x.status==='approved'?'ok':x.status==='rejected'?'bad':'pending')+'">'+(x.status==='approved'?'อนุมัติแล้ว':x.status==='rejected'?'ปฏิเสธ':'รอตรวจสอบ')+'</span></td><td>'+new Date(x.created_at+'Z').toLocaleString('th-TH')+'</td><td><div style="display:flex;gap:5px;flex-wrap:wrap">'+deleteAction+reviewActions+'</div></td></tr>';
   }).join('')+'</tbody></table></div>':'<div class="empty">ยังไม่มีรายการเติมเครดิตที่แนบสลิปแล้ว</div>';
  }catch(e){box.innerHTML='<div class="empty">ไม่สามารถโหลดรายการได้</div>'}
 }
@@ -641,6 +641,8 @@ async function saveMemberCredit(id){const amount=Number(document.getElementById(
 async function loadAdminData(){try{const d=await api('/api/admin/overview');document.getElementById('admin-stats').innerHTML='<div class="stat"><span>ออเดอร์ทั้งหมด</span><strong>'+d.stats.total_orders+'</strong></div><div class="stat"><span>รอตรวจสอบชำระเงิน</span><strong>'+d.stats.pending_review+'</strong></div><div class="stat"><span>ยอดขายที่อนุมัติ</span><strong>'+money(d.stats.revenue_satang)+'</strong></div><div class="stat"><span>กำไรขั้นต้น</span><strong>'+money(d.stats.profit_satang)+'</strong></div><div class="stat"><span>เติมเครดิตรอตรวจสอบ</span><strong>'+d.stats.pending_deposits+'</strong></div><div class="stat"><span>คำขอตัวแทนใหม่</span><strong>'+d.stats.pending_agents+'</strong></div>'}catch{}loadAdminOrders()}
 function adminOrderActions(o){
 let h='';
+const canDelete=['unpaid','pending_review','rejected'].includes(o.payment_status)&&o.fulfillment_status==='not_started'&&!o.provider_order_id;
+if(canDelete)h+='<button class="btn btn-danger btn-small" onclick="confirmDeleteOrder(&quot;'+esc(o.id)+'&quot;,&quot;'+esc(o.order_no)+'&quot;)"><i class="fa-solid fa-trash"></i> ลบ</button>';
 if(o.player_data_enc) h+='<button class="btn btn-outline btn-small" onclick="openPlayerData(&quot;'+esc(o.id)+'&quot;)">ข้อมูลผู้เล่น</button>';
 if(o.payment_status==='pending_review') h+='<button class="btn btn-soft btn-small" onclick="reviewSlip(&quot;'+esc(o.id)+'&quot;)">ดูสลิป</button><button class="btn btn-primary btn-small" onclick="reviewPayment(&quot;'+esc(o.id)+'&quot;,&quot;approve&quot;)">อนุมัติ</button><button class="btn btn-danger btn-small" onclick="reviewPayment(&quot;'+esc(o.id)+'&quot;,&quot;reject&quot;)">ปฏิเสธ</button>';
 if(o.payment_status==='unpaid') h+='<span class="status pending">รอลูกค้าแนบสลิป</span>';
@@ -658,10 +660,8 @@ if(o.payment_status==='approved' && o.order_status!=='completed' && o.order_stat
   h+='<button class="btn btn-primary btn-small" onclick="manualComplete(&quot;'+esc(o.id)+'&quot;)">เติมเอง: สำเร็จ</button><button class="btn btn-danger btn-small" onclick="manualFail(&quot;'+esc(o.id)+'&quot;)">เติมไม่สำเร็จ</button>';
  }
 }
-if(['unpaid','pending_review','rejected'].includes(o.payment_status)&&o.fulfillment_status==='not_started'&&!o.provider_order_id){
- h+='<button class="btn btn-danger btn-small" onclick="confirmDeleteOrder(&quot;'+esc(o.id)+'&quot;,&quot;'+esc(o.order_no)+'&quot;)"><i class="fa-solid fa-trash"></i> ลบ</button>';
-}else if(o.payment_status==='approved'||o.fulfillment_status!=='not_started'){
- h+='<span class="help">เก็บเป็นประวัติ</span>';
+if(!canDelete&&(o.payment_status==='approved'||o.fulfillment_status!=='not_started')){
+ h+='<span class="help">เก็บเป็นประวัติ · ไม่อนุญาตให้ลบ</span>';
 }
 if(!h)h='<span class="help">ไม่มีรายการที่ต้องดำเนินการ</span>';
 return h;
