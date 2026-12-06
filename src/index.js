@@ -723,6 +723,7 @@ async function createUserNotification(env,userId,values,ctx,channels){
  if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(task);else await task;return id;
 }
 
+const SW_SOURCE = "const CACHE_NAME=\"creamyu-shell-v1\";\nself.addEventListener(\"install\",event=>{self.skipWaiting();event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll([\"/\",\"/manifest.webmanifest\",\"/app-icon-192.png\"]).catch(()=>{})));});\nself.addEventListener(\"activate\",event=>{event.waitUntil((async()=>{const keys=await caches.keys();await Promise.all(keys.filter(key=>key!==CACHE_NAME).map(key=>caches.delete(key)));await self.clients.claim();})());});\nself.addEventListener(\"fetch\",event=>{if(event.request.method!==\"GET\"||event.request.mode!==\"navigate\")return;event.respondWith(fetch(event.request).catch(async()=>await caches.match(\"/\")||Response.error()));});\nself.addEventListener(\"push\",event=>{let data={};try{data=event.data?event.data.json():{};}catch(error){data={body:event.data?event.data.text():\"\"};}const options={body:data.body||\"มีการแจ้งเตือนใหม่จาก CREAMYU\",icon:data.icon||\"/app-icon-192.png\",badge:data.badge||\"/app-icon-96.png\",image:data.image||undefined,tag:data.tag||\"creamyu-notification\",data:data.data||{url:\"/\"},renotify:false};event.waitUntil(self.registration.showNotification(data.title||\"CREAMYU\",options));});\nself.addEventListener(\"notificationclick\",event=>{event.notification.close();const path=event.notification.data&&event.notification.data.url||\"/\",target=new URL(path,self.location.origin).href;event.waitUntil(self.clients.matchAll({type:\"window\",includeUncontrolled:true}).then(clients=>{for(const client of clients){if(client.url.startsWith(self.location.origin)){client.navigate(target);return client.focus();}}return self.clients.openWindow(target);}));});";
 async function api(request, env, ctx) {
   checkOrigin(request);
   const url = new URL(request.url), path = url.pathname, method = request.method;
@@ -1871,9 +1872,13 @@ export default {
           const done=status==="success"||status==="completed";
           const failed=status==="canceled"||status==="cancelled"||status==="failed";
           if(done||failed){
-            await env.DB.prepare("UPDATE orders SET fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note=?,updated_at=datetime('now') WHERE id=? AND fulfillment_status='processing'")
+            const changed=await env.DB.prepare("UPDATE orders SET fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note=?,updated_at=datetime('now') WHERE id=? AND fulfillment_status='processing'")
               .bind(done?"completed":"failed",done?"completed":"failed",done?"completed":"", "24Term status: "+status,order.id).run();
-            if(failed) await issueRefund(env,order.id);
+            if(changed.meta.changes){
+              let refund=null;if(failed)refund=await issueRefund(env,order.id);
+              const customer=await env.DB.prepare("SELECT user_id,order_no,game_name_snapshot FROM orders WHERE id=?").bind(order.id).first();
+              if(customer)createUserNotification(env,customer.user_id,{title:done?"เติมเกมสำเร็จแล้ว":"การเติมเกมไม่สำเร็จ",message:"คำสั่งซื้อ "+customer.order_no+" · "+customer.game_name_snapshot+(done?" ดำเนินการสำเร็จแล้ว":" ไม่สามารถดำเนินการได้"+(refund?.refunded?" และระบบคืนเครดิตแล้ว":"")),link_url:"/orders",category:"fulfillment"},ctx,{push:true,email:true});
+            }
           }else{
             await env.DB.prepare("UPDATE orders SET admin_note=?,updated_at=datetime('now') WHERE id=? AND fulfillment_status='processing'")
               .bind("24Term status: "+(status||"pending"),order.id).run();
