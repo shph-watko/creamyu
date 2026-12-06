@@ -544,7 +544,9 @@ async function startProviderAuth(provider,flow){
  if(flow==='link'&&!state.user){go('signin');return}
  if(flow==='login'&&!state.config.oauth_providers?.[provider]){notify('แพลตฟอร์มนี้ยังไม่ได้ตั้งค่า กรุณาลองช่องทางอื่น');return}
  try{
-  const result=await api('/api/auth/providers/'+encodeURIComponent(provider)+'/start',{method:'POST',body:JSON.stringify({mode:flow,accept_terms:flow==='login'})});
+  const isLiffLine=provider==='line'&&!!state.config.line_liff_id;
+  const endpoint=isLiffLine?'/api/auth/providers/line/liff/start':'/api/auth/providers/'+encodeURIComponent(provider)+'/start';
+  const result=await api(endpoint,{method:'POST',body:JSON.stringify({mode:flow,accept_terms:flow==='login'})});
   if(!result.url)throw new Error('ไม่สามารถเริ่มการเชื่อมต่อแพลตฟอร์มได้');
   window.location.href=result.url;
  }catch(error){notify(error.message)}
