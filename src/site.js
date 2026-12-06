@@ -4,6 +4,11 @@ export const APP_HTML = String.raw`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fff7fc">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/app-icon-192.png">
+<link rel="apple-touch-icon" href="/app-icon-192.png">
 <title>CREAMYU — เติมเกมออนไลน์</title>
 <meta name="description" content="CREAMYU ร้านเติมเกมออนไลน์ เติมง่าย สะดวก ปลอดภัย พร้อมบริการตลอด 24 ชั่วโมง">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -131,12 +136,13 @@ function notify(message,title='แจ้งเตือน'){document.getElement
 function hideToast(){document.getElementById('toast').classList.remove('show')}
 function closeModal(){document.getElementById('modal-root').classList.remove('show')}
 function showModal(html){document.getElementById('modal-content').innerHTML=html;document.getElementById('modal-root').classList.add('show')}
-function go(page,params={}){history.pushState({page,params},'',page==='home'?'/':page==='signin'?'/signin':page==='signup'?'/signup':page==='terms'?'/terms':page==='privacy'?'/privacy':page==='orders'?'/orders':page==='admin'?'/admin':page==='account'?'/account':page==='wallet'?'/wallet':page==='agent'?'/agent':page==='announcements'?'/announcements':'/');render(page,params);window.scrollTo({top:0,behavior:'smooth'})}
-window.onpopstate=()=>{const p=location.pathname;render(p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':'home')};
+function go(page,params={}){history.pushState({page,params},'',page==='home'?'/':page==='signin'?'/signin':page==='signup'?'/signup':page==='terms'?'/terms':page==='privacy'?'/privacy':page==='orders'?'/orders':page==='admin'?'/admin':page==='account'?'/account':page==='wallet'?'/wallet':page==='agent'?'/agent':page==='announcements'?'/announcements':page==='notifications'?'/notifications':'/');render(page,params);window.scrollTo({top:0,behavior:'smooth'})}
+window.onpopstate=()=>{const p=location.pathname;render(p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':'home')};
 async function init(){
  document.getElementById('year').textContent=new Date().getFullYear();
  try{state.config=await api('/api/config');state.user=state.config.user||null;state.games=(await api('/api/games')).games||[]}catch(e){}
  updateNav();
+ setupPwaNotifications();
  const p=location.pathname;
  render(p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/announcements'?'announcements':'home');
  const currentUrl=new URL(location.href),oauthError=currentUrl.searchParams.get('oauth_error'),connected=currentUrl.searchParams.get('connected'),oauthSuccess=currentUrl.searchParams.get('oauth')==='success';
@@ -144,8 +150,8 @@ async function init(){
  else if(connected){const labels={facebook:'Facebook',discord:'Discord',line:'LINE',x:'X',tiktok:'TikTok',steam:'Steam',roblox:'Roblox'};notify('เชื่อมต่อ '+(labels[connected]||connected)+' สำเร็จ');currentUrl.searchParams.delete('connected');history.replaceState(history.state,'',currentUrl.pathname+currentUrl.search+currentUrl.hash)}
  else if(oauthSuccess){notify('เข้าสู่ระบบด้วยแพลตฟอร์มสำเร็จ');currentUrl.searchParams.delete('oauth');history.replaceState(history.state,'',currentUrl.pathname+currentUrl.search+currentUrl.hash)}
 }
-function updateNav(){const el=document.getElementById('nav-account');if(!el)return;if(state.user){el.innerHTML='<div style="display:flex;gap:7px;align-items:center"><span style="color:#7d7185;font-size:12px;max-width:86px;overflow:hidden;text-overflow:ellipsis">'+esc(state.user.username)+'</span><button class="btn btn-soft btn-small" onclick="go(&quot;wallet&quot;)" title="กระเป๋าเครดิต"><i class="fa-solid fa-wallet"></i></button><button class="btn btn-soft btn-small" onclick="go(&quot;orders&quot;)" title="ประวัติออเดอร์"><i class="fa-solid fa-receipt"></i></button>'+(state.user.role==='admin'?'<button class="btn btn-primary btn-small" onclick="go(&quot;admin&quot;)">หลังบ้าน</button>':'')+'<button class="btn btn-plain" onclick="logout()" title="ออกจากระบบ"><i class="fa-solid fa-arrow-right-from-bracket"></i></button></div>'}else el.innerHTML='<button class="btn btn-primary" onclick="go(&quot;signin&quot;)"><i class="fa-regular fa-user"></i> เข้าสู่ระบบ</button>'}
-async function refreshUser(){try{const d=await api('/api/auth/me');state.user=d.user||null}catch{state.user=null}updateNav()}
+function updateNav(){const el=document.getElementById('nav-account');if(!el)return;const bell='<button class="btn btn-soft btn-small" onclick="go(&quot;notifications&quot;)" title="การแจ้งเตือน"><i class="fa-solid fa-bell"></i></button>';if(state.user){el.innerHTML='<div style="display:flex;gap:7px;align-items:center"><span style="color:#7d7185;font-size:12px;max-width:86px;overflow:hidden;text-overflow:ellipsis">'+esc(state.user.username)+'</span>'+bell+'<button class="btn btn-soft btn-small" onclick="go(&quot;wallet&quot;)" title="กระเป๋าเครดิต"><i class="fa-solid fa-wallet"></i></button><button class="btn btn-soft btn-small" onclick="go(&quot;orders&quot;)" title="ประวัติออเดอร์"><i class="fa-solid fa-receipt"></i></button>'+(state.user.role==='admin'?'<button class="btn btn-primary btn-small" onclick="go(&quot;admin&quot;)">หลังบ้าน</button>':'')+'<button class="btn btn-plain" onclick="logout()" title="ออกจากระบบ"><i class="fa-solid fa-arrow-right-from-bracket"></i></button></div>'}else el.innerHTML='<button class="btn btn-primary" onclick="go(&quot;signin&quot;)"><i class="fa-regular fa-user"></i> เข้าสู่ระบบ</button>'}
+async function refreshUser(){try{const d=await api('/api/auth/me');state.user=d.user||null}catch{state.user=null}updateNav();if(state.user)syncExistingPushSubscription()}
 function home(){app.innerHTML='<section class="hero"><div class="wrap"><div class="hero-card"><div class="hero-copy"><h1>CREAMYU SHOP</h1><p>เลือกเกม เลือกแพ็กเกจ แล้วสั่งซื้อได้ในไม่กี่ขั้นตอน ตรวจสอบสถานะคำสั่งซื้อได้จากบัญชีของคุณ</p><div class="hero-actions"><button class="btn btn-primary" onclick="document.getElementById(&quot;games&quot;).scrollIntoView({behavior:&quot;smooth&quot;})">เลือกเกมที่ต้องการ <i class="fa-solid fa-arrow-right"></i></button><button class="btn btn-outline" onclick="go(&quot;orders&quot;)"><i class="fa-solid fa-clipboard-list"></i> ตรวจสอบออเดอร์</button></div></div><div class="hero-art"><div class="orb one"></div><div class="orb two"></div><div class="hero-console"><i class="fa-solid fa-gamepad"></i></div><div class="float-tag a"><i class="fa-solid fa-bolt"></i> เติมสะดวก</div><div class="float-tag b"><i class="fa-solid fa-shield-halved"></i> ตรวจสอบทุกออเดอร์</div></div></div></div></section><section class="section"><div class="wrap"><div class="banner-row" id="dynamic-banners"></div></div></section><section class="section" id="games"><div class="wrap"><div class="section-head"><div><div class="section-kicker">CHOOSE YOUR GAME</div><h2>เกมยอดนิยม</h2><p class="section-sub">เลือกเกมที่ต้องการเติมได้เลย</p></div><a class="text-link" onclick="loadAllGames()">ดูเกมทั้งหมด <i class="fa-solid fa-arrow-right"></i></a></div><div class="game-grid" id="game-grid">'+gameCards(state.games)+'</div></div></section><section class="section" id="how"><div class="wrap"><div class="section-head"><div><div class="section-kicker">HOW IT WORKS</div><h2>ใช้บริการง่าย ๆ ใน 3 ขั้นตอน</h2></div></div><div class="banner-row"><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-gamepad"></i></div><h3>1. เลือกเกมและแพ็กเกจ</h3><p class="section-sub">เลือกสินค้าที่ต้องการและกรอก UID ผู้เล่นให้ถูกต้อง</p></div><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-cloud-arrow-up"></i></div><h3>2. ชำระเงินและแนบสลิป</h3><p class="section-sub">ส่งหลักฐานการโอนเพื่อรอแอดมินตรวจสอบ</p></div><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-circle-check"></i></div><h3>3. ติดตามสถานะ</h3><p class="section-sub">ตรวจสอบการดำเนินการได้จากประวัติคำสั่งซื้อ</p></div><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-headset"></i></div><h3>มีปัญหาให้ติดต่อแอดมิน</h3><p class="section-sub">แจ้งเลขออเดอร์เพื่อให้ทีมงานช่วยตรวจสอบ</p></div></div></div></section><section class="section" id="contact"><div class="wrap"><div class="contact-card"><div class="contact-info"><div class="contact-icon"><i class="fa-solid fa-headset"></i></div><div><strong>ต้องการความช่วยเหลือ?</strong><div class="section-sub">ติดต่อแอดมิน CREAMYU เพื่อสอบถามข้อมูลหรือแจ้งปัญหา</div></div></div><a class="btn btn-soft" id="contact-btn" href="#" target="_blank" rel="noopener"><i class="fa-brands fa-line"></i> ติดต่อแอดมิน</a></div></div></section>';loadPublicSettings()}
 function gameCardMarkup(g,preview){
  const style=["standard","soft","contrast"].includes(g.card_style)?g.card_style:"standard";
@@ -1048,7 +1054,64 @@ async function import24ProductPackages(code){
  }catch(e){notify(e.message)}
 }
 function scrollToHow(){document.getElementById('how')?.scrollIntoView({behavior:'smooth'})}function scrollToContact(){document.getElementById('contact')?.scrollIntoView({behavior:'smooth'})}
-async function render(page){updateNav();if(page==='home')home();else if(page==='signin')signIn();else if(page==='signup')signUp();else if(page==='terms'||page==='privacy')legal(page);else if(page==='orders')orders();else if(page==='account')account();else if(page==='wallet')walletPage();else if(page==='agent')agentPage();else if(page==='admin')admin();else if(page==='announcements')announcementsPage();else home()}
+async function render(page){updateNav();if(page==='notifications')notificationsPage();else if(page==='home')home();else if(page==='signin')signIn();else if(page==='signup')signUp();else if(page==='terms'||page==='privacy')legal(page);else if(page==='orders')orders();else if(page==='account')account();else if(page==='wallet')walletPage();else if(page==='agent')agentPage();else if(page==='admin')admin();else if(page==='announcements')announcementsPage();else home()}
+
+let deferredInstallPrompt=null;
+window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();deferredInstallPrompt=event;});
+window.addEventListener("appinstalled",()=>{deferredInstallPrompt=null;notify("ติดตั้ง CREAMYU บนมือถือเรียบร้อยแล้ว");});
+function base64UrlToBytes(value){const padded=value.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-value.length%4)%4);return Uint8Array.from(atob(padded),c=>c.charCodeAt(0));}
+async function syncExistingPushSubscription(){
+ try{if(!("serviceWorker" in navigator)||!("PushManager" in window))return;const reg=await navigator.serviceWorker.getRegistration("/");if(!reg)return;const sub=await reg.pushManager.getSubscription();if(sub)await api("/api/push/subscribe",{method:"POST",body:JSON.stringify(sub.toJSON())});}
+ catch(error){console.warn("CREAMYU push sync unavailable",error);}
+}
+async function subscribeCREAMYUPush(reg){
+ const info=await api("/api/push/public-key"),existing=await reg.pushManager.getSubscription();
+ const sub=existing||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:base64UrlToBytes(info.public_key)});
+ await api("/api/push/subscribe",{method:"POST",body:JSON.stringify(sub.toJSON())});
+ return true;
+}
+async function enableCREAMYUNotifications(){
+ if(!("Notification" in window)||!("serviceWorker" in navigator)){notify("อุปกรณ์หรือเบราว์เซอร์นี้ไม่รองรับ Web Push");return;}
+ try{
+  let permission=Notification.permission;if(permission==="default")permission=await Notification.requestPermission();
+  if(permission!=="granted"){notify(permission==="denied"?"การแจ้งเตือนถูกปิดไว้ กรุณาเปิดสิทธิ์แจ้งเตือน CREAMYU ในการตั้งค่าเบราว์เซอร์":"ยังไม่ได้อนุญาตการแจ้งเตือน");return;}
+  const reg=await navigator.serviceWorker.register("/sw.js",{scope:"/"});await subscribeCREAMYUPush(reg);
+  localStorage.setItem("creamyu_push_prompted","1");notify("เปิดรับการแจ้งเตือนจาก CREAMYU แล้ว");
+ }catch(error){notify(error.message||"ไม่สามารถเปิดการแจ้งเตือนได้ กรุณาลองอีกครั้ง");}
+}
+async function setupPwaNotifications(){
+ if(!("serviceWorker" in navigator))return;
+ try{
+  const reg=await navigator.serviceWorker.register("/sw.js",{scope:"/"});
+  if(!("Notification" in window)||!("PushManager" in window))return;
+  if(Notification.permission==="default"&&!localStorage.getItem("creamyu_push_prompted")){
+   try{const permission=await Notification.requestPermission();localStorage.setItem("creamyu_push_prompted","1");if(permission==="granted")await subscribeCREAMYUPush(reg);}
+   catch(error){console.warn("CREAMYU permission prompt deferred",error);}
+  }else if(Notification.permission==="granted")await subscribeCREAMYUPush(reg);
+ }catch(error){console.warn("CREAMYU PWA setup unavailable",error);}
+}
+async function installCREAMYU(){
+ if(window.matchMedia("(display-mode: standalone)").matches){notify("CREAMYU ติดตั้งบนอุปกรณ์นี้แล้ว");return;}
+ if(deferredInstallPrompt){deferredInstallPrompt.prompt();const choice=await deferredInstallPrompt.userChoice;deferredInstallPrompt=null;if(choice&&choice.outcome==="accepted")notify("กำลังติดตั้ง CREAMYU");return;}
+ notify("เปิดเมนูเบราว์เซอร์ แล้วเลือก “เพิ่มลงในหน้าจอหลัก” หรือ “ติดตั้งแอป” เพื่อใช้งาน CREAMYU เหมือนแอป");
+}
+async function notificationsPage(){
+ if(!state.user){app.innerHTML='<div class="page-shell"><div class="wrap"><div class="content-card"><h1>การแจ้งเตือน</h1><p class="section-sub">เข้าสู่ระบบเพื่อดูประวัติการแจ้งเตือนของคุณ</p><button class="btn btn-primary" onclick="go(&quot;signin&quot;)">เข้าสู่ระบบ</button><button class="btn btn-soft" onclick="enableCREAMYUNotifications()">เปิดรับ Web Push</button></div></div></div>';return;}
+ app.innerHTML='<div class="page-shell"><div class="wrap"><div class="content-card"><div class="panel-head"><div><h1>การแจ้งเตือน</h1><p class="section-sub">ข่าวสาร สถานะคำสั่งซื้อ และรายการสำคัญจาก CREAMYU</p></div><button class="btn btn-soft btn-small" onclick="enableCREAMYUNotifications()"><i class="fa-solid fa-bell"></i> เปิด Web Push</button></div><div id="member-notifications"><div class="empty">กำลังโหลดการแจ้งเตือน...</div></div></div></div></div>';
+ try{
+  const d=await api("/api/notifications"),box=document.getElementById("member-notifications");if(!box)return;
+  box.innerHTML=d.notifications.length?d.notifications.map(n=>'<button class="announce-list-item" style="display:flex;gap:13px;width:100%;text-align:left;align-items:flex-start" onclick="openMemberNotification(&quot;'+esc(n.id)+'&quot;,&quot;'+esc(n.link_url||"/")+'&quot;)">'+(n.image_url?'<img src="'+esc(n.image_url)+'" alt="" style="width:76px;height:76px;object-fit:cover;border-radius:12px;flex:0 0 76px">':'<span class="brand-mark" style="width:48px;height:48px;flex:0 0 48px"><i class="fa-solid fa-bell"></i></span>')+'<span style="min-width:0;flex:1"><strong>'+esc(n.title)+'</strong><span style="display:block;color:#786f81;font-size:12px;line-height:1.6;margin-top:4px">'+esc(n.message)+'</span><span class="help" style="display:block;margin-top:7px">'+new Date(n.created_at+"Z").toLocaleString("th-TH")+(n.is_read?'':' · ใหม่')+'</span></span></button>').join(""):'<div class="empty">ยังไม่มีการแจ้งเตือน</div>';
+ }catch(error){const box=document.getElementById("member-notifications");if(box)box.textContent=error.message||"ไม่สามารถโหลดการแจ้งเตือนได้";}
+}
+async function openMemberNotification(id,link){
+ try{await api("/api/notifications/"+encodeURIComponent(id)+"/read",{method:"POST",body:"{}"});}catch{}
+ if(/^https:\/\//i.test(link))location.href=link;
+ else if(link.startsWith("/orders"))go("orders");
+ else if(link.startsWith("/wallet"))go("wallet");
+ else if(link.startsWith("/announcements"))go("announcements");
+ else go("home");
+}
+
 init();
 </script>
 <script type="module">
