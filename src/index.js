@@ -1850,16 +1850,37 @@ async function api(request, env, ctx) {
   if (path === "/api/orders" && method === "POST") {
     const u = await userRequired(request,env), b = await readJson(request);
     const packageId = String(b.package_id || ""), player = String(b.player_id || "").trim(), note = String(b.player_note || "").trim().slice(0,300);
-    if (!packageId || !player || player.length>100) throw new HttpError("กรุณากรอกแพ็กเกจและ UID ผู้เล่นให้ถูกต้อง");
-    const p = await env.DB.prepare("SELECT p.*,g.id AS gid,g.name AS game_name FROM packages p JOIN games g ON g.id=p.game_id WHERE p.id=? AND p.active=1 AND g.is_active=1").bind(packageId).first();
+    if (!packageId || player.length>100) throw new HttpError("กรุณาตรวจสอบแพ็กเกจและ UID / ID ผู้เล่น");
+    const p = await env.DB.prepare("SELECT p.*,g.id AS gid,g.name AS game_name,g.player_id_enabled FROM packages p JOIN games g ON g.id=p.game_id WHERE p.id=? AND p.active=1 AND g.is_active=1").bind(packageId).first();
     if (!p) throw new HttpError("แพ็กเกจนี้ไม่พร้อมจำหน่าย",404);
-    const fields = await env.DB.prepare("SELECT field_key,label,input_type,required FROM game_input_fields WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(p.game_id).all();
+    const playerIdEnabled = Number(p.player_id_enabled)!==0;
+    if(playerIdEnabled&&!player)throw new HttpError("กรุณากรอก UID / ID ผู้เล่น");
+    const fields = await env.DB.prepare("SELECT id,field_key,label,input_type,required,max_files FROM game_input_fields WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(p.game_id).all();
     const input = b.player_data && typeof b.player_data==="object" && !Array.isArray(b.player_data) ? b.player_data : {};
     const allowed = new Set((fields.results||[]).map(x=>x.field_key));
     for (const field of (fields.results||[])) {
-      const value = String(input[field.field_key] || "").trim();
+      const raw = input[field.field_key];
+      if(["image","file"].includes(field.input_type)){
+        const ids = Array.isArray(raw)?raw:[];
+        const max = Math.max(1,Math.min(10,Number(field.max_files)||1));
+        if(field.required&&!ids.length)throw new HttpError("กรุณาแนบ"+field.label);
+        if(ids.length>max||ids.some(id=>typeof id!=="string"||!/^[0-9a-f-]{36}$/i.test(id))||new Set(ids).size!==ids.length)throw new HttpError("จำนวนหรือข้อมูลไฟล์ของ"+field.label+"ไม่ถูกต้อง");
+        for(const id of ids){
+          const object=await env.ASSETS.head("player-uploads/"+id);
+          const meta=object?.customMetadata||{};
+          if(!object||meta.user_id!==u.id||meta.package_id!==packageId||meta.field_key!==field.field_key)throw new HttpError("ไม่พบไฟล์ที่แนบในช่อง"+field.label+" กรุณาเลือกไฟล์ใหม่");
+        }
+        continue;
+      }
+      const value = typeof raw==="string"?raw.trim():raw==null?"":String(raw).trim();
       if (field.required && !value) throw new HttpError("กรุณากรอก"+field.label);
       if (value.length>500) throw new HttpError("ข้อมูล"+field.label+"ยาวเกินไป");
+      if(value&&field.input_type==="email"&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value))throw new HttpError("กรุณากรอก"+field.label+"ให้ถูกต้อง");
+      if(value&&field.input_type==="url"){
+        let parsed;try{parsed=new URL(value)}catch{}
+        if(!parsed||!["http:","https:"].includes(parsed.protocol))throw new HttpError("กรุณากรอกลิงก์"+field.label+"ให้ถูกต้อง");
+      }
+      if(value&&field.input_type==="number"&&!Number.isFinite(Number(value)))throw new HttpError("กรุณากรอก"+field.label+"เป็นตัวเลข");
     }
     for (const key of Object.keys(input)) if (!allowed.has(key)) throw new HttpError("พบข้อมูลผู้เล่นที่ไม่ถูกต้อง");
     const playerDataEnc = await encryptPlayerData(env,input,fields.results||[]);
