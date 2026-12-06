@@ -1025,6 +1025,7 @@ async function api(request, env, ctx) {
     await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)")
       .bind(randomId(),"agent_application","มีคำขอสมัครตัวแทนใหม่","ผู้ใช้ "+u.username+(note?" · "+note:""),"user",u.id).run();
     await audit(env,u.id,"agent.apply","user",u.id);
+    await createUserNotification(env,u.id,{title:"ได้รับคำขอตัวแทนจำหน่ายแล้ว",message:"คำขอสมัครตัวแทนของคุณถูกส่งเรียบร้อยและกำลังรอแอดมินตรวจสอบ",link_url:"/agent",category:"agent"},ctx,{push:true,email:true});
     return json({success:true,status:"pending"});
   }
   if (path === "/api/wallet" && method === "GET") {
@@ -1615,6 +1616,7 @@ async function api(request, env, ctx) {
       ]);
       if(!rows[0].meta.changes||!rows[1].meta.changes) throw new HttpError(action==="subtract"?"เครดิตคงเหลือของสมาชิกไม่เพียงพอ":"ไม่สามารถปรับเครดิตได้",409);
       await audit(env,admin.id,"member.wallet."+action,"user",uid,{amount_satang:amount,note:description});
+      await createUserNotification(env,uid,{title:action==="add"?"ได้รับการเติมเครดิตจากแอดมิน":"ยอดเครดิตมีการปรับปรุง",message:(action==="add"?"เพิ่มเครดิต":"หักเครดิต")+" "+(amount/100).toFixed(2)+" บาท · "+description,link_url:"/wallet",category:"wallet"},ctx,{push:true,email:true});
       return json({success:true});
     }
     if(path==="/api/admin/24term/sync" && method==="POST"){
@@ -1741,6 +1743,7 @@ async function api(request, env, ctx) {
       const r=await env.DB.prepare("UPDATE users SET agent_status=?,updated_at=datetime('now') WHERE id=? AND agent_status IN ('pending','approved','rejected')").bind(b.status,uid).run();
       if(!r.meta.changes) throw new HttpError("ไม่พบคำขอตัวแทน",404);
       await audit(env,admin.id,"agent."+b.status,"user",uid);
+      await createUserNotification(env,uid,{title:b.status==="approved"?"ยินดีด้วย! คำขอตัวแทนได้รับการอนุมัติ":"ผลการพิจารณาคำขอตัวแทน",message:b.status==="approved"?"บัญชีของคุณได้รับสิทธิ์ตัวแทนจำหน่ายแล้ว สามารถเข้าสู่ระบบเพื่อดูราคาตัวแทนได้":"คำขอสมัครตัวแทนยังไม่ได้รับการอนุมัติในครั้งนี้ หากต้องการสอบถามสามารถติดต่อแอดมินได้",link_url:"/agent",category:"agent"},ctx,{push:true,email:true});
       return json({success:true});
     }
     if (path === "/api/admin/banners" && method === "GET") {
