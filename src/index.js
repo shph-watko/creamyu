@@ -945,7 +945,7 @@ async function api(request, env) {
     const [wallet,transactions,deposits] = await Promise.all([
       env.DB.prepare("SELECT balance_satang FROM wallets WHERE user_id=?").bind(u.id).first(),
       env.DB.prepare("SELECT id,type,amount_satang,status,reference,description,created_at FROM wallet_transactions WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(u.id).all(),
-      env.DB.prepare("SELECT id,amount_satang,status,review_note,created_at,reviewed_at FROM wallet_deposits WHERE user_id=? ORDER BY created_at DESC LIMIT 20").bind(u.id).all()
+      env.DB.prepare("SELECT id,amount_satang,status,CASE WHEN slip_key IS NOT NULL THEN 1 ELSE 0 END AS has_slip,review_note,created_at,reviewed_at FROM wallet_deposits WHERE user_id=? ORDER BY created_at DESC LIMIT 20").bind(u.id).all()
     ]);
     return json({success:true,balance_satang:Number(wallet?.balance_satang||0),transactions:transactions.results||[],deposits:deposits.results||[]});
   }
