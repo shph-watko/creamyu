@@ -32,9 +32,18 @@
     }
   ],
   "vars": {
-    "GOOGLE_CLIENT_ID": "104845859871-eo0h6opjd7m0ia63gq1fppagkmf7dhmt.apps.googleusercontent.com"
+    "GOOGLE_CLIENT_ID": "104845859871-eo0h6opjd7m0ia63gq1fppagkmf7dhmt.apps.googleusercontent.com",
+    "DISCORD_CLIENT_ID": "1578940160605814805",
+    "FACEBOOK_APP_ID": "1480343214071763",
+    "GMAIL_SMTP_USER": "noreply.system.webapp.online@gmail.com",
+    "LINE_CHANNEL_ID": "2013014578",
+    "ROBLOX_CLIENT_ID": "6331098236065803850",
+    "TIKTOK_CLIENT_KEY": "awzo6g76iam84m5q",
+    "X_CLIENT_ID": "WjZfR1BpRThueU1CRWpLcUNNck06MTpjaQ"
   },
   "triggers": {
-    "crons": ["*/5 * * * *"]
+    "crons": [
+      "*/5 * * * *"
+    ]
   }
 }
