@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS admin_invites (
   used_at TEXT,
   used_by TEXT REFERENCES users(id),
   revoked_at TEXT,
-  created_at TEXT NOT NULL DEFAULT datetime('now')
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_admin_invites_expiry ON admin_invites(expires_at);
