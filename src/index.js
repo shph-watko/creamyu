@@ -918,6 +918,53 @@ async function api(request, env) {
   if (path === "/api/public-settings" && method === "GET") return json({success:true,contact_url:await setting(env,"store_contact_url")});
 
 
+
+  if (path === "/api/account/providers" && method === "GET") {
+    const u=await userRequired(request,env);
+    const [user,rows]=await Promise.all([
+      env.DB.prepare("SELECT google_sub FROM users WHERE id=?").bind(u.id).first(),
+      env.DB.prepare("SELECT provider,provider_user_id,username,display_name,avatar_url,email,email_verified,linked_at FROM provider_accounts WHERE user_id=? ORDER BY linked_at").bind(u.id).all()
+    ]);
+    const providers=[];
+    if(user?.google_sub)providers.push({provider:"google",provider_user_id:user.google_sub,display_name:"Google",username:"Google account",avatar_url:"",linked_at:u.created_at});
+    providers.push(...(rows.results||[]));
+    return json({success:true,providers,available:oauthProviderStatus(env)});
+  }
+  if (path === "/api/account/providers/google/link" && method === "POST") {
+    const u=await userRequired(request,env),body=await readJson(request),credential=String(body.credential||"");
+    if(!credential||credential.length>10000)throw new HttpError("ข้อมูลจาก Google ไม่ถูกต้อง");
+    if(!env.GOOGLE_CLIENT_ID)throw new HttpError("Google Sign-in ยังไม่ได้ตั้งค่า",503);
+    const verifyUrl=new URL("https://oauth2.googleapis.com/tokeninfo");verifyUrl.searchParams.set("id_token",credential);
+    const response=await fetch(verifyUrl);if(!response.ok)throw new HttpError("ไม่สามารถยืนยันบัญชี Google ได้",401);
+    const token=await response.json();
+    if(token.aud!==env.GOOGLE_CLIENT_ID||!["accounts.google.com","https://accounts.google.com"].includes(token.iss)||Number(token.exp||0)*1000<=Date.now()||token.email_verified!=="true"||!token.sub)throw new HttpError("บัญชี Google ไม่ผ่านการตรวจสอบ",401);
+    const owner=await env.DB.prepare("SELECT id FROM users WHERE google_sub=?").bind(token.sub).first();
+    if(owner&&owner.id!==u.id)throw new HttpError("บัญชี Google นี้ผูกกับบัญชี CREAMYU อื่นแล้ว",409);
+    const current=await env.DB.prepare("SELECT google_sub FROM users WHERE id=?").bind(u.id).first();
+    if(current?.google_sub&&current.google_sub!==token.sub)throw new HttpError("บัญชี CREAMYU นี้ผูกกับ Google อีกบัญชีอยู่แล้ว",409);
+    await env.DB.prepare("UPDATE users SET google_sub=?,updated_at=datetime('now') WHERE id=?").bind(token.sub,u.id).run();
+    await audit(env,u.id,"provider.link","provider_account","google",{provider:"google"});
+    return json({success:true});
+  }
+  const providerAccountRoute=path.match(/^\/api\/account\/providers\/([^/]+)$/);
+  if (providerAccountRoute && method === "DELETE") {
+    const u=await userRequired(request,env),provider=providerAccountRoute[1].toLowerCase();
+    if(provider!=="google"&&!OAUTH_PROVIDERS.includes(provider))throw new HttpError("ไม่รองรับแพลตฟอร์มนี้",404);
+    const auth=await env.DB.prepare("SELECT password_hash,google_sub FROM users WHERE id=?").bind(u.id).first();
+    const linked=await env.DB.prepare("SELECT COUNT(*) AS total FROM provider_accounts WHERE user_id=?").bind(u.id).first();
+    const total=(auth?.password_hash?1:0)+(auth?.google_sub?1:0)+Number(linked?.total||0);
+    if(total<=1)throw new HttpError("ไม่สามารถยกเลิกช่องทางเข้าสู่ระบบสุดท้ายได้ กรุณาตั้งรหัสผ่านหรือผูกแพลตฟอร์มอื่นก่อน",409);
+    if(provider==="google"){
+      if(!auth?.google_sub)throw new HttpError("บัญชี Google นี้ยังไม่ได้เชื่อมต่อ",404);
+      await env.DB.prepare("UPDATE users SET google_sub=NULL,updated_at=datetime('now') WHERE id=?").bind(u.id).run();
+    }else{
+      const result=await env.DB.prepare("DELETE FROM provider_accounts WHERE user_id=? AND provider=?").bind(u.id,provider).run();
+      if(!result.meta.changes)throw new HttpError("บัญชีนี้ยังไม่ได้เชื่อมต่อกับแพลตฟอร์มดังกล่าว",404);
+    }
+    await audit(env,u.id,"provider.unlink","provider_account",provider,{provider});
+    return json({success:true});
+  }
+
   if (path === "/api/account/email/send-otp" && method === "POST") {
     const u=await userRequired(request,env),body=await readJson(request),email=emailCheck(body.email);
     if(!email)throw new HttpError("กรุณากรอกอีเมลที่ต้องการผูก");
