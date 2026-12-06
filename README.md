@@ -8,6 +8,7 @@
 - `src/index.js` — Worker API, authentication, order/payment workflow, admin routes
 - `src/site.js` — responsive storefront UI
 - `migrations/0001_initial.sql` — schema and seed data
+- `migrations/0002_auth_security.sql` — MFA, login challenges and recovery codes
 - `wrangler.jsonc` — Worker configuration and bindings
 
 ## Cloudflare bindings
@@ -58,6 +59,14 @@ The first administrator account has already been created and the one-time bootst
 5. Add packages, retail prices, agent prices and cost prices in the admin panel.
 6. Configure 24Term product/package mappings, or import packages from the provider catalog after verifying the product.
 7. Review the Terms and Privacy HTML and adjust it to the shop's actual policies before accepting real customers.
+
+## Account security
+
+Two-factor authentication uses the standard TOTP format and works with compatible authenticator apps, including Duo Mobile and Google Authenticator. Members can enable it from **บัญชีของฉัน** after verifying their email. The TOTP secret is encrypted before it is stored in D1 using the Worker secret `MFA_ENCRYPTION_KEY` (64 hexadecimal characters). Keep this secret backed up securely; rotating it without re-encrypting existing MFA secrets will make authenticator accounts unavailable.
+
+Enabling MFA creates ten one-time recovery codes. Members must save them securely; each code can be used only once. Fresh sign-ins with an enabled MFA account require an authenticator or recovery code after the primary sign-in provider.
+
+Password recovery uses the registered email address. Accounts without MFA receive a one-time email code; accounts with MFA must use their authenticator or a recovery code. A generic response is returned so the recovery screen does not disclose whether an email belongs to a CREAMYU account. Completing a reset invalidates existing sessions and requires a fresh sign-in.
 
 ## Payment flow
 The first release uses manual slip review. A customer uploads a slip to the private R2 bucket; administrators approve or reject it. Slip verification is intentionally not automated yet. The QR endpoint is prepared for Thunder.
