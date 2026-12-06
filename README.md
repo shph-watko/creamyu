@@ -41,7 +41,6 @@ Set each provider's values as Worker secrets unless explicitly marked as a varia
 | LINE | `LINE_CHANNEL_ID`, `LINE_CHANNEL_SECRET` |
 | X | `X_CLIENT_ID`, `X_CLIENT_SECRET` |
 | TikTok | `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` |
-| Apple | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` |
 | Steam | No client ID or secret; uses Steam OpenID |
 | Roblox | `ROBLOX_CLIENT_ID`, `ROBLOX_CLIENT_SECRET` |
 
@@ -74,7 +73,7 @@ npx wrangler dev
 ```
 
 ## Current scope
-The current implementation includes the public catalogue, username/password accounts, Google Sign-In, optional social sign-in and linked-account management (Facebook, Discord, LINE, X, TikTok, Apple, Steam and Roblox), order history, private slip uploads with manual administrator review, game/package management with scheduled promotional pricing, wallet deposits and wallet checkout, agent applications and pricing, admin member credit adjustments, one-time refunds for confirmed failed orders, banners/announcements, legal page management, admin notifications, profit reporting, configurable game fields, and 24Term catalog/top-up status integration.
+The current implementation includes the public catalogue, username/password accounts, Google Sign-In, optional social sign-in and linked-account management (Facebook, Discord, LINE, X, TikTok, Steam and Roblox), order history, private slip uploads with manual administrator review, game/package management with scheduled promotional pricing, wallet deposits and wallet checkout, agent applications and pricing, admin member credit adjustments, one-time refunds for confirmed failed orders, banners/announcements, legal page management, admin notifications, profit reporting, configurable game fields, and 24Term catalog/top-up status integration.
 
 Slip verification remains manual by design. Password-type game fields require the `PLAYER_DATA_ENCRYPTION_KEY` secret before they can be configured. Provider credentials must be added before their features can be tested with live services. Review all prices, terms, privacy content, PromptPay details and game-specific input instructions before accepting real payments.
 
