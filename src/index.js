@@ -2394,7 +2394,7 @@ if(path==="/api/admin/management"&&method==="GET"){
       await audit(env,admin.id,"game.country.create","game_country",id,{game_id:gid,name});
       return json({success:true,country:{id,country_code:code,name,active:true}},201);
     }
-    const packageList=path.match(/^\\/api\\/admin\\/games\\/([^/]+)\\/packages$/);
+    const packageList=path.match(/^\/api\/admin\/games\/([^/]+)\/packages$/);
     if (packageList && method==="GET") {
       const rows=await env.DB.prepare("SELECT p.*,c.name AS country_name,c.country_code FROM packages p LEFT JOIN game_countries c ON c.id=p.country_id WHERE p.game_id=? ORDER BY c.sort_order,c.name,p.sort_order,p.id").bind(decodeURIComponent(packageList[1])).all();
       return json({success:true,packages:(rows.results||[]).map(p=>Object.assign({},p,{active:!!p.active}))});
