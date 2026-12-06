@@ -798,6 +798,38 @@ async function oauthCallback(request,env) {
 }
 
 
+
+function lineLiffLoginPage(liffId) {
+  const safeLiffId=JSON.stringify(String(liffId||""));
+  return `<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#fff7fc"><title>เข้าสู่ระบบด้วย LINE — CREAMYU</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:linear-gradient(145deg,#fff7fc,#f6efff);color:#30283a;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}.card{width:min(420px,100%);padding:32px 24px;border:1px solid #f0e7f1;border-radius:26px;background:#fff;box-shadow:0 18px 55px rgba(116,76,128,.10);text-align:center}.brand{display:flex;align-items:center;justify-content:center;gap:11px;font-size:25px;font-weight:800}.mark{width:48px;height:48px;border-radius:17px;display:grid;place-items:center;background:linear-gradient(145deg,#bd78a0,#a989c8);color:white;font-size:22px}.spinner{width:38px;height:38px;margin:26px auto 14px;border:4px solid #f4e8f1;border-top-color:#bd78a0;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}p{color:#887d91;margin:8px 0 0;font-size:14px;line-height:1.7}#error{display:none;margin-top:18px;padding:13px;border-radius:13px;background:#fff0f1;color:#ad5265;font-size:13px;overflow-wrap:anywhere}a{display:inline-block;margin-top:18px;color:#a45c9a}
+</style><script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script></head>
+<body><main class="card"><div class="brand"><span class="mark">✦</span><span>CREAMYU</span></div><div class="spinner" id="spinner"></div><h2 id="title">กำลังยืนยันบัญชี LINE</h2><p id="message">กรุณาเปิดแอป LINE และรอสักครู่ ระบบกำลังเชื่อมต่อบัญชีของคุณอย่างปลอดภัย</p><div id="error" role="alert"></div><a id="back" href="/signin" style="display:none">กลับไปหน้าเข้าสู่ระบบ</a></main>
+<script>
+(function(){
+ "use strict";
+ const LIFF_ID=${safeLiffId};
+ const message=document.getElementById("message"),title=document.getElementById("title"),spinner=document.getElementById("spinner"),errorBox=document.getElementById("error"),back=document.getElementById("back");
+ function fail(text){spinner.style.display="none";title.textContent="ไม่สามารถเข้าสู่ระบบด้วย LINE ได้";message.textContent="กรุณาตรวจสอบการตั้งค่า LINE หรือกลับไปลองใหม่อีกครั้ง";errorBox.textContent=text||"เกิดข้อผิดพลาด กรุณาลองใหม่";errorBox.style.display="block";back.style.display="inline-block"}
+ async function run(){
+   if(!window.liff)throw new Error("โหลดบริการ LINE ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต");
+   await liff.init({liffId:LIFF_ID});
+   if(!liff.isLoggedIn()){liff.login({redirectUri:location.origin+"/line-login/"});return}
+   const idToken=liff.getIDToken();
+   if(!idToken)throw new Error("ไม่ได้รับ ID token จาก LINE กรุณาตรวจสอบว่า LIFF เปิดสิทธิ์ openid แล้ว");
+   message.textContent="ตรวจสอบบัญชี LINE กับระบบ CREAMYU...";
+   const response=await fetch("/api/auth/providers/line/liff/complete",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({id_token:idToken})});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok||data.success!==true)throw new Error(data.message||"ยืนยันบัญชี LINE ไม่สำเร็จ");
+   location.replace(data.redirect_to||"/signin");
+ }
+ run().catch(error=>fail(error&&error.message?error.message:"เกิดข้อผิดพลาด กรุณาลองใหม่"));
+})();
+</script></body></html>`;
+}
+
 async function verifyGoogleCredential(env,credential) {
   if(!env.GOOGLE_CLIENT_ID)throw new HttpError("Google Sign-in ยังไม่ได้ตั้งค่า",503);
   if(!credential||String(credential).length>10000)throw new HttpError("ข้อมูลจาก Google ไม่ถูกต้อง");
@@ -959,7 +991,7 @@ async function api(request, env, ctx) {
   }
 
   if (path === "/api/healthz" && method === "GET") return json({success:true, service:"creamyu"});
-  if (path === "/api/config" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env)),google_client_id:env.GOOGLE_CLIENT_ID || "",oauth_providers:Object.fromEntries(providerStatus(env).map(p=>[p.id,p.available]))});
+  if (path === "/api/config" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env)),google_client_id:env.GOOGLE_CLIENT_ID || "",line_liff_id:env.LINE_LIFF_ID||"",oauth_providers:Object.fromEntries(providerStatus(env).map(p=>[p.id,p.available]))});
   if (path === "/api/auth/me" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env))});
   if (path === "/api/public-settings" && method === "GET") {
     const rows=await env.DB.prepare("SELECT key,value FROM site_settings WHERE key IN ('store_contact_url','promptpay_id','promptpay_qr_url','bank_code','bank_name','bank_account_number','bank_account_name','truemoney_phone','truemoney_account_name','truemoney_qr_url')").all();
@@ -1025,6 +1057,63 @@ async function api(request, env, ctx) {
     await audit(env,u.id,"account.provider.unlink","connected_account",provider);
     return json({success:true});
   }
+
+  if(path==="/api/auth/providers/line/liff/start"&&method==="POST"){
+    if(!env.LINE_LIFF_ID||!env.LINE_CHANNEL_ID)throw new HttpError("ยังไม่ได้ตั้งค่า LINE Login สำหรับ CREAMYU",503);
+    if(!String(env.LINE_LIFF_ID).startsWith(String(env.LINE_CHANNEL_ID)+"-"))throw new HttpError("LIFF ID ไม่ตรงกับ LINE Login Channel",503);
+    const body=await readJson(request),flow=String(body.mode||"login");
+    if(flow==="login"&&body.accept_terms!==true)throw new HttpError("กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัวก่อนเข้าสู่ระบบด้วย LINE");
+    let user=null;
+    if(flow==="link")user=await userRequired(request,env);
+    else if(flow!=="login")throw new HttpError("รูปแบบการเชื่อมต่อไม่ถูกต้อง");
+    const state=randomToken(),stateHash=await digest(state),nonce=randomToken();
+    const expiry=new Date(Date.now()+10*60*1000).toISOString().replace("T"," ").replace(/\.\d{3}Z$/,"");
+    await env.DB.prepare("DELETE FROM oauth_transactions WHERE expires_at<=datetime('now')").run();
+    await env.DB.prepare("INSERT INTO oauth_transactions(state_hash,provider,flow,user_id,code_verifier,nonce,accept_terms,expires_at) VALUES(?,?,?,?,?,?,?,?)")
+      .bind(stateHash,"line",flow,user?.id||null,null,nonce,body.accept_terms===true?1:0,expiry).run();
+    const secure=new URL(request.url).protocol==="https:"?"; Secure":"";
+    const stateCookie="creamyu_line_liff_state="+encodeURIComponent(state)+"; Path=/; HttpOnly; SameSite=Lax; Max-Age=600"+secure;
+    return json({success:true,url:"https://liff.line.me/"+encodeURIComponent(env.LINE_LIFF_ID)},200,{"set-cookie":stateCookie});
+  }
+  if(path==="/api/auth/providers/line/liff/complete"&&method==="POST"){
+    if(!env.LINE_LIFF_ID||!env.LINE_CHANNEL_ID)throw new HttpError("ยังไม่ได้ตั้งค่า LINE Login สำหรับ CREAMYU",503);
+    const state=getCookie(request,"creamyu_line_liff_state");
+    if(!state)throw new HttpError("คำขอเข้าสู่ระบบหมดอายุหรือไม่ถูกต้อง กรุณาเริ่มใหม่",401);
+    const stateHash=await digest(state),tx=await env.DB.prepare("SELECT state_hash,provider,flow,user_id,nonce,accept_terms,expires_at FROM oauth_transactions WHERE state_hash=?").bind(stateHash).first();
+    if(!tx||tx.provider!=="line")throw new HttpError("คำขอเข้าสู่ระบบหมดอายุหรือไม่ถูกต้อง กรุณาเริ่มใหม่",401);
+    if(sqlTimeMs(tx.expires_at)<=Date.now()){
+      await env.DB.prepare("DELETE FROM oauth_transactions WHERE state_hash=?").bind(stateHash).run();
+      throw new HttpError("คำขอเข้าสู่ระบบหมดอายุ กรุณาเริ่มใหม่",410);
+    }
+    const body=await readJson(request),idToken=String(body.id_token||"");
+    if(!idToken||idToken.length>12000)throw new HttpError("ไม่พบข้อมูลยืนยันตัวตนจาก LINE",401);
+    const verifyResponse=await fetch("https://api.line.me/oauth2/v2.1/verify",{
+      method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({id_token:idToken,client_id:env.LINE_CHANNEL_ID}),signal:AbortSignal.timeout(12000)
+    });
+    const verified=await verifyResponse.json().catch(()=>({}));
+    if(!verifyResponse.ok||!verified.sub||verified.aud!==env.LINE_CHANNEL_ID||verified.iss!=="https://access.line.me"||Number(verified.exp||0)*1000<=Date.now()||Number(verified.iat||0)*1000>Date.now()+300000)
+      throw new HttpError("LINE ID token ไม่ผ่านการตรวจสอบ กรุณาเริ่มใหม่",401);
+    const tokenHash=await digest(idToken),tokenExpires=new Date(Number(verified.exp)*1000).toISOString().replace("T"," ").replace(/\.\d{3}Z$/,"");
+    await env.DB.prepare("DELETE FROM line_liff_token_uses WHERE expires_at<=datetime('now')").run();
+    try{
+      await env.DB.prepare("INSERT INTO line_liff_token_uses(token_hash,expires_at) VALUES(?,?)").bind(tokenHash,tokenExpires).run();
+    }catch(error){
+      if(String(error&&error.message||"").includes("UNIQUE"))throw new HttpError("คำขอยืนยันตัวตนนี้ถูกใช้ไปแล้ว กรุณาเริ่มเข้าสู่ระบบใหม่",401);
+      throw error;
+    }
+    await env.DB.prepare("DELETE FROM oauth_transactions WHERE state_hash=?").bind(stateHash).run();
+    const identity=providerIdentity("line",verified.sub,verified.name||"LINE User",verified.name||"LINE User",verified.picture,null,false);
+    const result=await finishProviderIdentity(request,env,tx,identity);
+    const redirectTo=result.headers.get("location")||"/",sessionCookie=result.headers.get("set-cookie");
+    const secure=new URL(request.url).protocol==="https:"?"; Secure":"";
+    const clearState="creamyu_line_liff_state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"+secure;
+    const response=json({success:true,redirect_to:redirectTo});
+    response.headers.append("set-cookie",clearState);
+    if(sessionCookie)response.headers.append("set-cookie",sessionCookie);
+    return response;
+  }
+
   const startProvider=path.match(/^\/api\/auth\/providers\/([a-z]+)\/start$/);
   if(startProvider&&method==="POST"){
     const body=await readJson(request),provider=startProvider[1],flow=String(body.mode||"login");
@@ -2404,6 +2493,12 @@ export default {
             "x-content-type-options": "nosniff"
           }
         });
+      }
+      if(url.pathname==="/line-login"&&request.method==="GET")return Response.redirect(new URL("/line-login/",request.url),308);
+      if(url.pathname==="/line-login/"&&["GET","HEAD"].includes(request.method)){
+        if(!env.LINE_LIFF_ID)return new Response("LINE Login ยังไม่ได้ตั้งค่า",{status:503,headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
+        const headers={"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin","content-security-policy":"default-src 'self'; script-src 'self' 'unsafe-inline' https://static.line-scdn.net; connect-src 'self' https://api.line.me https://access.line.me; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; base-uri 'self'; form-action 'self'"};
+        return new Response(request.method==="HEAD"?null:lineLiffLoginPage(env.LINE_LIFF_ID),{headers});
       }
       if(url.pathname==="/auth/provider/callback" && ["GET","POST"].includes(request.method))return await oauthCallback(request,env);
       if(url.pathname.startsWith("/api/"))return await api(request,env,ctx);
