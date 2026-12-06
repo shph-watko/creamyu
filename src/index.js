@@ -16,9 +16,20 @@ function parseAdminPermissions(value) {
 }
 function validateAdminPermissions(value) {
   if(!Array.isArray(value)) throw new HttpError("กรุณาเลือกสิทธิ์ให้แอดมิน");
-  const selected=Array.from(new Set(value.map(x=>String(x||"")).filter(x=>ADMIN_PERMISSION_KEYS.has(x))));
-  if(!selected.length) throw new HttpError("กรุณาเลือกสิทธิ์อย่างน้อย 1 รายการ");
-  return selected;
+  const selected=new Set(value.map(x=>String(x||"")).filter(x=>ADMIN_PERMISSION_KEYS.has(x)));
+  if(!selected.size) throw new HttpError("กรุณาเลือกสิทธิ์อย่างน้อย 1 รายการ");
+  const dependencies={
+    "orders.view_sensitive":"orders.view","orders.review_payment":"orders.view","orders.fulfill":"orders.view","orders.fulfill_24term":"orders.view","orders.delete":"orders.view","orders.refund":"orders.view","orders.sync_24term":"orders.view",
+    "games.create":"games.view","games.edit":"games.view","games.delete":"games.view","games.packages.view":"games.view","games.packages.manage":"games.view","games.fields.view":"games.view","games.fields.manage":"games.view","games.import_24term":"games.view",
+    "pages.edit":"pages.view","settings.edit":"settings.view","settings.brand":"settings.view",
+    "members.restrict":"members.view","members.credit":"members.view","appeals.review":"appeals.view",
+    "wallet.review":"wallet.view","wallet.delete":"wallet.view","agents.manage":"agents.view",
+    "banners.create":"banners.view","banners.edit":"banners.view","banners.delete":"banners.view",
+    "announcements.create":"announcements.view","announcements.edit":"announcements.view","announcements.delete":"announcements.view","announcements.attachments":"announcements.view",
+    "notifications.send":"notifications.view","notifications.campaigns":"notifications.view","notifications.campaigns_delete":"notifications.view"
+  };
+  for(const key of Array.from(selected))if(dependencies[key])selected.add(dependencies[key]);
+  return Array.from(selected);
 }
 function isStoreOwner(user) { return !!(user&&user.role==="admin"&&Number(user.is_owner)===1); }
 function hasAdminPermission(user,key) {
@@ -1050,6 +1061,44 @@ async function api(request, env, ctx) {
     if(actor&&actor.role!=="admin"){
       if(actor.account_status==="banned")throw new HttpError("บัญชีของคุณถูกแบน ไม่สามารถทำรายการได้",423);
       if(actor.account_status==="suspended")throw new HttpError("บัญชีของคุณถูกระงับการใช้งาน"+(actor.suspended_until?" ถึง "+actor.suspended_until:"")+" ไม่สามารถทำรายการได้",423);
+    }
+  }
+
+  const adminInviteStatus=path.match(/^\\/api\\/admin-invites\\/([A-Za-z0-9_-]{43})\\/status$/);
+  if(adminInviteStatus&&method==="GET"){
+    const tokenHash=await digest(adminInviteStatus[1]);
+    const invite=await env.DB.prepare("SELECT expires_at,used_at,revoked_at FROM admin_invites WHERE token_hash=?").bind(tokenHash).first();
+    if(!invite)return json({success:true,valid:false,message:"ไม่พบลิงก์เชิญนี้"});
+    const expiryMs=Date.parse(String(invite.expires_at||"").replace(" ","T")+"Z");
+    const valid=!invite.used_at&&!invite.revoked_at&&Number.isFinite(expiryMs)&&expiryMs>Date.now();
+    return json({success:true,valid,expires_at:invite.expires_at,message:valid?"ลิงก์เชิญนี้ยังใช้งานได้":"ลิงก์เชิญหมดอายุ ถูกยกเลิก หรือถูกใช้งานแล้ว"});
+  }
+  if(path==="/api/admin-invites/redeem"&&method==="POST"){
+    const b=await readJson(request),token=String(b.token||"");
+    if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw new HttpError("ลิงก์เชิญไม่ถูกต้อง",410);
+    const username=usernameCheck(b.username),password=String(b.password||""),confirm=String(b.confirm||""),email=emailCheck(b.email);
+    validatePassword(password);
+    if(password!==confirm)throw new HttpError("รหัสผ่านและการยืนยันไม่ตรงกัน");
+    if(b.accept_terms!==true||b.accept_privacy!==true)throw new HttpError("กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัว");
+    const tokenHash=await digest(token);
+    const invite=await env.DB.prepare("SELECT id,permissions_json FROM admin_invites WHERE token_hash=? AND used_at IS NULL AND revoked_at IS NULL AND expires_at>datetime('now')").bind(tokenHash).first();
+    if(!invite)throw new HttpError("ลิงก์เชิญหมดอายุ ถูกยกเลิก หรือถูกใช้งานแล้ว",410);
+    const permissions=parseAdminPermissions(invite.permissions_json);
+    if(!permissions.length)throw new HttpError("ลิงก์เชิญนี้ไม่มีสิทธิ์แอดมินที่ถูกต้อง กรุณาติดต่อเจ้าของร้าน",410);
+    const terms=await pageData(env,"terms"),privacy=await pageData(env,"privacy"),uid=randomId(),pwd=await passwordHash(password),auditId=randomId();
+    try{
+      const results=await env.DB.batch([
+        env.DB.prepare("UPDATE admin_invites SET used_at=datetime('now'),used_by=? WHERE token_hash=? AND used_at IS NULL AND revoked_at IS NULL AND expires_at>datetime('now')").bind(uid,tokenHash),
+        env.DB.prepare("INSERT INTO users(id,username,email,password_hash,password_salt,google_sub,role,is_owner,admin_permissions_json,accepted_terms_version,accepted_privacy_version,accepted_at) SELECT ?,?,?,?,?,NULL,'admin',0,permissions_json,?,?,datetime('now') FROM admin_invites WHERE token_hash=? AND used_by=? AND changes()=1").bind(uid,username,email,pwd.hash,pwd.salt,terms?terms.version:"1.0",privacy?privacy.version:"1.0",tokenHash,uid),
+        env.DB.prepare("INSERT OR IGNORE INTO wallets(user_id,balance_satang) SELECT ?,0 WHERE changes()=1").bind(uid),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,details_json) SELECT ?,created_by,'admin.invite.redeem','user',?,? FROM admin_invites WHERE id=? AND used_by=? AND changes()=1").bind(auditId,uid,JSON.stringify({username,email,invite_id:invite.id,permissions}),invite.id,uid)
+      ]);
+      if(!results[0]?.meta?.changes||!results[1]?.meta?.changes)throw new HttpError("ลิงก์เชิญถูกใช้ไปแล้วหรือหมดอายุ",410);
+      return json({success:true,user:{id:uid,username,email,role:"admin",permissions}},201,{"set-cookie":await createSession(request,env,uid)});
+    }catch(error){
+      if(error instanceof HttpError)throw error;
+      if(String(error&&error.message||"").includes("UNIQUE"))throw new HttpError("ชื่อผู้ใช้หรืออีเมลนี้ถูกใช้งานแล้ว");
+      throw error;
     }
   }
 
