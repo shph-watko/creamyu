@@ -787,27 +787,35 @@ async function api(request, env, ctx) {
     if(user.account_status!=="banned")throw new HttpError("บัญชีนี้ไม่ได้อยู่ในสถานะแบน");
     if(method==="GET"){
       const [profile,platforms,appeal]=await Promise.all([
-        env.DB.prepare("SELECT username,email,COALESCE((SELECT display_name FROM connected_accounts WHERE user_id=users.id AND display_name IS NOT NULL AND display_name<>'' ORDER BY created_at LIMIT 1),username) AS account_name FROM users WHERE id=?").bind(user.id).first(),
+        env.DB.prepare("SELECT username,email,ban_appeal_submitted_at,COALESCE((SELECT display_name FROM connected_accounts WHERE user_id=users.id AND display_name IS NOT NULL AND display_name<>'' ORDER BY created_at LIMIT 1),username) AS account_name FROM users WHERE id=?").bind(user.id).first(),
         env.DB.prepare("SELECT provider,username,display_name,avatar_url FROM connected_accounts WHERE user_id=? ORDER BY provider").bind(user.id).all(),
         env.DB.prepare("SELECT id,appeal_message,image_url,status,admin_note,created_at,reviewed_at FROM ban_appeals WHERE user_id=?").bind(user.id).first()
       ]);
-      return json({success:true,profile:{username:profile?.username||"",account_name:profile?.account_name||profile?.username||"",email:profile?.email||"",platforms:platforms.results||[]},appeal:appeal||null});
+      return json({success:true,profile:{username:profile?.username||"",account_name:profile?.account_name||profile?.username||"",email:profile?.email||"",platforms:platforms.results||[]},appeal:appeal||null,has_submitted:!!profile?.ban_appeal_submitted_at});
     }
     const form=await request.formData(),message=String(form.get("appeal_message")||"").trim().slice(0,4000),file=form.get("image");
     if(message.length<20)throw new HttpError("กรุณาอธิบายคำโต้แย้งอย่างน้อย 20 ตัวอักษร");
-    let imageUrl=null;
+    let imageBytes=null,imageMime=null;
     if(file instanceof File&&file.size>0){
       if(file.size>MAX_SLIP_BYTES)throw new HttpError("รูปภาพต้องมีขนาดไม่เกิน 5 MB");
-      const bytes=new Uint8Array(await file.arrayBuffer()),mime=await slipMime(bytes);
-      if(!mime)throw new HttpError("รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP");
-      const id=randomId(),ext=mime==="image/png"?"png":mime==="image/webp"?"webp":"jpg";
-      await env.ASSETS.put("images/"+id+"."+ext,bytes,{httpMetadata:{contentType:mime,cacheControl:"public, max-age=31536000, immutable"}});
-      imageUrl="/media/"+id;
+      imageBytes=new Uint8Array(await file.arrayBuffer());imageMime=await slipMime(imageBytes);
+      if(!imageMime)throw new HttpError("รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP");
+    }
+    const reserved=await env.DB.prepare("UPDATE users SET ban_appeal_submitted_at=datetime('now') WHERE id=? AND account_status='banned' AND ban_appeal_submitted_at IS NULL").bind(user.id).run();
+    if(!reserved.meta.changes)throw new HttpError("บัญชีนี้ส่งคำร้องโต้แย้งไปแล้ว ไม่สามารถส่งซ้ำได้");
+    let imageUrl=null,imageObjectKey=null;
+    if(imageBytes){
+      const imageId=randomId(),ext=imageMime==="image/png"?"png":imageMime==="image/webp"?"webp":"jpg";
+      imageObjectKey="images/"+imageId+"."+ext;
+      await env.ASSETS.put(imageObjectKey,imageBytes,{httpMetadata:{contentType:imageMime,cacheControl:"public, max-age=31536000, immutable"}});
+      imageUrl="/media/"+imageId;
     }
     const id=randomId();
     try{
       await env.DB.prepare("INSERT INTO ban_appeals(id,user_id,appeal_message,image_url) VALUES(?,?,?,?)").bind(id,user.id,message,imageUrl).run();
     }catch(error){
+      if(imageObjectKey)await env.ASSETS.delete(imageObjectKey);
+      await env.DB.prepare("UPDATE users SET ban_appeal_submitted_at=NULL WHERE id=? AND NOT EXISTS(SELECT 1 FROM ban_appeals WHERE user_id=?)").bind(user.id,user.id).run();
       if(String(error&&error.message||"").includes("UNIQUE"))throw new HttpError("บัญชีนี้ส่งคำร้องโต้แย้งไปแล้ว ไม่สามารถส่งซ้ำได้");
       throw error;
     }
@@ -1702,6 +1710,18 @@ async function api(request, env, ctx) {
       return json({success:true,appeals});
     }
     const banAppealReview=path.match(/^\/api\/admin\/ban-appeals\/([^/]+)$/);
+    if(banAppealReview&&method==="DELETE"){
+      const id=decodeURIComponent(banAppealReview[1]),appeal=await env.DB.prepare("SELECT id,user_id,image_url FROM ban_appeals WHERE id=?").bind(id).first();
+      if(!appeal)throw new HttpError("ไม่พบคำร้อง",404);
+      const media=String(appeal.image_url||"").match(/^\/media\/([0-9a-f-]{36})$/i);
+      if(media){
+        const listed=await env.ASSETS.list({prefix:"images/"+media[1]+".",limit:2});
+        for(const object of listed.objects||[])await env.ASSETS.delete(object.key);
+      }
+      await env.DB.prepare("DELETE FROM ban_appeals WHERE id=?").bind(id).run();
+      await audit(env,admin.id,"ban_appeal.delete","ban_appeal",id,{user_id:appeal.user_id,had_image:!!media});
+      return json({success:true});
+    }
     if(banAppealReview&&method==="PATCH"){
       const id=decodeURIComponent(banAppealReview[1]),b=await readJson(request),decision=String(b.status||""),note=String(b.admin_note||"").trim().slice(0,1500);
       if(!["approved","rejected"].includes(decision))throw new HttpError("กรุณาเลือกผลการพิจารณา");
@@ -1872,7 +1892,7 @@ async function api(request, env, ctx) {
       return json({success:true});
     }
     if (path === "/api/admin/agents" && method === "GET") {
-      const rows=await env.DB.prepare("SELECT id,username,email,agent_status,agent_suspended_until,agent_suspension_reason,agent_suspension_image_url,agent_revoked_reason,agent_revoked_image_url,agent_action_at,created_at FROM users WHERE agent_status IN ('pending','approved','rejected') OR agent_action_at IS NOT NULL ORDER BY CASE agent_status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,created_at DESC LIMIT 200").all();
+      const rows=await env.DB.prepare("SELECT id,username,email,agent_status,agent_suspended_until,agent_suspension_reason,agent_suspension_image_url,agent_revoked_reason,agent_revoked_image_url,agent_action_at,created_at FROM users WHERE agent_status IN ('pending','approved','rejected') ORDER BY CASE agent_status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,created_at DESC LIMIT 200").all();
       return json({success:true,agents:rows.results||[]});
     }
     const agentReview=path.match(/^\/api\/admin\/agents\/([^/]+)$/);
