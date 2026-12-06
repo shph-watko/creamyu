@@ -409,6 +409,36 @@ function expiredAuthChallengeCookie(request) {
   const secure=new URL(request.url).protocol==="https:"?"; Secure":"";
   return "creamyu_auth_challenge=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"+secure;
 }
+const MFA_TRUST_COOKIE = "creamyu_mfa_trusted";
+const MFA_TRUST_SECONDS = 7 * 24 * 60 * 60;
+function mfaTrustedDeviceCookie(request,token,age) {
+  const secure=new URL(request.url).protocol==="https:"?"; Secure":"";
+  return MFA_TRUST_COOKIE+"="+encodeURIComponent(token)+"; Path=/; HttpOnly; SameSite=Lax; Max-Age="+(age||MFA_TRUST_SECONDS)+secure;
+}
+function expiredMfaTrustedDeviceCookie(request) {
+  const secure=new URL(request.url).protocol==="https:"?"; Secure":"";
+  return MFA_TRUST_COOKIE+"=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"+secure;
+}
+async function isMfaTrustedDevice(request,env,userId) {
+  const token=getCookie(request,MFA_TRUST_COOKIE);
+  if(!token||!/^[A-Za-z0-9_-]{43}$/.test(token))return false;
+  const tokenHash=await digest(token);
+  const row=await env.DB.prepare("SELECT expires_at FROM mfa_trusted_devices WHERE token_hash=? AND user_id=?").bind(tokenHash,userId).first();
+  if(!row)return false;
+  if(sqlTimeMs(row.expires_at)<=Date.now()){
+    await env.DB.prepare("DELETE FROM mfa_trusted_devices WHERE token_hash=?").bind(tokenHash).run();
+    return false;
+  }
+  await env.DB.prepare("UPDATE mfa_trusted_devices SET last_used_at=datetime('now') WHERE token_hash=?").bind(tokenHash).run();
+  return true;
+}
+async function issueMfaTrustedDevice(request,env,userId) {
+  const token=randomToken(),tokenHash=await digest(token);
+  const expiresAt=new Date(Date.now()+MFA_TRUST_SECONDS*1000).toISOString().replace("T"," ").replace(/\\.\\d{3}Z$/,"");
+  await env.DB.prepare("DELETE FROM mfa_trusted_devices WHERE expires_at<=datetime('now')").run();
+  await env.DB.prepare("INSERT INTO mfa_trusted_devices(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(tokenHash,userId,expiresAt).run();
+  return mfaTrustedDeviceCookie(request,token,MFA_TRUST_SECONDS);
+}
 function jsonWithCookies(data,status,cookies,headers) {
   const h=new Headers({"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});
   if(headers)for(const [key,value] of Object.entries(headers))h.set(key,value);
@@ -504,7 +534,7 @@ async function verifyUserMfa(env,userId,code) {
 }
 async function createLoginResponse(request,env,user) {
   const mfa=await env.DB.prepare("SELECT enabled_at FROM user_mfa WHERE user_id=?").bind(user.id).first();
-  if(mfa?.enabled_at){
+  if(mfa?.enabled_at && !await isMfaTrustedDevice(request,env,user.id)){
     const challenge=await createAuthChallenge(request,env,user.id,"login","totp",user.email,null);
     return json({success:true,requires_2fa:true},200,{"set-cookie":challenge.cookie});
   }
@@ -512,7 +542,7 @@ async function createLoginResponse(request,env,user) {
 }
 async function createOAuthLoginRedirect(request,env,userId) {
   const mfa=await env.DB.prepare("SELECT enabled_at FROM user_mfa WHERE user_id=?").bind(userId).first();
-  if(mfa?.enabled_at){
+  if(mfa?.enabled_at && !await isMfaTrustedDevice(request,env,userId)){
     const user=await env.DB.prepare("SELECT email FROM users WHERE id=?").bind(userId).first();
     const challenge=await createAuthChallenge(request,env,userId,"login","totp",user?.email||null,null);
     return oauthRedirect(request,"/signin?mfa=1",challenge.cookie);
@@ -1503,8 +1533,11 @@ async function api(request, env, ctx) {
     await env.DB.prepare("DELETE FROM auth_rate_limits WHERE key_hash=?").bind(mfaKey).run();
     await env.DB.prepare("DELETE FROM auth_challenges WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
     const sessionCookie=await createSession(request,env,challenge.user_id);
-    await audit(env,challenge.user_id,"auth.mfa.login.verify","user",challenge.user_id,{recovery_code:verified.recovery});
-    return jsonWithCookies({success:true},200,[sessionCookie,expiredAuthChallengeCookie(request)]);
+    const cookies=[sessionCookie,expiredAuthChallengeCookie(request)];
+    const rememberDevice=body.remember_device===true;
+    if(rememberDevice)cookies.push(await issueMfaTrustedDevice(request,env,challenge.user_id));
+    await audit(env,challenge.user_id,"auth.mfa.login.verify","user",challenge.user_id,{recovery_code:verified.recovery,remembered_device:rememberDevice});
+    return jsonWithCookies({success:true},200,cookies);
   }
 
   if(path==="/api/auth/password-reset/start"&&method==="POST"){
@@ -1566,12 +1599,13 @@ async function api(request, env, ctx) {
     const hashed=await passwordHash(password);
     await env.DB.prepare("UPDATE users SET password_hash=?,password_salt=?,email_verified_at=COALESCE(email_verified_at,datetime('now')),updated_at=datetime('now') WHERE id=?").bind(hashed.hash,hashed.salt,user.id).run();
     await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(user.id).run();
+    await env.DB.prepare("DELETE FROM mfa_trusted_devices WHERE user_id=?").bind(user.id).run();
     await env.DB.prepare("DELETE FROM auth_challenges WHERE user_id=?").bind(user.id).run();
     await env.DB.prepare("DELETE FROM auth_rate_limits WHERE key_hash IN (?,?)")
       .bind(await digest("password-reset|"+(request.headers.get("CF-Connecting-IP")||"unknown")+"|"+challenge.email),await digest("password-reset-verify|"+(request.headers.get("CF-Connecting-IP")||"unknown")+"|"+challenge.email)).run();
     await audit(env,user.id,"auth.password.reset","user",user.id);
     if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(sendResetNotice(env,user.email,"password_reset_complete").catch(error=>console.error("creamyu_password_reset_notice_failed",error&&error.message?error.message:"unknown")));
-    return jsonWithCookies({success:true,message:"ตั้งรหัสผ่านใหม่สำเร็จ กรุณาเข้าสู่ระบบอีกครั้ง"},200,[expiredCookie(request),expiredAuthChallengeCookie(request)]);
+    return jsonWithCookies({success:true,message:"ตั้งรหัสผ่านใหม่สำเร็จ กรุณาเข้าสู่ระบบอีกครั้ง"},200,[expiredCookie(request),expiredAuthChallengeCookie(request),expiredMfaTrustedDeviceCookie(request)]);
   }
 
   if(path==="/api/account/2fa"&&method==="GET"){
@@ -1645,9 +1679,10 @@ async function api(request, env, ctx) {
     if(!verified.ok)throw new HttpError("รหัส Authenticator หรือรหัสสำรองไม่ถูกต้อง",401);
     await env.DB.prepare("DELETE FROM user_mfa WHERE user_id=?").bind(user.id).run();
     await env.DB.prepare("DELETE FROM mfa_recovery_codes WHERE user_id=?").bind(user.id).run();
+    await env.DB.prepare("DELETE FROM mfa_trusted_devices WHERE user_id=?").bind(user.id).run();
     await env.DB.prepare("DELETE FROM auth_challenges WHERE user_id=? AND purpose='login'").bind(user.id).run();
     await audit(env,user.id,"account.mfa.disable","user",user.id,{recovery_code:verified.recovery});
-    return json({success:true});
+    return jsonWithCookies({success:true},200,[expiredMfaTrustedDeviceCookie(request)]);
   }
 
   if (path === "/api/banners" && method === "GET") {
