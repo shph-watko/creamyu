@@ -577,8 +577,10 @@ async function exchangeProviderCode(env,provider,code,tx,appleForm) {
 }
 async function finishProviderIdentity(request,env,tx,identity) {
   if(tx.flow==="link"){
-    const current=await currentUser(request,env);
-    if(!current||current.id!==tx.user_id)throw new HttpError("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่ก่อนผูกบัญชี",401);
+    // The single-use OAuth transaction was created only after authentication and is bound to this user.
+    // Use its user_id here so providers that return with cross-site POST (Apple form_post) can complete.
+    const current=await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(tx.user_id).first();
+    if(!current)throw new HttpError("ไม่พบบัญชี CREAMYU สำหรับการเชื่อมต่อ",401);
     const existing=await env.DB.prepare("SELECT user_id FROM connected_accounts WHERE provider=? AND provider_user_id=?").bind(identity.provider,identity.id).first();
     if(existing&&existing.user_id!==current.id)throw new HttpError("บัญชีแพลตฟอร์มนี้ถูกผูกกับสมาชิกคนอื่นแล้ว",409);
     const own=await env.DB.prepare("SELECT provider_user_id FROM connected_accounts WHERE user_id=? AND provider=?").bind(current.id,identity.provider).first();
