@@ -283,28 +283,32 @@ function providerMark(p){return '<span class="provider-mark provider-'+p.id+'">'
 function renderOAuthLoginButtons(){
  const box=document.getElementById('oauth-login-grid');if(!box)return;
  const ready=state.config.oauth_providers||{};
- box.innerHTML=SOCIAL_PROVIDERS.map(p=>'<button class="provider-login-btn" type="button" '+(ready[p.id]?'onclick="startProviderAuth(\\''+p.id+'\\',\\'login\\')"':'disabled title="ผู้ดูแลระบบยังไม่ได้ตั้งค่า '+p.label+' OAuth"')+'>'+providerMark(p)+'<span>'+p.label+'</span>'+(ready[p.id]?'':'<small>ยังไม่เปิดใช้</small>')+'</button>').join('');
+ box.innerHTML=SOCIAL_PROVIDERS.map(p=>'<button class="provider-login-btn" type="button" '+(ready[p.id]?'onclick="startProviderAuth(&quot;'+p.id+'&quot;,&quot;login&quot;)"':'disabled title="ผู้ดูแลระบบยังไม่ได้ตั้งค่า '+p.label+' OAuth"')+'>'+providerMark(p)+'<span>'+p.label+'</span>'+(ready[p.id]?'':'<small>ยังไม่เปิดใช้</small>')+'</button>').join('');
 }
-function startProviderAuth(provider,flow){
+async function startProviderAuth(provider,flow){
  if(flow==='login'&&!document.getElementById('google-consent')?.checked){notify('กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัวก่อนดำเนินการ');return}
  if(flow==='link'&&!state.user){go('signin');return}
  if(flow==='login'&&!state.config.oauth_providers?.[provider]){notify('แพลตฟอร์มนี้ยังไม่ได้ตั้งค่า กรุณาลองช่องทางอื่น');return}
- window.location.href='/oauth/start/'+encodeURIComponent(provider)+'?flow='+encodeURIComponent(flow)+(flow==='login'?'&accept_terms=1':'');
+ try{
+  const result=await api('/api/auth/providers/'+encodeURIComponent(provider)+'/start',{method:'POST',body:JSON.stringify({mode:flow,accept_terms:flow==='login'})});
+  if(!result.url)throw new Error('ไม่สามารถเริ่มการเชื่อมต่อแพลตฟอร์มได้');
+  window.location.href=result.url;
+ }catch(error){notify(error.message)}
 }
 function renderConnectedProviders(data){
- const rows=Array.isArray(data?.providers)?data.providers:[];
+ const rows=Array.isArray(data?.accounts)?data.accounts:[];
  const byProvider=Object.fromEntries(rows.map(x=>[x.provider,x]));
  const list=[{id:'google',label:'Google',icon:'fa-brands fa-google',mark:'G'},...SOCIAL_PROVIDERS];
  const ready=data?.available||state.config.oauth_providers||{};
  return '<div class="email-link-card connected-accounts-card"><div class="section-kicker">CONNECTED ACCOUNTS</div><h2>บัญชีที่เชื่อมต่อ</h2><p class="section-sub">เชื่อมต่อบัญชีโซเชียลหรือบัญชีเกม เพื่อใช้เข้าสู่ระบบ CREAMYU</p><div class="connected-provider-list">'+list.map(p=>{
   const linked=byProvider[p.id],mark=providerMark(p.id==='google'?{id:'google',icon:p.icon,mark:'G'}:p);
   const detail=linked?(linked.display_name||linked.username||linked.provider_user_id):'ยังไม่ได้เชื่อมต่อ';
-  const action=linked?'<button type="button" class="btn btn-outline btn-small" onclick="confirmUnlinkProvider(\\''+p.id+'\\',\\''+esc(p.label||p.id)+'\\')">ยกเลิกการเชื่อมต่อ</button>':p.id==='google'?'<div id="google-link-button" class="google-link-button"></div>':ready[p.id]?'<button type="button" class="btn btn-soft btn-small" onclick="startProviderAuth(\\''+p.id+'\\',\\'link\\')">เชื่อมต่อ</button>':'<button class="btn btn-outline btn-small" type="button" disabled>ยังไม่ตั้งค่า</button>';
+  const action=linked?'<button type="button" class="btn btn-outline btn-small" onclick="confirmUnlinkProvider(&quot;'+p.id+'&quot;,&quot;'+esc(p.label||p.id)+'&quot;)">ยกเลิกการเชื่อมต่อ</button>':p.id==='google'?'<div id="google-link-button" class="google-link-button"></div>':ready[p.id]?'<button type="button" class="btn btn-soft btn-small" onclick="startProviderAuth(&quot;'+p.id+'&quot;,&quot;link&quot;)">เชื่อมต่อ</button>':'<button class="btn btn-outline btn-small" type="button" disabled>ยังไม่ตั้งค่า</button>';
   return '<div class="connected-provider-row"><div class="connected-provider-info">'+mark+'<div><strong>'+p.label+'</strong><div class="help">'+esc(detail)+'</div></div></div><div class="connected-provider-action">'+(linked?'<span class="status ok">เชื่อมต่อแล้ว</span>':'<span class="help">ยังไม่เชื่อมต่อ</span>')+action+'</div></div>';
  }).join('')+'</div><p class="help">ห้ามผูกบัญชีที่เป็นของผู้อื่น และระบบจะไม่รวมบัญชีโดยอาศัยอีเมลเพียงอย่างเดียว</p></div>';
 }
 function confirmUnlinkProvider(provider,label){
- showModal('<h2>ยกเลิกการเชื่อมต่อ '+esc(label)+'</h2><p class="modal-desc">บัญชี '+esc(label)+' จะไม่สามารถใช้เข้าสู่ระบบ CREAMYU ได้ จนกว่าจะเชื่อมต่ออีกครั้ง</p><div style="display:flex;gap:8px"><button class="btn btn-outline" style="flex:1" onclick="closeModal()">ยกเลิก</button><button class="btn btn-danger" style="flex:1" onclick="unlinkProvider(\\''+provider+'\\')">ยืนยันยกเลิก</button></div>');
+ showModal('<h2>ยกเลิกการเชื่อมต่อ '+esc(label)+'</h2><p class="modal-desc">บัญชี '+esc(label)+' จะไม่สามารถใช้เข้าสู่ระบบ CREAMYU ได้ จนกว่าจะเชื่อมต่ออีกครั้ง</p><div style="display:flex;gap:8px"><button class="btn btn-outline" style="flex:1" onclick="closeModal()">ยกเลิก</button><button class="btn btn-danger" style="flex:1" onclick="unlinkProvider(&quot;'+provider+'&quot;)">ยืนยันยกเลิก</button></div>');
 }
 async function unlinkProvider(provider){
  try{await api('/api/account/providers/'+encodeURIComponent(provider),{method:'DELETE'});closeModal();await account();notify('ยกเลิกการเชื่อมต่อแล้ว')}
