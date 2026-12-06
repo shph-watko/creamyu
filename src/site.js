@@ -328,34 +328,71 @@ async function loadPublicSettings(){
 }
 async function loadAllGames(){try{const d=await api('/api/games?all=1');state.games=d.games||[];document.getElementById('game-grid').innerHTML=gameCards(state.games)}catch{notify('ไม่สามารถโหลดรายการเกมได้')}}
 async function openGame(id){try{const d=await api('/api/games/'+encodeURIComponent(id));state.selectedGame=d.game;showModal('<h2>'+esc(d.game.name)+'</h2><p class="modal-desc">เลือกแพ็กเกจที่ต้องการเติม</p><div id="package-list">'+(d.packages.length?d.packages.map(p=>'<button class="btn btn-outline" style="width:100%;justify-content:space-between;margin:5px 0" onclick="choosePackage(&quot;'+esc(p.id)+'&quot;)"><span>'+esc(p.name)+'</span><strong>'+(p.is_promo&&!d.is_agent?'<del style="color:#a99"> '+money(p.retail_price_satang)+' </del> ':'')+money(p.price_satang||p.retail_price_satang)+'</strong></button>').join(''):'<div class="empty"><i class="fa-solid fa-box-open"></i><div>แพ็กเกจยังไม่พร้อมจำหน่าย</div></div>')+'</div>')}catch(e){notify(e.message)}}
+function updatePlayerFileLabel(input){
+ const key=input.dataset.playerField,files=Array.from(input.files||[]),max=Number(input.dataset.maxFiles)||1,box=document.getElementById('player-file-count-'+key);
+ if(files.length>max){notify('เลือกได้สูงสุด '+max+' '+(input.dataset.playerType==='image'?'รูป':'ไฟล์'));input.value='';if(box)box.textContent='';return}
+ if(box)box.textContent=files.length?'เลือกแล้ว '+files.length+' รายการ: '+files.map(f=>f.name).join(', '):'';
+}
+function playerInputFieldMarkup(x){
+ const key=String(x.field_key||''),id='player-field-'+key,label=esc(x.label)+(x.required?'':' <span style="color:#aaa">(ไม่บังคับ)</span>'),placeholder=esc(x.placeholder||x.label),required=x.required?'required':'';
+ if(x.input_type==='image'||x.input_type==='file'){
+  const max=Math.max(1,Math.min(10,Number(x.max_files)||1)),image=x.input_type==='image',accept=image?'image/png,image/jpeg,image/webp':'.pdf,.doc,.docx,.xlsx,.txt,.csv,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/csv';
+  return '<div class="field"><label>'+label+'</label><input class="player-file-extra" id="'+esc(id)+'" data-player-field="'+esc(key)+'" data-max-files="'+max+'" data-player-type="'+x.input_type+'" type="file" accept="'+accept+'" '+(max>1?'multiple':'')+' '+required+' onchange="updatePlayerFileLabel(this)"><span class="help">เลือกได้สูงสุด '+max+(image?' รูป':' ไฟล์')+' · '+(image?'JPG, PNG, WEBP ไม่เกิน 5 MB ต่อรูป':'PDF, DOC, DOCX, XLSX, TXT, CSV ไม่เกิน 10 MB ต่อไฟล์')+'</span><div class="help" id="player-file-count-'+esc(key)+'"></div></div>';
+ }
+ const types={text:'text',password:'password',email:'email',url:'url',number:'number'},type=types[x.input_type]||'text';
+ const input='<input class="player-extra" id="'+esc(id)+'" data-player-field="'+esc(key)+'" type="'+type+'" placeholder="'+placeholder+'" '+required+' maxlength="500" '+(type==='number'?'step="any"':'')+'>';
+ const control=type==='password'?'<div class="input-wrap">'+input+'<button class="eye-btn" type="button" onclick="toggleEye(&quot;'+esc(id)+'&quot;,this)"><i class="fa-regular fa-eye"></i></button></div>':input;
+ return '<div class="field"><label>'+label+'</label>'+control+'</div>';
+}
 function choosePackage(id){
  state.selectedPackage=id;
  if(!state.user){closeModal();notify('กรุณาเข้าสู่ระบบก่อนสั่งซื้อ');go('signin');return}
  const p=state.selectedGame;
  api('/api/games/'+encodeURIComponent(p.id)).then(async d=>{
   const pack=d.packages.find(x=>x.id===id);if(!pack)return;
-  const fields=(d.fields||[]).map(x=>'<div class="field"><label>'+esc(x.label)+(x.required?'':' <span style="color:#aaa">(ไม่บังคับ)</span>')+'</label><input class="player-extra" data-player-field="'+esc(x.field_key)+'" type="'+(x.input_type==='password'?'password':x.input_type==='email'?'email':x.input_type==='number'?'number':'text')+'" placeholder="'+esc(x.placeholder||x.label)+'" '+(x.required?'required':'')+' maxlength="500"></div>').join('');
+  const fields=(d.fields||[]).map(playerInputFieldMarkup).join('');
+  const playerIdField=Number(d.game.player_id_enabled)!==0?'<div class="field"><label>UID / ID ผู้เล่น</label><input id="player-id" maxlength="100" placeholder="กรอก UID / ID ผู้เล่น" required></div>':'';
   const price=pack.price_satang||pack.retail_price_satang;
   const promoLabel=pack.is_promo&&!d.is_agent?'<br><del style="color:#9b91a0">'+money(pack.retail_price_satang)+'</del>':'';
 
   let balance=0;try{balance=(await api('/api/wallet')).balance_satang||0}catch{}
-  showModal('<h2>ยืนยันรายการสั่งซื้อ</h2><p class="modal-desc">'+esc(p.name)+' · '+esc(pack.name)+'</p><div class="field"><label>UID / ID ผู้เล่น</label><input id="player-id" maxlength="100" placeholder="กรอก UID ผู้เล่น"></div>'+fields+'<div class="field"><label>หมายเหตุ (ไม่บังคับ)</label><textarea id="player-note" maxlength="300" placeholder="ข้อมูลเพิ่มเติมสำหรับแอดมิน"></textarea></div><div class="notice-box">ยอดชำระ <strong>'+money(price)+'</strong>'+promoLabel+'<br>เครดิตคงเหลือ '+money(balance)+(d.is_agent?'<br>ราคาตัวแทนจำหน่าย':'')+'</div><div style="display:grid;gap:9px;margin-top:16px"><button class="btn btn-primary" style="width:100%" onclick="createOrder(&quot;'+esc(pack.id)+'&quot;,false)">ชำระด้วย QR พร้อมเพย์ / แนบสลิป</button><button class="btn btn-soft" style="width:100%" onclick="createOrder(&quot;'+esc(pack.id)+'&quot;,true)"><i class="fa-solid fa-wallet"></i> ใช้เครดิตในกระเป๋า</button></div>');
+  showModal('<h2>ยืนยันรายการสั่งซื้อ</h2><p class="modal-desc">'+esc(p.name)+' · '+esc(pack.name)+'</p>'+playerIdField+fields+'<div class="field"><label>หมายเหตุ (ไม่บังคับ)</label><textarea id="player-note" maxlength="300" placeholder="ข้อมูลเพิ่มเติมสำหรับแอดมิน"></textarea></div><div class="notice-box">ยอดชำระ <strong>'+money(price)+'</strong>'+promoLabel+'<br>เครดิตคงเหลือ '+money(balance)+(d.is_agent?'<br>ราคาตัวแทนจำหน่าย':'')+'</div><div style="display:grid;gap:9px;margin-top:16px"><button class="btn btn-primary" style="width:100%" onclick="createOrder(&quot;'+esc(pack.id)+'&quot;,false)">ชำระด้วย QR พร้อมเพย์ / แนบสลิป</button><button class="btn btn-soft" style="width:100%" onclick="createOrder(&quot;'+esc(pack.id)+'&quot;,true)"><i class="fa-solid fa-wallet"></i> ใช้เครดิตในกระเป๋า</button></div>');
  }).catch(e=>notify(e.message))
 }
 async function createOrder(packageId,payWithWallet){
- const player=document.getElementById('player-id').value.trim(),note=document.getElementById('player-note').value.trim(),playerData={};
- if(!player){notify('กรุณากรอก UID / ID ผู้เล่น');return}
+ const playerInput=document.getElementById('player-id'),player=playerInput?.value.trim()||'',note=document.getElementById('player-note')?.value.trim()||'',playerData={};
+ if(playerInput?.required&&!player){notify('กรุณากรอก UID / ID ผู้เล่น');playerInput.focus();return}
  for(const input of document.querySelectorAll('.player-extra')){
   const key=input.dataset.playerField,value=input.value.trim();
-  if(input.required&&!value){notify('กรุณากรอกข้อมูลผู้เล่นให้ครบ');input.focus();return}
+  if(input.required&&!value){notify('กรุณากรอก'+(input.closest('.field')?.querySelector('label')?.textContent||'ข้อมูลผู้เล่น')+'ให้ครบ');input.focus();return}
   if(value)playerData[key]=value;
  }
+ const fileInputs=Array.from(document.querySelectorAll('.player-file-extra'));
+ for(const input of fileInputs){
+  const key=input.dataset.playerField,files=Array.from(input.files||[]),max=Number(input.dataset.maxFiles)||1,status=document.getElementById('player-file-count-'+key);
+  if(input.required&&!files.length){notify('กรุณาแนบไฟล์ให้ครบ');input.focus();return}
+  if(files.length>max){notify('เลือกได้สูงสุด '+max+' '+(input.dataset.playerType==='image'?'รูป':'ไฟล์'));input.focus();return}
+  if(!files.length)continue;
+  const uploaded=[];
+  try{
+   if(status)status.textContent='กำลังอัปโหลด '+files.length+' รายการ...';
+   for(const file of files){
+    const form=new FormData();form.append('file',file);form.append('package_id',packageId);form.append('field_key',key);
+    const result=await api('/api/player-uploads',{method:'POST',body:form});
+    uploaded.push(result.id);
+   }
+   playerData[key]=uploaded;
+   if(status)status.textContent='อัปโหลดเรียบร้อย '+uploaded.length+' รายการ';
+  }catch(error){notify(error.message||'อัปโหลดไฟล์ไม่สำเร็จ');return}
+ }
+ const buttons=Array.from(document.querySelectorAll('#modal-content button.btn-primary,#modal-content button.btn-soft'));
+ buttons.forEach(button=>button.disabled=true);
  try{
   const d=await api('/api/orders',{method:'POST',body:JSON.stringify({package_id:packageId,player_id:player,player_note:note,player_data:playerData,pay_with_wallet:!!payWithWallet})});
   closeModal();
   if(payWithWallet){notify('สร้างออเดอร์และชำระด้วยเครดิตแล้ว รอระบบดำเนินการเติมเกม','สั่งซื้อสำเร็จ');go('orders')}
   else await openOrderPayment(d.order.id);
- }catch(e){notify(e.message)}
+ }catch(error){buttons.forEach(button=>button.disabled=false);notify(error.message)}
 }
 async function openOrderPayment(id){
  try{
@@ -1167,9 +1204,53 @@ async function sendAdminNotification(){
 
 async function loadAdminNotifications(){const box=document.getElementById('admin-notifications-list');if(!box)return;try{const d=await api('/api/admin/notifications');box.innerHTML=d.notifications.length?d.notifications.map(x=>'<div class="contact-card" style="margin-bottom:8px"><div><strong>'+esc(x.title)+'</strong><div class="help">'+esc(x.message)+' · '+new Date(x.created_at+'Z').toLocaleString('th-TH')+'</div></div>'+(x.is_read?'':'<button class="btn btn-soft btn-small" data-admin-permission="notifications.view" onclick="markNotificationRead(&quot;'+esc(x.id)+'&quot;)">อ่านแล้ว</button>')+'</div>').join(''):'<div class="empty">ไม่มีการแจ้งเตือน</div>'}catch(e){box.textContent='ไม่สามารถโหลดการแจ้งเตือนได้'}}
 async function markNotificationRead(id){try{await api('/api/admin/notifications/'+encodeURIComponent(id)+'/read',{method:'POST',body:'{}'});loadAdminNotifications();loadAdminData()}catch(e){notify(e.message)}}
-async function openPlayerData(id){try{const d=await api('/api/admin/orders/'+encodeURIComponent(id)+'/player-data');const rows=Object.entries(d.player_data||{});showModal('<h2>ข้อมูลสำหรับเติมเกม</h2><p class="modal-desc">'+esc(d.order_no)+' · UID '+esc(d.player_id)+'</p>'+(rows.length?rows.map(([k,v])=>'<div class="field"><label>'+esc(k)+'</label><div class="notice-box" style="word-break:break-all">'+esc(v)+'</div></div>').join(''):'<div class="empty">ออเดอร์นี้ไม่มีข้อมูลเพิ่มเติม</div>'))}catch(e){notify(e.message)}}
-async function manageGameFields(gameId,gameName){const d=await api('/api/admin/games/'+encodeURIComponent(gameId)+'/fields');document.getElementById('package-manager').innerHTML='<div class="panel-head"><h2>ฟิลด์ข้อมูลผู้เล่น: '+esc(gameName)+'</h2><button class="btn btn-primary btn-small" data-admin-permission="games.fields.manage" onclick="fieldEditor(&quot;'+esc(gameId)+'&quot;)">เพิ่มช่องข้อมูล</button></div>'+(d.fields.length?d.fields.map(x=>'<div class="contact-card" style="margin-bottom:8px"><div><strong>'+esc(x.label)+'</strong><div class="help">'+esc(x.field_key)+' · '+esc(x.input_type)+(x.required?' · จำเป็น':' · ไม่บังคับ')+'</div></div><div style="display:flex;gap:6px"><button class="btn btn-soft btn-small" data-admin-permission="games.fields.manage" onclick="fieldEditor(&quot;'+esc(gameId)+'&quot;,&quot;'+esc(x.id)+'&quot;)">แก้ไข</button><button class="btn btn-danger btn-small" data-admin-permission="games.fields.manage" onclick="deleteGameField(&quot;'+esc(gameId)+'&quot;,&quot;'+esc(x.id)+'&quot;)">ลบ</button></div></div>').join(''):'<div class="empty">ยังไม่มีช่องข้อมูลเพิ่มเติม</div>')}
-async function fieldEditor(gameId,id){let x={field_key:'',label:'',input_type:'text',placeholder:'',required:1,active:1};if(id)x=(await api('/api/admin/games/'+encodeURIComponent(gameId)+'/fields')).fields.find(v=>v.id===id)||x;showModal('<h2>'+(id?'แก้ไขช่องข้อมูล':'เพิ่มช่องข้อมูล')+'</h2><form id="field-form"><div class="field"><label>ชื่อช่องข้อมูล</label><input name="label" required value="'+esc(x.label)+'"></div><div class="field"><label>รหัสฟิลด์ (ภาษาอังกฤษ)</label><input name="field_key" required pattern="[a-z][a-z0-9_]{1,39}" value="'+esc(x.field_key)+'" placeholder="เช่น game_password"></div><div class="field"><label>ประเภทข้อมูล</label><select name="input_type"><option value="text" '+(x.input_type==='text'?'selected':'')+'>ข้อความ</option><option value="password" '+(x.input_type==='password'?'selected':'')+'>รหัสผ่าน (เข้ารหัส)</option><option value="email" '+(x.input_type==='email'?'selected':'')+'>อีเมล</option><option value="number" '+(x.input_type==='number'?'selected':'')+'>ตัวเลข</option></select></div><div class="field"><label>ข้อความตัวอย่าง</label><input name="placeholder" value="'+esc(x.placeholder)+'"></div><label class="check-line"><input name="required" type="checkbox" '+(x.required?'checked':'')+'> จำเป็นต้องกรอก</label><button class="btn btn-primary" style="width:100%">บันทึกฟิลด์</button></form>');document.getElementById('field-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{await api('/api/admin/games/'+encodeURIComponent(gameId)+'/fields'+(id?'/'+id:''),{method:id?'PUT':'POST',body:JSON.stringify({field_key:f.get('field_key'),label:f.get('label'),input_type:f.get('input_type'),placeholder:f.get('placeholder'),required:!!f.get('required')})});closeModal();manageGameFields(gameId,'รายการช่องข้อมูล');notify('บันทึกช่องข้อมูลแล้ว')}catch(e){notify(e.message)}}}
+async function openPlayerData(id){
+ try{
+  const d=await api('/api/admin/orders/'+encodeURIComponent(id)+'/player-data');
+  const rows=Object.entries(d.player_data||{});
+  const markup=rows.length?rows.map(([key,value])=>{
+   const body=Array.isArray(value)
+    ?(value.length?'<div style="display:grid;gap:7px">'+value.map((f,index)=>'<a class="btn btn-soft" style="justify-content:flex-start;word-break:break-word" href="/api/player-uploads/'+encodeURIComponent(f.id)+'" target="_blank" rel="noopener"><i class="fa-solid '+(String(f.type||'').startsWith('image/')?'fa-image':'fa-file-arrow-down')+'"></i> '+esc(f.name||('ไฟล์แนบ '+(index+1)))+'</a>').join('')+'</div>':'<span class="help">ไม่มีไฟล์แนบ</span>')
+    :'<div class="notice-box" style="word-break:break-all">'+esc(value)+'</div>';
+   return '<div class="field"><label>'+esc(key)+'</label>'+body+'</div>';
+  }).join(''):'<div class="empty">ออเดอร์นี้ไม่มีข้อมูลเพิ่มเติม</div>';
+  showModal('<h2>ข้อมูลสำหรับเติมเกม</h2><p class="modal-desc">'+esc(d.order_no)+' · '+(d.player_id?'UID / ID '+esc(d.player_id):'ไม่ได้ใช้ช่อง UID / ID')+'</p>'+markup);
+ }catch(e){notify(e.message)}
+}
+async function manageGameFields(gameId,gameName){
+ const d=await api('/api/admin/games/'+encodeURIComponent(gameId)+'/fields');
+ const typeNames={text:'ข้อความ',email:'อีเมล',url:'ลิงก์',number:'ตัวเลข',image:'รูปภาพ',file:'ไฟล์',password:'รหัส'};
+ const playerIdCard='<div class="contact-card" style="margin-bottom:10px"><div><strong>UID / ID ผู้เล่น</strong><div class="help">'+(d.player_id_enabled?'ช่องหลักสำหรับรหัสผู้เล่น · จำเป็น':'ปิดใช้งานช่อง UID / ID ผู้เล่น')+'</div></div><div style="display:flex;gap:6px">'+(d.player_id_enabled?'<button class="btn btn-danger btn-small" data-admin-permission="games.fields.manage" onclick="setPlayerIdField(&quot;'+esc(gameId)+'&quot;,false)">ลบช่องนี้</button>':'<button class="btn btn-soft btn-small" data-admin-permission="games.fields.manage" onclick="setPlayerIdField(&quot;'+esc(gameId)+'&quot;,true)">เพิ่ม UID / ID</button>')+'</div></div>';
+ const custom=d.fields.length?d.fields.map(x=>'<div class="contact-card" style="margin-bottom:8px"><div><strong>'+esc(x.label)+'</strong><div class="help">'+esc(typeNames[x.input_type]||x.input_type)+(x.input_type==='image'||x.input_type==='file'?' · สูงสุด '+(Number(x.max_files)||1)+(x.input_type==='image'?' รูป':' ไฟล์'):'')+(x.required?' · จำเป็น':' · ไม่บังคับ')+'</div></div><div style="display:flex;gap:6px"><button class="btn btn-soft btn-small" data-admin-permission="games.fields.manage" onclick="fieldEditor(&quot;'+esc(gameId)+'&quot;,&quot;'+esc(x.id)+'&quot;)">แก้ไข</button><button class="btn btn-danger btn-small" data-admin-permission="games.fields.manage" onclick="deleteGameField(&quot;'+esc(gameId)+'&quot;,&quot;'+esc(x.id)+'&quot;)">ลบ</button></div></div>').join(''):'<div class="empty">ยังไม่มีช่องข้อมูลเพิ่มเติม</div>';
+ document.getElementById('package-manager').innerHTML='<div class="panel-head"><h2>ฟิลด์ข้อมูลผู้เล่น: '+esc(gameName)+'</h2><button class="btn btn-primary btn-small" data-admin-permission="games.fields.manage" onclick="fieldEditor(&quot;'+esc(gameId)+'&quot;)">เพิ่มช่องข้อมูล</button></div>'+playerIdCard+custom;
+}
+async function setPlayerIdField(gameId,enabled){
+ try{
+  await api('/api/admin/games/'+encodeURIComponent(gameId)+'/player-id-field',{method:'PUT',body:JSON.stringify({enabled})});
+  await manageGameFields(gameId,'รายการช่องข้อมูล');
+  notify(enabled?'เพิ่มช่อง UID / ID ผู้เล่นแล้ว':'ลบช่อง UID / ID ผู้เล่นแล้ว');
+ }catch(error){notify(error.message)}
+}
+async function fieldEditor(gameId,id){
+ let generatedKey='field_'+crypto.randomUUID().replace(/-/g,'').slice(0,16);
+ let x={field_key:generatedKey,label:'',input_type:'text',placeholder:'',required:1,active:1,max_files:1};
+ if(id)x=(await api('/api/admin/games/'+encodeURIComponent(gameId)+'/fields')).fields.find(v=>v.id===id)||x;
+ const selected=t=>x.input_type===t?'selected':'';
+ showModal('<h2>'+(id?'แก้ไขช่องข้อมูล':'เพิ่มช่องข้อมูล')+'</h2><form id="field-form"><input type="hidden" name="field_key" value="'+esc(x.field_key||generatedKey)+'"><div class="field"><label>ชื่อช่องข้อมูล</label><input name="label" required maxlength="80" value="'+esc(x.label)+'" placeholder="เช่น อีเมลบัญชีเกม"></div><div class="field"><label>ประเภทข้อมูล</label><select id="field-input-type" name="input_type" onchange="toggleFieldFileLimit()"><option value="text" '+selected('text')+'>ข้อความ</option><option value="email" '+selected('email')+'>อีเมล</option><option value="url" '+selected('url')+'>ลิงก์</option><option value="number" '+selected('number')+'>ตัวเลข</option><option value="image" '+selected('image')+'>รูปภาพ</option><option value="file" '+selected('file')+'>ไฟล์</option><option value="password" '+selected('password')+'>รหัส</option></select></div><div class="field" id="field-file-limit" style="display:'+(x.input_type==='image'||x.input_type==='file'?'block':'none')+'"><label id="field-file-limit-label">เลือกได้สูงสุดกี่'+(x.input_type==='image'?'รูป':'ไฟล์')+'</label><input name="max_files" type="number" inputmode="numeric" min="1" max="10" step="1" value="'+(Number(x.max_files)||1)+'"><span class="help">กำหนดได้ตั้งแต่ 1–10 '+(x.input_type==='image'?'รูป':'ไฟล์')+' ต่อคำสั่งซื้อ</span></div><div class="field"><label>ข้อความตัวอย่าง</label><input name="placeholder" maxlength="120" value="'+esc(x.placeholder||'')+'" placeholder="ข้อความที่แสดงในช่องกรอก"></div><label class="check-line"><input name="required" type="checkbox" '+(x.required?'checked':'')+'> จำเป็นต้องกรอก</label><button class="btn btn-primary" style="width:100%">บันทึกฟิลด์</button></form>');
+ document.getElementById('field-form').onsubmit=async e=>{
+  e.preventDefault();const f=new FormData(e.target),type=String(f.get('input_type')||'text'),maxFiles=['image','file'].includes(type)?Math.max(1,Math.min(10,Number(f.get('max_files'))||1)):1;
+  try{
+   await api('/api/admin/games/'+encodeURIComponent(gameId)+'/fields'+(id?'/'+id:''),{method:id?'PUT':'POST',body:JSON.stringify({field_key:f.get('field_key'),label:f.get('label'),input_type:type,max_files:maxFiles,placeholder:f.get('placeholder'),required:!!f.get('required')})});
+   closeModal();await manageGameFields(gameId,'รายการช่องข้อมูล');notify('บันทึกช่องข้อมูลแล้ว');
+  }catch(error){notify(error.message)}
+ };
+}
+function toggleFieldFileLimit(){
+ const type=document.getElementById('field-input-type')?.value,wrap=document.getElementById('field-file-limit'),label=document.getElementById('field-file-limit-label');
+ if(!wrap)return;
+ const media=type==='image'||type==='file';wrap.style.display=media?'block':'none';
+ if(label)label.textContent='เลือกได้สูงสุดกี่'+(type==='image'?'รูป':'ไฟล์');
+}
 async function deleteGameField(gameId,id){try{await api('/api/admin/games/'+encodeURIComponent(gameId)+'/fields/'+encodeURIComponent(id),{method:'DELETE'});manageGameFields(gameId,'รายการช่องข้อมูล');notify('ลบช่องข้อมูลแล้ว')}catch(e){notify(e.message)}}
 async function loadAdminMembers(){
  const box=document.getElementById('admin-members-list');if(!box)return;
