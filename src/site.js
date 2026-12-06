@@ -227,7 +227,7 @@ async function openOrderPayment(id){
  try{
   const [d,payment]=await Promise.all([api('/api/orders/'+encodeURIComponent(id)),getPublicPaymentSettings()]);
   const o=d.order;
-  const dynamicQr=payment.promptpay_id?'<div id="qr-area" style="text-align:center;margin:15px 0"><button class="btn btn-soft" onclick="loadOrderQR(&quot;'+esc(o.id)+'&quot;)"><i class="fa-solid fa-qrcode"></i> สร้าง QR พร้อมเพย์ตามยอด</button></div>':'';
+  const dynamicQr=payment.dynamic_promptpay_enabled?'<div id="qr-area" style="text-align:center;margin:15px 0"><button class="btn btn-soft" onclick="loadOrderQR(&quot;'+esc(o.id)+'&quot;)"><i class="fa-solid fa-qrcode"></i> สร้าง QR พร้อมเพย์ตามยอด</button></div>':'';
   showModal('<h2>คำสั่งซื้อ '+esc(o.order_no)+'</h2><p class="modal-desc">'+esc(o.game_name_snapshot)+' · '+esc(o.package_name_snapshot)+'</p><div class="notice-box">ยอดชำระ <strong>'+money(o.total_satang)+'</strong><br>สถานะ: '+esc(statusText(o.order_status))+'</div>'+renderPaymentMethods(payment)+dynamicQr+'<div class="field"><label>แนบสลิปการโอนเงิน</label><input id="slip-file" type="file" accept="image/png,image/jpeg,image/webp"></div><button class="btn btn-primary" style="width:100%" onclick="uploadSlip(&quot;'+esc(o.id)+'&quot;)"><i class="fa-solid fa-cloud-arrow-up"></i> ส่งสลิปให้แอดมินตรวจสอบ</button><p class="help" style="margin-top:10px">รองรับ JPG, PNG, WEBP ขนาดไม่เกิน 5 MB</p>');
  }catch(e){notify(e.message)}
 }
@@ -296,7 +296,7 @@ async function createWalletDeposit(){
 }
 async function openWalletDeposit(id){
  const payment=await getPublicPaymentSettings();
- const dynamicQr=payment.promptpay_id?'<div id="wallet-qr" style="text-align:center;margin:12px 0"><button class="btn btn-soft" onclick="loadWalletQR(&quot;'+esc(id)+'&quot;)"><i class="fa-solid fa-qrcode"></i> สร้าง QR พร้อมเพย์ตามยอด</button></div>':'';
+ const dynamicQr=payment.dynamic_promptpay_enabled?'<div id="wallet-qr" style="text-align:center;margin:12px 0"><button class="btn btn-soft" onclick="loadWalletQR(&quot;'+esc(id)+'&quot;)"><i class="fa-solid fa-qrcode"></i> สร้าง QR พร้อมเพย์ตามยอด</button></div>':'';
  showModal('<h2>เติมเครดิต</h2><p class="modal-desc">เลือกช่องทางชำระเงิน โอนตามจำนวนที่ต้องการเติม แล้วแนบสลิป</p>'+renderPaymentMethods(payment)+dynamicQr+'<div class="field"><label>แนบสลิป</label><input id="wallet-slip" type="file" accept="image/png,image/jpeg,image/webp"></div><button class="btn btn-primary" style="width:100%" onclick="uploadWalletSlip(&quot;'+esc(id)+'&quot;)">ส่งสลิปให้แอดมินตรวจสอบ</button>');
 }
 async function loadWalletQR(id){
