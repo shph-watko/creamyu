@@ -7,6 +7,91 @@ const PASSWORD_ITERATIONS = 100000;
 const MAX_SLIP_BYTES = 5 * 1024 * 1024;
 const MAX_ANNOUNCEMENT_FILE_BYTES = 20 * 1024 * 1024;
 const PAYMENT_BANK_CODES = new Set(["BBL","KTB","BAY","KBANK","KKP","CIMBT","TISCO","TTB","SCB","BAAC","UOB","GSB","GHB","IBANK","SME","EXIM","LH","THAICREDIT","BOCT","MEGA","ICBCT","SCBT","SMTB","IOB","BNP","BOFA","JPMC","CITI","RHB","DB","HSBC","MIZUHO","OCBC","SMBC"]);
+const ADMIN_PERMISSION_KEYS = new Set(["dashboard.view","orders.view","orders.view_sensitive","orders.review_payment","orders.fulfill","orders.fulfill_24term","orders.delete","orders.refund","orders.sync_24term","games.view","games.create","games.edit","games.delete","games.packages.view","games.packages.manage","games.fields.view","games.fields.manage","games.import_24term","pages.view","pages.edit","settings.view","settings.edit","settings.brand","members.view","members.restrict","members.credit","appeals.view","appeals.review","wallet.view","wallet.review","wallet.delete","agents.view","agents.manage","banners.view","banners.create","banners.edit","banners.delete","announcements.view","announcements.create","announcements.edit","announcements.delete","announcements.attachments","assets.upload","notifications.view","notifications.send","notifications.campaigns","notifications.campaigns_delete","reports.view"]);
+function parseAdminPermissions(value) {
+  try {
+    const parsed=Array.isArray(value)?value:JSON.parse(String(value||"[]"));
+    return Array.isArray(parsed)?Array.from(new Set(parsed.filter(key=>ADMIN_PERMISSION_KEYS.has(key)))):[];
+  } catch { return []; }
+}
+function validateAdminPermissions(value) {
+  if(!Array.isArray(value)) throw new HttpError("กรุณาเลือกสิทธิ์ให้แอดมิน");
+  const selected=Array.from(new Set(value.map(x=>String(x||"")).filter(x=>ADMIN_PERMISSION_KEYS.has(x))));
+  if(!selected.length) throw new HttpError("กรุณาเลือกสิทธิ์อย่างน้อย 1 รายการ");
+  return selected;
+}
+function isStoreOwner(user) { return !!(user&&user.role==="admin"&&Number(user.is_owner)===1); }
+function hasAdminPermission(user,key) {
+  return isStoreOwner(user)||parseAdminPermissions(user?.admin_permissions_json||user?.admin_permissions).includes(key);
+}
+function adminApiPermission(path,method) {
+  if(path==="/api/admin/access"&&method==="GET")return null;
+  if(path==="/api/admin/management"||path.startsWith("/api/admin/management/"))return "@owner";
+  if(path==="/api/admin/create-admin/status"||path==="/api/admin/users/admin")return "@legacy";
+  if(path==="/api/admin/brand-logo"&&method==="POST")return "settings.brand";
+  if(path==="/api/admin/uploads/images"&&method==="POST")return "assets.upload";
+  if(path==="/api/admin/overview"&&method==="GET")return "dashboard.view";
+  if(path==="/api/admin/orders"&&method==="GET")return "orders.view";
+  if(/^\/api\/admin\/orders\/[^/]+$/.test(path)&&method==="DELETE")return "orders.delete";
+  if(/^\/api\/admin\/orders\/[^/]+\/slip$/.test(path)&&method==="GET")return "orders.view_sensitive";
+  if(/^\/api\/admin\/orders\/[^/]+\/payment$/.test(path)&&method==="PATCH")return "orders.review_payment";
+  if(/^\/api\/admin\/orders\/[^/]+\/fulfillment$/.test(path)&&method==="PATCH")return "orders.fulfill";
+  if(/^\/api\/admin\/orders\/[^/]+\/24term(?:\/status)?$/.test(path)&&method==="POST")return "orders.fulfill_24term";
+  if(/^\/api\/admin\/orders\/[^/]+\/player-data$/.test(path)&&method==="GET")return "orders.view_sensitive";
+  if(/^\/api\/admin\/orders\/[^/]+\/refund$/.test(path)&&method==="POST")return "orders.refund";
+  if(path==="/api/admin/24term/sync"&&method==="POST")return "orders.sync_24term";
+  if(path==="/api/admin/games"&&method==="GET")return "games.view";
+  if(path==="/api/admin/games"&&method==="POST")return "games.create";
+  if(/^\/api\/admin\/games\/[^/]+$/.test(path)&&method==="PUT")return "games.edit";
+  if(/^\/api\/admin\/games\/[^/]+$/.test(path)&&method==="DELETE")return "games.delete";
+  if(/^\/api\/admin\/games\/[^/]+\/packages$/.test(path)&&method==="GET")return "games.packages.view";
+  if(/^\/api\/admin\/games\/[^/]+\/packages(?:\/[^/]+)?$/.test(path)&&["POST","PUT","DELETE"].includes(method))return "games.packages.manage";
+  if(/^\/api\/admin\/games\/[^/]+\/packages\/reorder$/.test(path)&&method==="PATCH")return "games.packages.manage";
+  if(/^\/api\/admin\/games\/[^/]+\/fields$/.test(path)&&method==="GET")return "games.fields.view";
+  if(/^\/api\/admin\/games\/[^/]+\/fields$/.test(path)&&method==="POST")return "games.fields.manage";
+  if(/^\/api\/admin\/games\/[^/]+\/fields\/[^/]+$/.test(path)&&["PUT","DELETE"].includes(method))return "games.fields.manage";
+  if(path==="/api/admin/integrations/24term/products"&&method==="GET")return "games.import_24term";
+  if(path==="/api/admin/integrations/24term/products/detail"&&method==="GET")return "games.import_24term";
+  if(path==="/api/admin/pages"&&method==="GET")return "pages.view";
+  if(/^\/api\/admin\/pages\/(terms|privacy)$/.test(path)&&method==="PUT")return "pages.edit";
+  if(path==="/api/admin/settings"&&method==="GET")return "settings.view";
+  if(path==="/api/admin/settings"&&method==="PUT")return "settings.edit";
+  if(path==="/api/admin/users"&&method==="GET")return "members.view";
+  if(/^\/api\/admin\/users\/[^/]+\/restriction$/.test(path)&&method==="POST")return "members.restrict";
+  if(/^\/api\/admin\/users\/[^/]+\/credit$/.test(path)&&method==="POST")return "members.credit";
+  if(path==="/api/admin/ban-appeals"&&method==="GET")return "appeals.view";
+  if(/^\/api\/admin\/ban-appeals\/[^/]+$/.test(path)&&["PATCH","DELETE"].includes(method))return "appeals.review";
+  if(path==="/api/admin/wallet/deposits"&&method==="GET")return "wallet.view";
+  if(/^\/api\/admin\/wallet\/deposits\/[^/]+\/slip$/.test(path)&&method==="GET")return "wallet.view";
+  if(/^\/api\/admin\/wallet\/deposits\/[^/]+$/.test(path)&&method==="DELETE")return "wallet.delete";
+  if(/^\/api\/admin\/wallet\/deposits\/[^/]+$/.test(path)&&method==="PATCH")return "wallet.review";
+  if(path==="/api/admin/agents"&&method==="GET")return "agents.view";
+  if(/^\/api\/admin\/agents\/[^/]+$/.test(path)&&method==="PATCH")return "agents.manage";
+  if(path==="/api/admin/banners"&&method==="GET")return "banners.view";
+  if(path==="/api/admin/banners"&&method==="POST")return "banners.create";
+  if(/^\/api\/admin\/banners\/[^/]+$/.test(path)&&method==="PUT")return "banners.edit";
+  if(/^\/api\/admin\/banners\/[^/]+$/.test(path)&&method==="DELETE")return "banners.delete";
+  if(path==="/api/admin/announcements"&&method==="GET")return "announcements.view";
+  if(path==="/api/admin/announcements"&&method==="POST")return "announcements.create";
+  if(/^\/api\/admin\/announcements\/[^/]+$/.test(path)&&method==="GET")return "announcements.view";
+  if(/^\/api\/admin\/announcements\/[^/]+$/.test(path)&&method==="PUT")return "announcements.edit";
+  if(/^\/api\/admin\/announcements\/[^/]+$/.test(path)&&method==="DELETE")return "announcements.delete";
+  if(/^\/api\/admin\/announcements\/[^/]+\/attachments$/.test(path)&&method==="POST")return "announcements.attachments";
+  if(/^\/api\/admin\/announcements\/[^/]+\/attachments\/[^/]+$/.test(path)&&method==="DELETE")return "announcements.attachments";
+  if(path==="/api/admin/reports"&&method==="GET")return "reports.view";
+  if(path==="/api/admin/notification-campaigns"&&method==="GET")return "notifications.campaigns";
+  if(/^\/api\/admin\/notification-campaigns\/[^/]+$/.test(path)&&method==="DELETE")return "notifications.campaigns_delete";
+  if(path==="/api/admin/notifications/send"&&method==="POST")return "notifications.send";
+  if(path==="/api/admin/notifications"&&method==="GET")return "notifications.view";
+  if(/^\/api\/admin\/notifications\/[^/]+\/read$/.test(path)&&method==="POST")return "notifications.view";
+  return "@owner";
+}
+function enforceAdminApiPermission(admin,path,method) {
+  const required=adminApiPermission(path,method);
+  if(required==="@legacy")throw new HttpError("การสร้างแอดมินแบบเดิมถูกปิดแล้ว กรุณาใช้เมนูจัดการแอดมิน",410);
+  if(required==="@owner"&&!isStoreOwner(admin))throw new HttpError("เฉพาะเจ้าของร้านเท่านั้นที่ดำเนินการนี้ได้",403);
+  if(required&&!required.startsWith("@")&&!hasAdminPermission(admin,required))throw new HttpError("บัญชีนี้ไม่ได้รับสิทธิ์สำหรับรายการนี้",403);
+}
 const enc = new TextEncoder();
 
 class HttpError extends Error {
@@ -79,7 +164,7 @@ async function currentUser(request, env) {
   const token = getCookie(request, SESSION_COOKIE);
   if (!token) return null;
   const u=await env.DB.prepare(
-    "SELECT u.id,u.username,u.email,u.email_verified_at,u.role,u.agent_status,u.agent_suspended_until,u.agent_suspension_reason,u.agent_suspension_image_url,u.agent_revoked_reason,u.agent_revoked_image_url,u.agent_action_at,u.account_status,u.suspended_until,u.restriction_reason,u.restriction_image_url,u.restricted_at,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') LIMIT 1"
+    "SELECT u.id,u.username,u.email,u.email_verified_at,u.role,u.agent_status,u.agent_suspended_until,u.agent_suspension_reason,u.agent_suspension_image_url,u.agent_revoked_reason,u.agent_revoked_image_url,u.agent_action_at,u.account_status,u.suspended_until,u.restriction_reason,u.restriction_image_url,u.restricted_at,u.is_owner,u.admin_permissions_json,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now') LIMIT 1"
   ).bind(await digest(token)).first();
   if(!u)return null;
   if(u.account_status==="suspended"&&u.suspended_until){
@@ -101,7 +186,7 @@ function exposeUser(u) {
     agent_revoked_reason:u.agent_revoked_reason||null,agent_revoked_image_url:u.agent_revoked_image_url||null,
     account_status:u.account_status||"active",suspended_until:u.suspended_until||null,
     restriction_reason:u.restriction_reason||null,restriction_image_url:u.restriction_image_url||null,
-    created_at:u.created_at
+    created_at:u.created_at,is_owner:isStoreOwner(u),admin_permissions:parseAdminPermissions(u.admin_permissions_json)
   };
 }
 function isActiveAgent(user){return !!(user&&user.agent_status==="approved"&&!user.agent_suspended_until);}
@@ -114,6 +199,10 @@ async function adminRequired(request, env) {
   const u = await userRequired(request, env);
   if (u.role !== "admin") throw new HttpError("บัญชีนี้ไม่มีสิทธิ์ใช้งานส่วนนี้", 403);
   return u;
+}
+function requireStoreOwner(user) {
+  if(!isStoreOwner(user)) throw new HttpError("เฉพาะเจ้าของร้านเท่านั้นที่ดำเนินการนี้ได้",403);
+  return user;
 }
 function checkOrigin(request) {
   if (!["POST","PUT","PATCH","DELETE"].includes(request.method)) return;
@@ -1770,38 +1859,58 @@ async function api(request, env, ctx) {
     const username = usernameCheck(b.username), password = String(b.password || "");
     validatePassword(password,12);
     const uid = await createUser(env,{username,password,role:"admin"});
+    await env.DB.prepare("UPDATE users SET is_owner=1,admin_permissions_json='[]' WHERE id=?").bind(uid).run();
     await audit(env,uid,"admin.bootstrap","user",uid);
     return json({success:true},201,{"set-cookie":await createSession(request,env,uid)});
   }
 
   if (path.startsWith("/api/admin/")) {
     const admin = await adminRequired(request,env);
-
-    if (path === "/api/admin/create-admin/status" && method === "GET") {
-      const linkState=await env.DB.prepare("SELECT value FROM site_settings WHERE key='admin_creation_link_used'").first();
-      return json({success:true,used:!linkState||linkState.value!=="0"});
+    if(path==="/api/admin/access"&&method==="GET"){
+      return json({success:true,is_owner:isStoreOwner(admin),permissions:isStoreOwner(admin)?Array.from(ADMIN_PERMISSION_KEYS):parseAdminPermissions(admin.admin_permissions_json)});
     }
-    if (path === "/api/admin/users/admin" && method === "POST") {
-      const b=await readJson(request),username=usernameCheck(b.username),password=String(b.password||""),confirm=String(b.confirm||""),email=emailCheck(b.email);
-      validatePassword(password);
-      if(password!==confirm)throw new HttpError("รหัสผ่านและการยืนยันไม่ตรงกัน");
-      if(b.accept_terms!==true||b.accept_privacy!==true)throw new HttpError("กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัว");
-      const terms=await pageData(env,"terms"),privacy=await pageData(env,"privacy");
-      const uid=randomId(),pwd=await passwordHash(password),auditId=randomId();
-      try{
-        const results=await env.DB.batch([
-          env.DB.prepare("UPDATE site_settings SET value='1',updated_by=?,updated_at=datetime('now') WHERE key='admin_creation_link_used' AND value='0'").bind(admin.id),
-          env.DB.prepare("INSERT INTO users(id,username,email,password_hash,password_salt,google_sub,role,accepted_terms_version,accepted_privacy_version,accepted_at) SELECT ?,?,?,?,?,NULL,'admin',?,?,datetime('now') WHERE changes()=1").bind(uid,username,email,pwd.hash,pwd.salt,terms?terms.version:"1.0",privacy?privacy.version:"1.0"),
-          env.DB.prepare("INSERT OR IGNORE INTO wallets(user_id,balance_satang) SELECT ?,0 WHERE changes()=1").bind(uid),
-          env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,details_json) SELECT ?,?,'admin.user.create','user',?,? WHERE changes()=1").bind(auditId,admin.id,uid,JSON.stringify({username,email,one_time_link:true}))
-        ]);
-        if(!results[0]?.meta?.changes||!results[1]?.meta?.changes)throw new HttpError("ลิงก์เพิ่มผู้ดูแลระบบนี้ถูกใช้งานไปแล้ว",410);
-        return json({success:true,user:{id:uid,username,email,role:"admin"},link_used:true},201);
-      }catch(error){
-        if(error instanceof HttpError)throw error;
-        if(String(error.message).includes("UNIQUE"))throw new HttpError("ชื่อผู้ใช้หรืออีเมลนี้ถูกใช้งานแล้ว");
-        throw error;
+    if(path.startsWith("/api/admin/management/")||path==="/api/admin/management")requireStoreOwner(admin);
+    else enforceAdminApiPermission(admin,path,method);
+if(path==="/api/admin/management"&&method==="GET"){
+      const [admins,invites]=await Promise.all([
+        env.DB.prepare("SELECT id,username,email,created_at,is_owner,admin_permissions_json FROM users WHERE role='admin' ORDER BY is_owner DESC,created_at,id").all(),
+        env.DB.prepare("SELECT i.id,i.created_at,i.expires_at,i.used_at,i.revoked_at,u.username AS created_by_username,CASE WHEN i.revoked_at IS NOT NULL THEN 'revoked' WHEN i.used_at IS NOT NULL THEN 'used' WHEN i.expires_at<=datetime('now') THEN 'expired' ELSE 'pending' END AS status FROM admin_invites i LEFT JOIN users u ON u.id=i.created_by ORDER BY i.created_at DESC LIMIT 30").all()
+      ]);
+      return json({success:true,admins:(admins.results||[]).map(x=>({...x,is_owner:!!x.is_owner,permissions:parseAdminPermissions(x.admin_permissions_json)})),invites:invites.results||[]});
+    }
+    if(path==="/api/admin/management/invites"&&method==="POST"){
+      const b=await readJson(request),permissions=validateAdminPermissions(b.permissions),id=randomId(),token=randomToken(),tokenHash=await digest(token);
+      const expiresAt=new Date(Date.now()+24*60*60*1000).toISOString().replace("T"," ").replace(/\.\d{3}Z$/,"");
+      await env.DB.prepare("INSERT INTO admin_invites(id,token_hash,created_by,permissions_json,expires_at) VALUES(?,?,?,?,?)").bind(id,tokenHash,admin.id,JSON.stringify(permissions),expiresAt).run();
+      await audit(env,admin.id,"admin.invite.create","admin_invite",id,{expires_at:expiresAt,permissions});
+      return json({success:true,invite:{id,url:new URL("/admin/invite/"+token,request.url).toString(),expires_at:expiresAt,permissions}},201);
+    }
+    const adminInviteRevoke=path.match(/^\/api\/admin\/management\/invites\/([^/]+)$/);
+    if(adminInviteRevoke&&method==="DELETE"){
+      const id=decodeURIComponent(adminInviteRevoke[1]);
+      const result=await env.DB.prepare("UPDATE admin_invites SET revoked_at=datetime('now') WHERE id=? AND used_at IS NULL AND revoked_at IS NULL AND expires_at>datetime('now')").bind(id).run();
+      if(!result.meta.changes)throw new HttpError("ลิงก์นี้ถูกใช้แล้ว หมดอายุ หรือถูกยกเลิกไปแล้ว",409);
+      await audit(env,admin.id,"admin.invite.revoke","admin_invite",id);
+      return json({success:true});
+    }
+    const managedAdmin=path.match(/^\/api\/admin\/management\/admins\/([^/]+)$/);
+    if(managedAdmin&&method==="PATCH"){
+      const id=decodeURIComponent(managedAdmin[1]),body=await readJson(request);
+      const target=await env.DB.prepare("SELECT id,username,is_owner FROM users WHERE id=? AND role='admin'").bind(id).first();
+      if(!target)throw new HttpError("ไม่พบบัญชีแอดมิน",404);
+      if(Number(target.is_owner)===1)throw new HttpError("ไม่สามารถแก้ไขหรือลดสิทธิ์เจ้าของร้านได้",403);
+      if(body.action==="demote"){
+        const result=await env.DB.prepare("UPDATE users SET role='customer',is_owner=0,admin_permissions_json='[]',updated_at=datetime('now') WHERE id=? AND role='admin' AND is_owner=0").bind(id).run();
+        if(!result.meta.changes)throw new HttpError("ไม่สามารถถอดสิทธิ์แอดมินได้",409);
+        await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(id).run();
+        await audit(env,admin.id,"admin.demote","user",id,{username:target.username});
+        return json({success:true,demoted:true});
       }
+      const permissions=validateAdminPermissions(body.permissions);
+      const result=await env.DB.prepare("UPDATE users SET admin_permissions_json=?,updated_at=datetime('now') WHERE id=? AND role='admin' AND is_owner=0").bind(JSON.stringify(permissions),id).run();
+      if(!result.meta.changes)throw new HttpError("ไม่สามารถแก้ไขสิทธิ์แอดมินได้",409);
+      await audit(env,admin.id,"admin.permissions.update","user",id,{username:target.username,permissions});
+      return json({success:true,permissions});
     }
 
     if (path === "/api/admin/brand-logo" && method === "POST") {
@@ -2625,15 +2734,7 @@ export default {
           }
         });
       }
-      if(url.pathname==="/admin/create-admin"&&["GET","HEAD"].includes(request.method)){
-        const actor=await currentUser(request,env);
-        const headers={"content-type":"text/html; charset=utf-8","cache-control":"no-store","vary":"Cookie","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin","content-security-policy":"default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src 'self' https://cdnjs.cloudflare.com; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'"};
-        if(!actor)return new Response('<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>กรุณาเข้าสู่ระบบ</title><body style="font-family:Arial,Tahoma,sans-serif;background:#fff8fc;color:#30283a;padding:32px;text-align:center"><h2>กรุณาเข้าสู่ระบบผู้ดูแลก่อน</h2><a href="/signin">ไปหน้าเข้าสู่ระบบ</a></body></html>',{status:401,headers});
-        if(actor.role!=="admin")return new Response('<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ไม่มีสิทธิ์เข้าถึง</title><body style="font-family:Arial,Tahoma,sans-serif;background:#fff8fc;color:#30283a;padding:32px;text-align:center"><h2>บัญชีนี้ไม่มีสิทธิ์เข้าถึงหน้านี้</h2><a href="/">กลับหน้าแรก</a></body></html>',{status:403,headers});
-        const linkState=await env.DB.prepare("SELECT value FROM site_settings WHERE key='admin_creation_link_used'").first();
-        if(!linkState||linkState.value!=="0")return new Response('<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>ลิงก์ถูกใช้แล้ว</title><body style="font-family:Arial,Tahoma,sans-serif;background:#fff8fc;color:#30283a;padding:32px;text-align:center"><h2>ลิงก์เพิ่มผู้ดูแลระบบถูกใช้งานแล้ว</h2><p>หน้านี้ใช้สร้างบัญชีได้เพียงครั้งเดียว และไม่สามารถเปิดใช้งานซ้ำได้</p><a href="/admin">กลับไปหน้าจัดการร้านค้า</a></body></html>',{status:410,headers});
-        return new Response(request.method==="HEAD"?null:adminCreatePage(),{headers});
-      }
+      if(url.pathname==="/admin/create-admin"&&["GET","HEAD"].includes(request.method))return Response.redirect(new URL("/admin",request.url),302);
       if(url.pathname==="/admin/brand-logo"&&["GET","HEAD"].includes(request.method)){
         const headers={"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin","content-security-policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; base-uri 'self'; form-action 'self'"};
         return new Response(request.method==="HEAD"?null:brandLogoUploadPage(),{headers});
