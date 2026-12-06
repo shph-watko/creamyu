@@ -1054,15 +1054,19 @@ async function loadNotificationCampaigns(){
  }catch(error){box.textContent="ไม่สามารถโหลดประวัติการส่งได้";}
 }
 function resendNotificationCampaign(id){
- showModal('<h2>ยืนยันส่งประกาศอีกครั้ง</h2><p class="modal-desc">ระบบจะส่งประกาศนี้ผ่าน Web Push ไปยังอุปกรณ์ของสมาชิกที่เปิดรับการแจ้งเตือนอีกครั้ง โดยจะไม่ส่งอีเมลซ้ำ และจะบันทึกเป็นรายการใหม่ในประวัติการส่ง</p><div style="display:flex;gap:8px"><button class="btn btn-outline" style="flex:1" onclick="closeModal()">ยกเลิก</button><button id="confirm-resend-campaign" class="btn btn-primary" style="flex:1" onclick="confirmResendNotificationCampaign(&quot;'+esc(id)+'&quot;)">ยืนยันส่งอีกครั้ง</button></div>');
+ showModal('<h2>ส่งประกาศอีกครั้ง</h2><p class="modal-desc">เลือกช่องทางที่ต้องการส่งประกาศนี้ สามารถเลือกได้หนึ่งช่องทางหรือทั้งสองช่องทาง</p><div style="display:grid;gap:12px;margin:18px 0"><label class="check-line"><input type="checkbox" id="resend-campaign-push"><span><strong>ส่ง Web Push</strong><small style="display:block;color:var(--muted);font-size:12px">ส่งไปยังอุปกรณ์ของสมาชิกที่เปิดรับการแจ้งเตือน</small></span></label><label class="check-line"><input type="checkbox" id="resend-campaign-email"><span><strong>ส่งอีเมล</strong><small style="display:block;color:var(--muted);font-size:12px">ส่งไปยังสมาชิกที่ยืนยันอีเมลแล้ว</small></span></label></div><div style="display:flex;gap:8px"><button class="btn btn-outline" style="flex:1" onclick="closeModal()">ยกเลิก</button><button id="confirm-resend-campaign" class="btn btn-primary" style="flex:1" onclick="confirmResendNotificationCampaign(&quot;'+esc(id)+'&quot;)">ยืนยันส่งอีกครั้ง</button></div>');
 }
 async function confirmResendNotificationCampaign(id){
  const button=document.getElementById("confirm-resend-campaign");
+ const push=document.getElementById("resend-campaign-push")?.checked===true;
+ const email=document.getElementById("resend-campaign-email")?.checked===true;
+ if(!push&&!email){notify("กรุณาเลือกช่องทางส่งประกาศอย่างน้อยหนึ่งช่องทาง");return;}
  if(button)button.disabled=true;
  try{
-  const result=await api("/api/admin/notification-campaigns/"+encodeURIComponent(id)+"/resend",{method:"POST",body:"{}"});
+  const result=await api("/api/admin/notification-campaigns/"+encodeURIComponent(id)+"/resend",{method:"POST",body:JSON.stringify({send_push:push,send_email:email})});
   closeModal();
-  notify("ส่งคำขอส่งประกาศอีกครั้งแล้ว","กำลังส่ง Web Push");
+  const channels=[push?"Web Push":"",email?"อีเมล":""].filter(Boolean).join(" และ ");
+  notify("ส่งคำขอประกาศอีกครั้งผ่าน "+channels+" แล้ว","กำลังดำเนินการ");
   loadNotificationCampaigns();
  }catch(error){
   if(button)button.disabled=false;
