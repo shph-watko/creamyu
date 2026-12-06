@@ -327,11 +327,11 @@ async function loadPublicSettings(){
  }catch{}
 }
 async function loadAllGames(){try{const d=await api('/api/games?all=1');state.games=d.games||[];document.getElementById('game-grid').innerHTML=gameCards(state.games)}catch{notify('ไม่สามารถโหลดรายการเกมได้')}}
-let gamePackageCountries=[],gamePackageRows=[],selectedGameCountryId='';
+let gamePackageCountries=[],gamePackageRows=[],selectedGameCountryId='',gamePackageIsAgent=false;
 async function openGame(id){
  try{
   const d=await api('/api/games/'+encodeURIComponent(id));
-  state.selectedGame=d.game;gamePackageCountries=d.countries||[];gamePackageRows=d.packages||[];
+  state.selectedGame=d.game;gamePackageCountries=d.countries||[];gamePackageRows=d.packages||[];gamePackageIsAgent=!!d.is_agent;
   selectedGameCountryId=gamePackageCountries[0]?.id||'';
   showModal('<h2>'+esc(d.game.name)+'</h2><p class="modal-desc">เลือกประเทศ / เซิร์ฟเวอร์ แล้วเลือกแพ็กเกจที่ต้องการเติม</p><div id="game-country-tabs" class="country-tabs" role="tablist" aria-label="เลือกประเทศ"></div><div id="package-list"></div>');
   renderGamePackageCountries(d.is_agent);
@@ -347,7 +347,7 @@ function renderGamePackageCountries(isAgent){
 function selectGameCountry(countryId){
  if(!gamePackageCountries.some(c=>c.id===countryId))return;
  selectedGameCountryId=countryId;
- renderGamePackageCountries(!!state.selectedGame?.is_agent);
+ renderGamePackageCountries(gamePackageIsAgent);
 }
 function updatePlayerFileLabel(input){
  const key=input.dataset.playerField,files=Array.from(input.files||[]),max=Number(input.dataset.maxFiles)||1,box=document.getElementById('player-file-count-'+key);
