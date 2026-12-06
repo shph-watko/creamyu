@@ -195,7 +195,20 @@ const state={user:null,games:[],selectedGame:null,selectedPackage:null,activeAdm
 const app=document.getElementById('app');
 const money=n=>(Number(n||0)/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2})+' บาท';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function api(path,opt={}){const headers=opt.headers||{};if(opt.body&&!(opt.body instanceof FormData))headers['Content-Type']='application/json';const res=await fetch(path,{...opt,headers,credentials:'same-origin'});let data={};try{data=await res.json()}catch{}if(!res.ok||data.success===false)throw new Error(data.message||'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง');return data}
+async function api(path,opt={}){
+ const headers={...(opt.headers||{})};
+ if(opt.body&&!(opt.body instanceof FormData))headers['Content-Type']='application/json';
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000);
+ try{
+  const res=await fetch(path,{...opt,headers,credentials:'same-origin',signal:controller.signal});
+  let data={};try{data=await res.json()}catch{}
+  if(!res.ok||data.success===false)throw new Error(data.message||'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง');
+  return data;
+ }catch(error){
+  if(error?.name==='AbortError')throw new Error('เซิร์ฟเวอร์ตอบสนองช้าเกินไป กรุณาลองใหม่อีกครั้ง');
+  throw error;
+ }finally{clearTimeout(timeout)}
+}
 function notify(message,title='แจ้งเตือน'){document.getElementById('toast-title').textContent=title;document.getElementById('toast-message').textContent=message;document.getElementById('toast').classList.add('show')}
 function hideToast(){document.getElementById('toast').classList.remove('show')}
 function closeModal(){document.getElementById('modal-root').classList.remove('show')}
@@ -204,11 +217,42 @@ function go(page,params={}){history.pushState({page,params},'',page==='home'?'/'
 window.onpopstate=()=>{const p=location.pathname;render(p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':p==='/ban-appeal'?'ban-appeal':'home')};
 async function init(){
  document.getElementById('year').textContent=new Date().getFullYear();
- try{state.config=await api('/api/config');state.user=state.config.user||null;state.games=(await api('/api/games')).games||[]}catch(e){}
- updateNav();
- setupPwaNotifications();
  const p=location.pathname;
- render(p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':p==='/ban-appeal'?'ban-appeal':'home');
+ const isHome=p==='/'||p==='';
+ const page=p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':p==='/ban-appeal'?'ban-appeal':'home';
+
+ // Render the public homepage immediately; API requests must never hold the entire page hostage.
+ updateNav();
+ if(isHome)render('home');
+
+ const [configResult,gamesResult]=await Promise.allSettled([
+  api('/api/config'),
+  api('/api/games')
+ ]);
+ if(configResult.status==='fulfilled'){
+  state.config=configResult.value||{};
+  state.user=state.config.user||null;
+ }else{
+  state.config=state.config||{};
+ }
+ if(gamesResult.status==='fulfilled'){
+  state.games=gamesResult.value?.games||[];
+ }else{
+  state.games=[];
+ }
+ updateNav();
+
+ if(isHome){
+  const grid=document.getElementById('game-grid');
+  if(grid){
+   if(gamesResult.status==='fulfilled')filterHomeGames();
+   else grid.innerHTML='<div class="empty" style="grid-column:1/-1"><i class="fa-solid fa-triangle-exclamation"></i><div>ไม่สามารถโหลดรายการเกมได้</div><button class="btn btn-soft" style="margin-top:10px" onclick="retryHomeGames()"><i class="fa-solid fa-rotate-right"></i> ลองอีกครั้ง</button></div>';
+  }
+ }else{
+  render(page);
+ }
+
+ setupPwaNotifications();
  const currentUrl=new URL(location.href),oauthError=currentUrl.searchParams.get('oauth_error'),connected=currentUrl.searchParams.get('connected'),oauthSuccess=currentUrl.searchParams.get('oauth')==='success';
  if(oauthError){notify(oauthError);currentUrl.searchParams.delete('oauth_error');history.replaceState(history.state,'',currentUrl.pathname+currentUrl.search+currentUrl.hash)}
  else if(connected){const labels={facebook:'Facebook',discord:'Discord',line:'LINE',x:'X',tiktok:'TikTok',steam:'Steam',roblox:'Roblox'};notify('เชื่อมต่อ '+(labels[connected]||connected)+' สำเร็จ');currentUrl.searchParams.delete('connected');history.replaceState(history.state,'',currentUrl.pathname+currentUrl.search+currentUrl.hash)}
@@ -238,6 +282,17 @@ function gameCards(games){if(!games.length)return '<div class="empty" style="gri
  if(!query){grid.innerHTML=gameCards(games);return;}
  const filtered=games.filter(game=>[game.name,game.description].some(value=>String(value||"").toLocaleLowerCase().includes(query)));
  grid.innerHTML=filtered.length?gameCards(filtered):'<div class="empty" style="grid-column:1/-1"><i class="fa-solid fa-magnifying-glass"></i><div>ไม่พบเกมที่ค้นหา “'+esc(input.value.trim())+'”</div><small>ลองตรวจสอบคำค้นหาอีกครั้ง</small></div>';
+}
+async function retryHomeGames(){
+ const grid=document.getElementById('game-grid');
+ if(grid)grid.innerHTML='<div class="empty" style="grid-column:1/-1">กำลังโหลดรายการเกม...</div>';
+ try{
+  const result=await api('/api/games');
+  state.games=result.games||[];
+  filterHomeGames();
+ }catch(error){
+  if(grid)grid.innerHTML='<div class="empty" style="grid-column:1/-1"><i class="fa-solid fa-triangle-exclamation"></i><div>ยังโหลดรายการเกมไม่ได้</div><small>'+esc(error.message||'กรุณาลองใหม่อีกครั้ง')+'</small><button class="btn btn-soft" style="margin-top:10px" onclick="retryHomeGames()"><i class="fa-solid fa-rotate-right"></i> ลองอีกครั้ง</button></div>';
+ }
 }
 function updateGameCardPreview(){
  const form=document.getElementById("game-form"),box=document.getElementById("game-card-preview");
