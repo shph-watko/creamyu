@@ -274,7 +274,8 @@ function gameCardMarkup(g,preview){
  const description=g.description==="นำเข้าข้อมูลจาก 24Term"?"เลือกแพ็กเกจเพื่อสั่งเติม":(g.description||"เลือกแพ็กเกจเพื่อสั่งเติม");
  return '<article class="game-card card-style-'+style+'" style="border-radius:'+cardRadius+'px"><div class="game-cover" style="height:auto;aspect-ratio:'+ratio+';border-radius:'+imageRadius+'px;background:'+background+'">'+(g.image_url?'<img src="'+esc(g.image_url)+'" alt="'+esc(g.name)+'" style="object-fit:'+fit+';object-position:'+position+'">':'<i class="fa-solid fa-gamepad"></i>')+'</div><h3>'+esc(g.name||"ชื่อเกม")+'</h3><p>'+esc(description)+'</p><div class="game-bottom"><span class="game-tag">'+(g.is_featured?'ยอดนิยม':'เติมเกม')+'</span>'+(preview?'<span class="btn btn-soft">ตัวอย่าง <i class="fa-solid fa-chevron-right"></i></span>':'<button class="btn btn-soft" onclick="openGame(&quot;'+esc(g.id)+'&quot;)">เลือกเกม <i class="fa-solid fa-chevron-right"></i></button>')+'</div></article>';
 }
-function gameCards(games){if(!games.length)return '<div class="empty" style="grid-column:1/-1"><i class="fa-solid fa-gamepad"></i><div>ยังไม่มีรายการเกมที่เปิดให้บริการ</div></div>';return games.map(g=>gameCardMarkup(g,false)).join('')}\nfunction filterHomeGames(){
+function gameCards(games){if(!games.length)return '<div class="empty" style="grid-column:1/-1"><i class="fa-solid fa-gamepad"></i><div>ยังไม่มีรายการเกมที่เปิดให้บริการ</div></div>';return games.map(g=>gameCardMarkup(g,false)).join('')}
+function filterHomeGames(){
  const input=document.getElementById("game-search-input"),grid=document.getElementById("game-grid");
  if(!input||!grid)return;
  const query=input.value.trim().toLocaleLowerCase();
