@@ -419,6 +419,12 @@ async function createOAuthLoginRedirect(request,env,userId) {
   }
   return oauthRedirect(request,"/",await createSession(request,env,userId));
 }
+async function sendResetNotice(env,email,kind) {
+  if(!["password_reset_2fa_notice","password_reset_complete"].includes(kind)) {
+    throw new HttpError("รูปแบบอีเมลแจ้งเตือนไม่ถูกต้อง",400);
+  }
+  return sendGmailOtp(env,email,"",kind);
+}
 
 
 
