@@ -665,8 +665,33 @@ async function gameEditor(id){
  };
 }
 
-let packageManagerGameId='',packageManagerGameName='';
-async function managePackages(gameId,gameName){packageManagerGameId=gameId;packageManagerGameName=gameName;const d=await api('/api/admin/games/'+encodeURIComponent(gameId)+'/packages');const box=document.getElementById('package-manager');if(!box)return;box.innerHTML='<div class="panel-head"><h2>แพ็กเกจ: '+esc(gameName)+'</h2><button class="btn btn-primary btn-small" onclick="packageEditor(&quot;'+esc(gameId)+'&quot;)">เพิ่มแพ็กเกจ</button></div>'+(d.packages.length?d.packages.map(p=>'<div class="contact-card" style="margin-bottom:8px;padding:13px;align-items:center"><div style="min-width:0;flex:1"><strong>'+esc(p.name)+'</strong><div class="help">ราคาขาย '+money(p.retail_price_satang)+' · ราคาตัวแทน '+money(p.agent_price_satang)+' · '+(p.promo_active?'โปรโมชัน '+money(p.promo_price_satang)+' · ':'')+esc(p.provider)+'</div></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-soft btn-small" onclick="packageEditor(this.dataset.gameId,this.dataset.packageId)" data-game-id="'+esc(gameId)+'" data-package-id="'+esc(p.id)+'">แก้ไข</button><button class="btn btn-danger btn-small" onclick="confirmDeletePackage(this.dataset.gameId,this.dataset.packageId,this.dataset.name)" data-game-id="'+esc(gameId)+'" data-package-id="'+esc(p.id)+'" data-name="'+esc(p.name)+'"><i class="fa-solid fa-trash"></i> ลบ</button></div></div>').join(''):'<div class="empty">ยังไม่มีแพ็กเกจ</div>')}
+let packageManagerGameId='',packageManagerGameName='',packageManagerItems=[],packageReorderBusy=false;
+async function managePackages(gameId,gameName){
+ packageManagerGameId=gameId;packageManagerGameName=gameName;
+ const d=await api('/api/admin/games/'+encodeURIComponent(gameId)+'/packages');
+ const box=document.getElementById('package-manager');if(!box)return;
+ packageManagerItems=d.packages||[];
+ box.innerHTML='<div class="panel-head"><h2>แพ็กเกจ: '+esc(gameName)+'</h2><button class="btn btn-primary btn-small" onclick="packageEditor(&quot;'+esc(gameId)+'&quot;)">เพิ่มแพ็กเกจ</button></div>'+
+ (packageManagerItems.length?packageManagerItems.map((p,index)=>'<div class="contact-card" style="margin-bottom:8px;padding:13px;align-items:center"><div style="display:flex;align-items:center;gap:5px;margin-right:9px;flex-shrink:0"><button type="button" class="btn btn-outline btn-small" style="min-width:34px;padding:7px 9px" title="เลื่อนแพ็กเกจขึ้น" aria-label="เลื่อนแพ็กเกจขึ้น" onclick="movePackage(&quot;'+esc(gameId)+'&quot;,&quot;'+esc(p.id)+'&quot;,-1)" '+(index===0?'disabled':'')+'><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="btn btn-outline btn-small" style="min-width:34px;padding:7px 9px" title="เลื่อนแพ็กเกจลง" aria-label="เลื่อนแพ็กเกจลง" onclick="movePackage(&quot;'+esc(gameId)+'&quot;,&quot;'+esc(p.id)+'&quot;,1)" '+(index===packageManagerItems.length-1?'disabled':'')+'><i class="fa-solid fa-arrow-down"></i></button></div><div style="min-width:0;flex:1"><strong>'+esc(p.name)+'</strong><div class="help">ราคาขาย '+money(p.retail_price_satang)+' · ราคาตัวแทน '+money(p.agent_price_satang)+' · '+(p.promo_active?'โปรโมชัน '+money(p.promo_price_satang)+' · ':'')+esc(p.provider)+'</div></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-soft btn-small" onclick="packageEditor(this.dataset.gameId,this.dataset.packageId)" data-game-id="'+esc(gameId)+'" data-package-id="'+esc(p.id)+'">แก้ไข</button><button class="btn btn-danger btn-small" onclick="confirmDeletePackage(this.dataset.gameId,this.dataset.packageId,this.dataset.name)" data-game-id="'+esc(gameId)+'" data-package-id="'+esc(p.id)+'" data-name="'+esc(p.name)+'"><i class="fa-solid fa-trash"></i> ลบ</button></div></div>').join(''):'<div class="empty">ยังไม่มีแพ็กเกจ</div>');
+}
+async function movePackage(gameId,packageId,direction){
+ if(packageReorderBusy)return;
+ const reordered=packageManagerItems.slice();
+ const from=reordered.findIndex(p=>p.id===packageId),to=from+Number(direction);
+ if(from<0||to<0||to>=reordered.length)return;
+ [reordered[from],reordered[to]]=[reordered[to],reordered[from]];
+ packageReorderBusy=true;
+ try{
+  await api('/api/admin/games/'+encodeURIComponent(gameId)+'/packages/reorder',{method:'PATCH',body:JSON.stringify({package_ids:reordered.map(p=>p.id)})});
+  await managePackages(gameId,packageManagerGameName);
+  notify('บันทึกลำดับแพ็กเกจแล้ว');
+ }catch(error){
+  notify(error.message||'ไม่สามารถเปลี่ยนลำดับแพ็กเกจได้');
+  await managePackages(gameId,packageManagerGameName);
+ }finally{
+  packageReorderBusy=false;
+ }
+}
 
 function confirmDeleteGame(id,name){
  showModal('<h2>ยืนยันการลบเกม</h2><p class="modal-desc">ต้องการลบเกม <strong>'+esc(name)+'</strong> ใช่หรือไม่<br>แพ็กเกจและฟิลด์ผู้เล่นของเกมนี้จะถูกลบไปด้วย หากยังไม่มีประวัติคำสั่งซื้อ</p><div style="display:flex;gap:8px"><button class="btn btn-outline" style="flex:1" onclick="closeModal()">ยกเลิก</button><button class="btn btn-danger" style="flex:1" onclick="deleteGameNow(&quot;'+esc(id)+'&quot;)">ยืนยันลบเกม</button></div>');
