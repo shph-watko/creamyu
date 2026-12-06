@@ -325,7 +325,10 @@ async function resumeLoginMfa(){
  try{
   const pending=await api('/api/auth/mfa/pending');
   if(pending.active&&pending.purpose==='login')renderLoginMfaStep();
-  else if(pending.active&&pending.purpose==='password_reset')renderPasswordResetCodeStep();
+  else if(pending.active&&pending.purpose==='password_reset'){
+   if(pending.verified)renderPasswordResetNewPassword();
+   else renderPasswordResetCodeStep();
+  }
  }catch(error){}
 }
 function renderLoginMfaStep(){
