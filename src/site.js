@@ -346,7 +346,7 @@ function renderConnectedProviders(data){
   const detail=linked?(linked.display_name||linked.username||linked.provider_user_id):'ยังไม่ได้เชื่อมต่อ';
   const action=linked?'<button type="button" class="btn btn-outline btn-small" onclick="confirmUnlinkProvider(&quot;'+p.id+'&quot;,&quot;'+esc(p.label||p.id)+'&quot;)">ยกเลิกการเชื่อมต่อ</button>':p.id==='google'?'<div id="google-link-button" class="google-link-button"></div>':ready[p.id]?'<button type="button" class="btn btn-soft btn-small" onclick="startProviderAuth(&quot;'+p.id+'&quot;,&quot;link&quot;)">เชื่อมต่อ</button>':'<button class="btn btn-outline btn-small" type="button" disabled>ยังไม่ตั้งค่า</button>';
   return '<div class="connected-provider-row"><div class="connected-provider-info">'+mark+'<div><strong>'+p.label+'</strong><div class="help">'+esc(detail)+'</div></div></div><div class="connected-provider-action">'+(linked?'<span class="status ok">เชื่อมต่อแล้ว</span>':'<span class="help">ยังไม่เชื่อมต่อ</span>')+action+'</div></div>';
- }).join('')+'</div><p class="help">ห้ามผูกบัญชีที่เป็นของผู้อื่น และระบบจะไม่รวมบัญชีโดยอาศัยอีเมลเพียงอย่างเดียว</p></div>';
+ }).join('')+'</div></div>';
 }
 function confirmUnlinkProvider(provider,label){
  showModal('<h2>ยกเลิกการเชื่อมต่อ '+esc(label)+'</h2><p class="modal-desc">บัญชี '+esc(label)+' จะไม่สามารถใช้เข้าสู่ระบบ CREAMYU ได้ จนกว่าจะเชื่อมต่ออีกครั้ง</p><div style="display:flex;gap:8px"><button class="btn btn-outline" style="flex:1" onclick="closeModal()">ยกเลิก</button><button class="btn btn-danger" style="flex:1" onclick="unlinkProvider(&quot;'+provider+'&quot;)">ยืนยันยกเลิก</button></div>');
