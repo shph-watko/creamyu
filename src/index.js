@@ -6,6 +6,7 @@ const SESSION_DAYS = 30;
 const PASSWORD_ITERATIONS = 100000;
 const MAX_SLIP_BYTES = 5 * 1024 * 1024;
 const MAX_ANNOUNCEMENT_FILE_BYTES = 20 * 1024 * 1024;
+const PAYMENT_BANK_CODES = new Set(["BBL","KTB","BAY","KBANK","KKP","CIMBT","TISCO","TTB","SCB","BAAC","UOB","GSB","GHB","IBANK","SME","EXIM","LH","THAICREDIT","BOCT","MEGA","ICBCT","SCBT","SMTB","IOB","BNP","BOFA","JPMC","CITI","RHB","DB","HSBC","MIZUHO","OCBC","SMBC"]);
 const enc = new TextEncoder();
 
 class HttpError extends Error {
@@ -668,7 +669,7 @@ async function api(request, env) {
   if (path === "/api/config" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env)),google_client_id:env.GOOGLE_CLIENT_ID || "",oauth_providers:Object.fromEntries(providerStatus(env).map(p=>[p.id,p.available]))});
   if (path === "/api/auth/me" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env))});
   if (path === "/api/public-settings" && method === "GET") {
-    const rows=await env.DB.prepare("SELECT key,value FROM site_settings WHERE key IN ('store_contact_url','promptpay_id','promptpay_qr_url','bank_name','bank_account_number','bank_account_name','truemoney_phone','truemoney_account_name','truemoney_qr_url')").all();
+    const rows=await env.DB.prepare("SELECT key,value FROM site_settings WHERE key IN ('store_contact_url','promptpay_id','promptpay_qr_url','bank_code','bank_name','bank_account_number','bank_account_name','truemoney_phone','truemoney_account_name','truemoney_qr_url')").all();
     const s=Object.fromEntries((rows.results||[]).map(x=>[x.key,x.value]));
     return json({
       success:true,
@@ -677,6 +678,7 @@ async function api(request, env) {
         dynamic_promptpay_enabled:!!(env.THUNDER_API_KEY&&s.promptpay_id),
         promptpay_id:s.promptpay_id||"",
         promptpay_qr_url:s.promptpay_qr_url||"",
+        bank_code:s.bank_code||"",
         bank_name:s.bank_name||"",
         bank_account_number:s.bank_account_number||"",
         bank_account_name:s.bank_account_name||"",
@@ -1431,6 +1433,7 @@ async function api(request, env) {
       return json({success:true,settings:{
         promptpay_id:s.promptpay_id||"",
         promptpay_qr_url:s.promptpay_qr_url||"",
+        bank_code:s.bank_code||"",
         bank_name:s.bank_name||"",
         bank_account_number:s.bank_account_number||"",
         bank_account_name:s.bank_account_name||"",
@@ -1447,6 +1450,7 @@ async function api(request, env) {
       const value=(key,max)=>String(b[key]===undefined?(current[key]||""):(b[key]||"")).trim().slice(0,max);
       const pp=value("promptpay_id",32).replace(/\D/g,"");
       const contact=value("contact_url",500);
+      const bankCode=value("bank_code",20).toUpperCase();
       const bankName=value("bank_name",100);
       const bankAccountNumber=value("bank_account_number",30);
       const bankAccountName=value("bank_account_name",120);
@@ -1456,6 +1460,7 @@ async function api(request, env) {
       const truemoneyQr=value("truemoney_qr_url",100);
       if (pp && !/^0\d{9}$/.test(pp)) throw new HttpError("PromptPay ID ต้องเป็นเบอร์โทรศัพท์ 10 หลัก");
       if (contact && !/^https:\/\/[^\s]+$/i.test(contact)) throw new HttpError("ลิงก์ติดต่อควรเริ่มต้นด้วย https://");
+      if (bankCode && !PAYMENT_BANK_CODES.has(bankCode)) throw new HttpError("กรุณาเลือกธนาคารจากรายการที่กำหนด");
       if (bankAccountNumber && (!/^[0-9-]{6,30}$/.test(bankAccountNumber)||bankAccountNumber.replace(/\D/g,"").length<6)) throw new HttpError("กรุณาตรวจสอบเลขบัญชีธนาคาร");
       if (truemoneyPhone && !/^0\d{9}$/.test(truemoneyPhone)) throw new HttpError("เบอร์ TrueMoney Wallet ต้องเป็นเบอร์โทรศัพท์ 10 หลัก");
       const validQr=value=>!value||/^\/media\/[0-9a-f-]{36}$/i.test(value);
@@ -1463,7 +1468,7 @@ async function api(request, env) {
       const entries=[
         ["promptpay_id",pp],["store_contact_url",contact],
         ["promptpay_qr_url",promptpayQr],
-        ["bank_name",bankName],["bank_account_number",bankAccountNumber],["bank_account_name",bankAccountName],
+        ["bank_code",bankCode],["bank_name",bankName],["bank_account_number",bankAccountNumber],["bank_account_name",bankAccountName],
         ["truemoney_phone",truemoneyPhone],["truemoney_account_name",truemoneyAccountName],["truemoney_qr_url",truemoneyQr]
       ];
       await env.DB.batch(entries.map(([key,val])=>
