@@ -1077,7 +1077,8 @@ async function api(request, env, ctx) {
 
   if (path === "/api/agent/status" && method === "GET") {
     const u = await userRequired(request,env);
-    return json({success:true,status:u.agent_status||"none",is_agent:isActiveAgent(u)});
+    const status=u.agent_suspended_until?"suspended":(u.agent_status==="none"&&u.agent_revoked_reason?"revoked":u.agent_status||"none");
+    return json({success:true,status,is_agent:isActiveAgent(u),suspended_until:u.agent_suspended_until||null,suspension_reason:u.agent_suspension_reason||null,suspension_image_url:u.agent_suspension_image_url||null,revoked_reason:u.agent_revoked_reason||null,revoked_image_url:u.agent_revoked_image_url||null});
   }
   if (path === "/api/agent/apply" && method === "POST") {
     const u = await userRequired(request,env);
