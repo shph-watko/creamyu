@@ -481,9 +481,22 @@ async function bootstrapAdmin(e){e.preventDefault();const f=new FormData(e.targe
 function adminTab(tab){state.activeAdmin=tab;document.querySelectorAll('.admin-side button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));document.querySelectorAll('.admin-section').forEach(s=>s.classList.toggle('active',s.id==='admin-'+tab));if(tab==='orders')loadAdminOrders();if(tab==='games')loadAdminGames();if(tab==='pages')loadAdminPages();if(tab==='settings')loadAdminSettings();if(tab==='announcements')loadAdminAnnouncements();if(tab==='wallet')loadAdminWallet();if(tab==='agents')loadAdminAgents();if(tab==='banners')loadAdminBanners();if(tab==='reports')loadAdminReports();if(tab==='notifications')loadAdminNotifications();if(tab==='members')loadAdminMembers()}
 async function loadAdminWallet(){
  const box=document.getElementById('admin-wallet-table');if(!box)return;
- try{const d=await api('/api/admin/wallet/deposits');const list=d.deposits.filter(x=>x.has_slip);
- box.innerHTML=list.length?'<div class="table-wrap"><table class="data-table"><thead><tr><th>สมาชิก</th><th>จำนวนเงิน</th><th>สถานะ</th><th>วันที่</th><th>จัดการ</th></tr></thead><tbody>'+list.map(x=>'<tr><td>'+esc(x.username)+'</td><td>'+money(x.amount_satang)+'</td><td><span class="status '+(x.status==='approved'?'ok':x.status==='rejected'?'bad':'pending')+'">'+(x.status==='approved'?'อนุมัติแล้ว':x.status==='rejected'?'ปฏิเสธ':'รอตรวจสอบ')+'</span></td><td>'+new Date(x.created_at+'Z').toLocaleString('th-TH')+'</td><td>'+(x.status==='pending_review'?'<button class="btn btn-soft btn-small" onclick="reviewWalletSlip(&quot;'+esc(x.id)+'&quot;)">ดูสลิป</button><button class="btn btn-primary btn-small" onclick="reviewWalletDeposit(&quot;'+esc(x.id)+'&quot;,&quot;approve&quot;)">อนุมัติ</button><button class="btn btn-danger btn-small" onclick="reviewWalletDeposit(&quot;'+esc(x.id)+'&quot;,&quot;reject&quot;)">ปฏิเสธ</button>':'—')+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">ยังไม่มีรายการเติมเครดิตที่แนบสลิปแล้ว</div>';
+ try{
+  const d=await api('/api/admin/wallet/deposits');const list=d.deposits.filter(x=>x.has_slip);
+  box.innerHTML=list.length?'<div class="table-wrap"><table class="data-table"><thead><tr><th>สมาชิก</th><th>จำนวนเงิน</th><th>สถานะ</th><th>วันที่</th><th>จัดการ</th></tr></thead><tbody>'+list.map(x=>{
+   const canDelete=['pending_review','rejected'].includes(x.status);
+   const reviewActions=x.status==='pending_review'?'<button class="btn btn-soft btn-small" onclick="reviewWalletSlip(&quot;'+esc(x.id)+'&quot;)">ดูสลิป</button><button class="btn btn-primary btn-small" onclick="reviewWalletDeposit(&quot;'+esc(x.id)+'&quot;,&quot;approve&quot;)">อนุมัติ</button><button class="btn btn-danger btn-small" onclick="reviewWalletDeposit(&quot;'+esc(x.id)+'&quot;,&quot;reject&quot;)">ปฏิเสธ</button>':x.status==='rejected'?'<button class="btn btn-soft btn-small" onclick="reviewWalletSlip(&quot;'+esc(x.id)+'&quot;)">ดูสลิป</button>':'<span class="help">บันทึกเครดิตแล้ว</span>';
+   const deleteAction=canDelete?'<button class="btn btn-danger btn-small" onclick="confirmDeleteWalletDeposit(&quot;'+esc(x.id)+'&quot;,&quot;'+money(x.amount_satang)+'&quot;)"><i class="fa-solid fa-trash"></i> ลบ</button>':'';
+   return '<tr><td>'+esc(x.username)+'</td><td>'+money(x.amount_satang)+'</td><td><span class="status '+(x.status==='approved'?'ok':x.status==='rejected'?'bad':'pending')+'">'+(x.status==='approved'?'อนุมัติแล้ว':x.status==='rejected'?'ปฏิเสธ':'รอตรวจสอบ')+'</span></td><td>'+new Date(x.created_at+'Z').toLocaleString('th-TH')+'</td><td><div style="display:flex;gap:5px;flex-wrap:wrap">'+reviewActions+deleteAction+'</div></td></tr>';
+  }).join('')+'</tbody></table></div>':'<div class="empty">ยังไม่มีรายการเติมเครดิตที่แนบสลิปแล้ว</div>';
  }catch(e){box.innerHTML='<div class="empty">ไม่สามารถโหลดรายการได้</div>'}
+}
+function confirmDeleteWalletDeposit(id,amount){
+ showModal('<h2>ยืนยันการลบรายการเติมเครดิต</h2><p class="modal-desc">คุณกำลังจะลบรายการเติมเครดิตจำนวน <strong>'+esc(amount)+'</strong> พร้อมไฟล์สลิปและการแจ้งเตือนที่เกี่ยวข้อง</p><div class="notice-box">ลบได้เฉพาะรายการที่ยังไม่ได้อนุมัติและยังไม่ได้เพิ่มเครดิตให้สมาชิก</div><div style="display:flex;gap:8px;margin-top:16px"><button class="btn btn-outline" style="flex:1" onclick="closeModal()">ยกเลิก</button><button class="btn btn-danger" style="flex:1" onclick="deleteAdminWalletDeposit(&quot;'+esc(id)+'&quot;)">ยืนยันลบ</button></div>');
+}
+async function deleteAdminWalletDeposit(id){
+ try{await api('/api/admin/wallet/deposits/'+encodeURIComponent(id),{method:'DELETE'});closeModal();notify('ลบรายการเติมเครดิตเรียบร้อยแล้ว');loadAdminWallet();loadAdminData()}
+ catch(e){notify(e.message,'ไม่สามารถลบรายการได้')}
 }
 async function reviewWalletSlip(id){try{const d=await api('/api/admin/wallet/deposits/'+encodeURIComponent(id)+'/slip');showModal('<h2>หลักฐานเติมเครดิต</h2><p class="modal-desc">ยอด '+money(d.amount_satang)+'</p><img class="slip-preview" src="'+d.url+'" alt="สลิปเติมเครดิต"><div style="display:flex;gap:8px;margin-top:15px"><button class="btn btn-primary" onclick="reviewWalletDeposit(&quot;'+esc(id)+'&quot;,&quot;approve&quot;);closeModal()">อนุมัติและเพิ่มเครดิต</button><button class="btn btn-danger" onclick="reviewWalletDeposit(&quot;'+esc(id)+'&quot;,&quot;reject&quot;);closeModal()">ปฏิเสธ</button></div>')}catch(e){notify(e.message)}}
 async function reviewWalletDeposit(id,action){try{await api('/api/admin/wallet/deposits/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({action})});notify(action==='approve'?'อนุมัติและเพิ่มเครดิตแล้ว':'ปฏิเสธรายการเติมเครดิตแล้ว');loadAdminWallet();loadAdminData()}catch(e){notify(e.message)}}
@@ -645,8 +658,20 @@ if(o.payment_status==='approved' && o.order_status!=='completed' && o.order_stat
   h+='<button class="btn btn-primary btn-small" onclick="manualComplete(&quot;'+esc(o.id)+'&quot;)">เติมเอง: สำเร็จ</button><button class="btn btn-danger btn-small" onclick="manualFail(&quot;'+esc(o.id)+'&quot;)">เติมไม่สำเร็จ</button>';
  }
 }
+if(['unpaid','pending_review','rejected'].includes(o.payment_status)&&o.fulfillment_status==='not_started'&&!o.provider_order_id){
+ h+='<button class="btn btn-danger btn-small" onclick="confirmDeleteOrder(&quot;'+esc(o.id)+'&quot;,&quot;'+esc(o.order_no)+'&quot;)"><i class="fa-solid fa-trash"></i> ลบ</button>';
+}else if(o.payment_status==='approved'||o.fulfillment_status!=='not_started'){
+ h+='<span class="help">เก็บเป็นประวัติ</span>';
+}
 if(!h)h='<span class="help">ไม่มีรายการที่ต้องดำเนินการ</span>';
 return h;
+}
+function confirmDeleteOrder(id,orderNo){
+ showModal('<h2>ยืนยันการลบคำสั่งซื้อ</h2><p class="modal-desc">คุณกำลังจะลบคำสั่งซื้อ <strong>'+esc(orderNo)+'</strong> พร้อมประวัติสลิปที่แนบไว้ การลบนี้ไม่สามารถย้อนกลับได้</p><div class="notice-box">ลบได้เฉพาะคำสั่งซื้อที่ยังไม่อนุมัติการชำระเงินและยังไม่เริ่มเติมเกม</div><div style="display:flex;gap:8px;margin-top:16px"><button class="btn btn-outline" style="flex:1" onclick="closeModal()">ยกเลิก</button><button class="btn btn-danger" style="flex:1" onclick="deleteAdminOrder(&quot;'+esc(id)+'&quot;)">ยืนยันลบ</button></div>');
+}
+async function deleteAdminOrder(id){
+ try{await api('/api/admin/orders/'+encodeURIComponent(id),{method:'DELETE'});closeModal();notify('ลบคำสั่งซื้อเรียบร้อยแล้ว');loadAdminOrders();loadAdminData()}
+ catch(e){notify(e.message,'ไม่สามารถลบรายการได้')}
 }
 async function syncAll24Term(){
  try{
