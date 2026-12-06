@@ -710,13 +710,18 @@ async function api(request, env) {
     const u=await userRequired(request,env),provider=unlinkProvider[1];
     if(!["google",...SOCIAL_PROVIDERS].includes(provider))throw new HttpError("ไม่รองรับแพลตฟอร์มนี้",404);
     const [connections,auth]=await Promise.all([
-      env.DB.prepare("SELECT COUNT(*) AS total FROM connected_accounts WHERE user_id=?").bind(u.id).first(),
+      env.DB.prepare("SELECT COUNT(*) AS total FROM connected_accounts WHERE user_id=? AND provider<>?").bind(u.id,provider).first(),
       env.DB.prepare("SELECT password_hash,google_sub FROM users WHERE id=?").bind(u.id).first()
     ]);
-    const linkedCount=Number(connections?.total||0),hasPassword=!!auth?.password_hash;
-    if(!hasPassword&&linkedCount<=1)throw new HttpError("ไม่สามารถยกเลิกบัญชีเข้าสู่ระบบสุดท้ายได้ กรุณาตั้งรหัสผ่านก่อน",409);
-    await env.DB.prepare("DELETE FROM connected_accounts WHERE user_id=? AND provider=?").bind(u.id,provider).run();
-    if(provider==="google")await env.DB.prepare("UPDATE users SET google_sub=NULL,updated_at=datetime('now') WHERE id=?").bind(u.id).run();
+    const remaining=Number(connections?.total||0)+(auth?.password_hash?1:0)+(provider==="google"?0:(auth?.google_sub?1:0));
+    if(remaining===0)throw new HttpError("ไม่สามารถยกเลิกช่องทางเข้าสู่ระบบสุดท้ายได้ กรุณาตั้งรหัสผ่านหรือเชื่อมต่อแพลตฟอร์มอื่นก่อน",409);
+    if(provider==="google"){
+      if(!auth?.google_sub)throw new HttpError("บัญชี Google นี้ยังไม่ได้เชื่อมต่อ",404);
+      await env.DB.prepare("UPDATE users SET google_sub=NULL,updated_at=datetime('now') WHERE id=?").bind(u.id).run();
+    }else{
+      const result=await env.DB.prepare("DELETE FROM connected_accounts WHERE user_id=? AND provider=?").bind(u.id,provider).run();
+      if(!result.meta.changes)throw new HttpError("บัญชีนี้ยังไม่ได้เชื่อมต่อกับแพลตฟอร์มดังกล่าว",404);
+    }
     await audit(env,u.id,"account.provider.unlink","connected_account",provider);
     return json({success:true});
   }
