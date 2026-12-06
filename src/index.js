@@ -56,6 +56,8 @@ function adminApiPermission(path,method) {
   if(/^\/api\/admin\/games\/[^/]+$/.test(path)&&method==="PUT")return "games.edit";
   if(/^\/api\/admin\/games\/[^/]+$/.test(path)&&method==="DELETE")return "games.delete";
   if(/^\/api\/admin\/games\/[^/]+\/packages$/.test(path)&&method==="GET")return "games.packages.view";
+  if(/^\/api\/admin\/games\/[^/]+\/countries$/.test(path)&&method==="GET")return "games.packages.view";
+  if(/^\/api\/admin\/games\/[^/]+\/countries$/.test(path)&&method==="POST")return "games.packages.manage";
   if(/^\/api\/admin\/games\/[^/]+\/packages(?:\/[^/]+)?$/.test(path)&&["POST","PUT","DELETE"].includes(method))return "games.packages.manage";
   if(/^\/api\/admin\/games\/[^/]+\/packages\/reorder$/.test(path)&&method==="PATCH")return "games.packages.manage";
   if(/^\/api\/admin\/games\/[^/]+\/fields$/.test(path)&&method==="GET")return "games.fields.view";
@@ -1837,9 +1839,12 @@ async function api(request, env, ctx) {
     if (!g) throw new HttpError("ไม่พบเกมที่เลือก",404);
     const viewer = await currentUser(request,env);
     const isAgent = isActiveAgent(viewer);
-    const ps = await env.DB.prepare("SELECT id,name,detail,retail_price_satang,agent_price_satang,promo_price_satang,promo_active,promo_starts_at,promo_ends_at,CASE WHEN ?=1 AND agent_price_satang>0 THEN agent_price_satang WHEN promo_active=1 AND promo_price_satang>0 AND (promo_starts_at IS NULL OR promo_starts_at<=datetime('now')) AND (promo_ends_at IS NULL OR promo_ends_at>=datetime('now')) THEN promo_price_satang ELSE retail_price_satang END AS price_satang,CASE WHEN promo_active=1 AND promo_price_satang>0 AND (promo_starts_at IS NULL OR promo_starts_at<=datetime('now')) AND (promo_ends_at IS NULL OR promo_ends_at>=datetime('now')) THEN 1 ELSE 0 END AS is_promo FROM packages WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(isAgent?1:0,g.id).all();
+    const [countries,ps] = await Promise.all([
+      env.DB.prepare("SELECT id,country_code,name,sort_order FROM game_countries WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(g.id).all(),
+      env.DB.prepare("SELECT p.id,p.name,p.detail,p.country_id,c.name AS country_name,p.retail_price_satang,p.agent_price_satang,p.promo_price_satang,p.promo_active,p.promo_starts_at,p.promo_ends_at,CASE WHEN ?=1 AND p.agent_price_satang>0 THEN p.agent_price_satang WHEN p.promo_active=1 AND p.promo_price_satang>0 AND (p.promo_starts_at IS NULL OR p.promo_starts_at<=datetime('now')) AND (p.promo_ends_at IS NULL OR p.promo_ends_at>=datetime('now')) THEN p.promo_price_satang ELSE p.retail_price_satang END AS price_satang,CASE WHEN p.promo_active=1 AND p.promo_price_satang>0 AND (p.promo_starts_at IS NULL OR p.promo_starts_at<=datetime('now')) AND (p.promo_ends_at IS NULL OR p.promo_ends_at>=datetime('now')) THEN 1 ELSE 0 END AS is_promo FROM packages p LEFT JOIN game_countries c ON c.id=p.country_id WHERE p.game_id=? AND p.active=1 ORDER BY COALESCE(c.sort_order,0),COALESCE(c.name,''),p.sort_order,p.id").bind(isAgent?1:0,g.id).all()
+    ]);
     const fields = await env.DB.prepare("SELECT field_key,label,input_type,placeholder,required,max_files,sort_order FROM game_input_fields WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(g.id).all();
-    return json({success:true,game:g,is_agent:isAgent,packages:ps.results || [],fields:(fields.results||[]).map(x=>Object.assign({},x,{required:!!x.required}))});
+    return json({success:true,game:g,is_agent:isAgent,countries:countries.results||[],packages:ps.results || [],fields:(fields.results||[]).map(x=>Object.assign({},x,{required:!!x.required}))});
   }
 
   if (path === "/api/orders" && method === "GET") {
@@ -2369,9 +2374,28 @@ if(path==="/api/admin/management"&&method==="GET"){
       await audit(env,admin.id,"package.reorder","game",gid,{package_ids:ids});
       return json({success:true,package_ids:ids});
     }
-    const packageList=path.match(/^\/api\/admin\/games\/([^/]+)\/packages$/);
+    const countryList=path.match(/^\/api\/admin\/games\/([^/]+)\/countries$/);
+    if(countryList && method==="GET"){
+      const gid=decodeURIComponent(countryList[1]);
+      const rows=await env.DB.prepare("SELECT id,country_code,name,sort_order,active FROM game_countries WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(gid).all();
+      return json({success:true,countries:rows.results||[]});
+    }
+    if(countryList && method==="POST"){
+      const gid=decodeURIComponent(countryList[1]),b=await readJson(request),name=String(b.name||"").trim().replace(/\\s+/g," ").slice(0,80);
+      if(name.length<2)throw new HttpError("กรุณากรอกชื่อประเทศอย่างน้อย 2 ตัวอักษร");
+      const game=await env.DB.prepare("SELECT id FROM games WHERE id=?").bind(gid).first();
+      if(!game)throw new HttpError("ไม่พบเกมที่ต้องการเพิ่มประเทศ",404);
+      const exists=await env.DB.prepare("SELECT id FROM game_countries WHERE game_id=? AND name=? COLLATE NOCASE").bind(gid,name).first();
+      if(exists)throw new HttpError("มีประเทศนี้ในเกมแล้ว",409);
+      const id=randomId(),code="C"+randomToken().slice(0,12).toUpperCase();
+      await env.DB.prepare("INSERT INTO game_countries(id,game_id,country_code,name,sort_order,active) VALUES(?,?,?,?,(SELECT COALESCE(MAX(sort_order),0)+10 FROM game_countries WHERE game_id=?),1)")
+        .bind(id,gid,code,name,gid).run();
+      await audit(env,admin.id,"game.country.create","game_country",id,{game_id:gid,name});
+      return json({success:true,country:{id,country_code:code,name,active:true}},201);
+    }
+    const packageList=path.match(/^\\/api\\/admin\\/games\\/([^/]+)\\/packages$/);
     if (packageList && method==="GET") {
-      const rows=await env.DB.prepare("SELECT * FROM packages WHERE game_id=? ORDER BY sort_order,id").bind(decodeURIComponent(packageList[1])).all();
+      const rows=await env.DB.prepare("SELECT p.*,c.name AS country_name,c.country_code FROM packages p LEFT JOIN game_countries c ON c.id=p.country_id WHERE p.game_id=? ORDER BY c.sort_order,c.name,p.sort_order,p.id").bind(decodeURIComponent(packageList[1])).all();
       return json({success:true,packages:(rows.results||[]).map(p=>Object.assign({},p,{active:!!p.active}))});
     }
     const packageRoute=path.match(/^\/api\/admin\/games\/([^/]+)\/packages(?:\/([^/]+))?$/);
@@ -2389,6 +2413,13 @@ if(path==="/api/admin/management"&&method==="GET"){
     if (packageRoute && ["POST","PUT"].includes(method)) {
       const gid=decodeURIComponent(packageRoute[1]), pid=packageRoute[2]?decodeURIComponent(packageRoute[2]):randomId(), b=await readJson(request), name=String(b.name||"").trim().slice(0,100);
       if (!name) throw new HttpError("กรุณากรอกชื่อแพ็กเกจ");
+      let countryId=String(b.country_id||"").trim();
+      if(!countryId){
+        const thailand=await env.DB.prepare("SELECT id FROM game_countries WHERE game_id=? AND country_code='TH' AND active=1").bind(gid).first();
+        countryId=thailand?.id||"";
+      }
+      const country=countryId?await env.DB.prepare("SELECT id FROM game_countries WHERE id=? AND game_id=? AND active=1").bind(countryId,gid).first():null;
+      if(!country)throw new HttpError("กรุณาเลือกประเทศ/เซิร์ฟเวอร์ของแพ็กเกจ");
       const retail=satang(b.retail_price_satang), agentPrice=satang(Number(b.agent_price_satang||0)), cost=satang(Number(b.cost_satang||0)), provider=b.provider==="24term"?"24term":"manual";
       const promoPrice=b.promo_price_satang===null || b.promo_price_satang==="" || b.promo_price_satang===undefined ? null : satang(b.promo_price_satang);
       const promoActive=b.promo_active===true && promoPrice!==null && promoPrice>0;
@@ -2402,11 +2433,11 @@ if(path==="/api/admin/management"&&method==="GET"){
       const promoStarts=normalizePromoDate(b.promo_starts_at),promoEnds=normalizePromoDate(b.promo_ends_at);
       if(promoStarts && promoEnds && promoStarts>=promoEnds) throw new HttpError("วันสิ้นสุดโปรโมชั่นต้องอยู่หลังวันเริ่มต้น");
       if (method==="POST") {
-        await env.DB.prepare("INSERT INTO packages(id,game_id,name,detail,retail_price_satang,agent_price_satang,cost_satang,provider,provider_product_code,provider_package_id,active,promo_price_satang,promo_active,promo_starts_at,promo_ends_at,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(sort_order),0)+10 FROM packages WHERE game_id=?))")
-          .bind(pid,gid,name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1,promoPrice,promoActive?1:0,promoStarts,promoEnds,gid).run();
+        await env.DB.prepare("INSERT INTO packages(id,game_id,name,detail,retail_price_satang,agent_price_satang,cost_satang,provider,provider_product_code,provider_package_id,active,promo_price_satang,promo_active,promo_starts_at,promo_ends_at,country_id,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(sort_order),0)+10 FROM packages WHERE game_id=? AND country_id=?))")
+          .bind(pid,gid,name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1,promoPrice,promoActive?1:0,promoStarts,promoEnds,countryId,gid,countryId).run();
       } else {
-        await env.DB.prepare("UPDATE packages SET name=?,detail=?,retail_price_satang=?,agent_price_satang=?,cost_satang=?,provider=?,provider_product_code=?,provider_package_id=?,active=?,promo_price_satang=?,promo_active=?,promo_starts_at=?,promo_ends_at=?,updated_at=datetime('now') WHERE id=? AND game_id=?")
-          .bind(name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1,promoPrice,promoActive?1:0,promoStarts,promoEnds,pid,gid).run();
+        await env.DB.prepare("UPDATE packages SET country_id=?,name=?,detail=?,retail_price_satang=?,agent_price_satang=?,cost_satang=?,provider=?,provider_product_code=?,provider_package_id=?,active=?,promo_price_satang=?,promo_active=?,promo_starts_at=?,promo_ends_at=?,updated_at=datetime('now') WHERE id=? AND game_id=?")
+          .bind(countryId,name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1,promoPrice,promoActive?1:0,promoStarts,promoEnds,pid,gid).run();
       }
       await audit(env,admin.id,"package."+method.toLowerCase(),"package",pid); return json({success:true,id:pid},method==="POST"?201:200);
     }
