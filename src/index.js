@@ -1166,11 +1166,15 @@ async function api(request, env, ctx) {
   if(path==="/api/auth/mfa/verify"&&method==="POST"){
     const challenge=await requireAuthChallenge(request,env,"login"),body=await readJson(request);
     if(challenge.method!=="totp"||!challenge.user_id)throw new HttpError("คำขอยืนยันตัวตนไม่ถูกต้อง",400);
+    const ip=request.headers.get("CF-Connecting-IP")||"unknown";
+    const mfaKey=await rateKey(env,"mfa-login|"+ip+"|"+challenge.user_id);
     const verified=await verifyUserMfa(env,challenge.user_id,String(body.code||""));
     if(!verified.ok){
+      await failedLogin(env,mfaKey);
       await env.DB.prepare("UPDATE auth_challenges SET attempts=attempts+1 WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
       throw new HttpError("รหัสยืนยันไม่ถูกต้อง หรือรหัสสำรองถูกใช้ไปแล้ว",401);
     }
+    await env.DB.prepare("DELETE FROM auth_rate_limits WHERE key_hash=?").bind(mfaKey).run();
     await env.DB.prepare("DELETE FROM auth_challenges WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
     const sessionCookie=await createSession(request,env,challenge.user_id);
     await audit(env,challenge.user_id,"auth.mfa.login.verify","user",challenge.user_id,{recovery_code:verified.recovery});
@@ -1202,6 +1206,9 @@ async function api(request, env, ctx) {
   if(path==="/api/auth/password-reset/verify"&&method==="POST"){
     const challenge=await requireAuthChallenge(request,env,"password_reset"),body=await readJson(request);
     const code=String(body.code||"").trim();
+    if(challenge.verified_at)throw new HttpError("รหัสนี้ได้รับการยืนยันแล้ว กรุณาตั้งรหัสผ่านใหม่ต่อได้เลย",409);
+    const ip=request.headers.get("CF-Connecting-IP")||"unknown";
+    const resetVerifyKey=await rateKey(env,"password-reset-verify|"+ip+"|"+String(challenge.email||"unknown"));
     let valid=false;
     if(challenge.user_id){
       if(challenge.method==="totp"){
@@ -1212,11 +1219,12 @@ async function api(request, env, ctx) {
         valid=!!challenge.proof_hash&&equal(expected,challenge.proof_hash);
       }
     }
-    if(challenge.verified_at)throw new HttpError("รหัสนี้ได้รับการยืนยันแล้ว กรุณาตั้งรหัสผ่านใหม่ต่อได้เลย",409);
     if(!valid){
+      await failedLogin(env,resetVerifyKey);
       await env.DB.prepare("UPDATE auth_challenges SET attempts=attempts+1 WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
       throw new HttpError("รหัสยืนยันไม่ถูกต้อง กรุณาตรวจสอบแล้วลองอีกครั้ง",401);
     }
+    await env.DB.prepare("DELETE FROM auth_rate_limits WHERE key_hash=?").bind(resetVerifyKey).run();
     await env.DB.prepare("UPDATE auth_challenges SET verified_at=datetime('now'),proof_hash=NULL WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
     return json({success:true});
   }
@@ -1233,7 +1241,8 @@ async function api(request, env, ctx) {
     await env.DB.prepare("UPDATE users SET password_hash=?,password_salt=?,email_verified_at=COALESCE(email_verified_at,datetime('now')),updated_at=datetime('now') WHERE id=?").bind(hashed.hash,hashed.salt,user.id).run();
     await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(user.id).run();
     await env.DB.prepare("DELETE FROM auth_challenges WHERE user_id=?").bind(user.id).run();
-    await env.DB.prepare("DELETE FROM auth_rate_limits WHERE key_hash=?").bind(await digest("password-reset|"+(request.headers.get("CF-Connecting-IP")||"unknown")+"|"+challenge.email)).run();
+    await env.DB.prepare("DELETE FROM auth_rate_limits WHERE key_hash IN (?,?)")
+      .bind(await digest("password-reset|"+(request.headers.get("CF-Connecting-IP")||"unknown")+"|"+challenge.email),await digest("password-reset-verify|"+(request.headers.get("CF-Connecting-IP")||"unknown")+"|"+challenge.email)).run();
     await audit(env,user.id,"auth.password.reset","user",user.id);
     if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(sendResetNotice(env,user.email,"password_reset_complete").catch(error=>console.error("creamyu_password_reset_notice_failed",error&&error.message?error.message:"unknown")));
     return jsonWithCookies({success:true,message:"ตั้งรหัสผ่านใหม่สำเร็จ กรุณาเข้าสู่ระบบอีกครั้ง"},200,[expiredCookie(request),expiredAuthChallengeCookie(request)]);
