@@ -913,7 +913,7 @@ function adminCreatePage(){
 <button id="admin-create-submit" class="btn" type="submit">สร้างบัญชีผู้ดูแลระบบ</button></form>
 <div id="admin-create-status" class="status" role="status" aria-live="polite"></div>
 <a class="back" href="/admin">กลับไปหน้าจัดการร้านค้า</a><div class="small">การสร้างบัญชีนี้จะถูกบันทึกในประวัติการดำเนินการของระบบ</div></section></main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/js/all.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
 <script>
 const adminForm=document.getElementById("admin-create-form"),adminStatus=document.getElementById("admin-create-status"),adminSubmit=document.getElementById("admin-create-submit");
 function toggleAdminEye(id,button){const field=document.getElementById(id);field.type=field.type==="password"?"text":"password";button.innerHTML=field.type==="password"?'<i class="fa-regular fa-eye"></i>':'<i class="fa-regular fa-eye-slash"></i>';}
