@@ -2614,6 +2614,13 @@ export default {
           }
         });
       }
+      if(url.pathname==="/admin/create-admin"&&["GET","HEAD"].includes(request.method)){
+        const actor=await currentUser(request,env);
+        const headers={"content-type":"text/html; charset=utf-8","cache-control":"no-store","vary":"Cookie","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin","content-security-policy":"default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src 'self' https://cdnjs.cloudflare.com; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'"};
+        if(!actor)return new Response('<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>กรุณาเข้าสู่ระบบ</title><body style="font-family:Arial,Tahoma,sans-serif;background:#fff8fc;color:#30283a;padding:32px;text-align:center"><h2>กรุณาเข้าสู่ระบบผู้ดูแลก่อน</h2><a href="/signin">ไปหน้าเข้าสู่ระบบ</a></body></html>',{status:401,headers});
+        if(actor.role!=="admin")return new Response('<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ไม่มีสิทธิ์เข้าถึง</title><body style="font-family:Arial,Tahoma,sans-serif;background:#fff8fc;color:#30283a;padding:32px;text-align:center"><h2>บัญชีนี้ไม่มีสิทธิ์เข้าถึงหน้านี้</h2><a href="/">กลับหน้าแรก</a></body></html>',{status:403,headers});
+        return new Response(request.method==="HEAD"?null:adminCreatePage(),{headers});
+      }
       if(url.pathname==="/admin/brand-logo"&&["GET","HEAD"].includes(request.method)){
         const headers={"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin","content-security-policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; base-uri 'self'; form-action 'self'"};
         return new Response(request.method==="HEAD"?null:brandLogoUploadPage(),{headers});
