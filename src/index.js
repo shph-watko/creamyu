@@ -20,7 +20,8 @@ function validateAdminPermissions(value) {
   if(!selected.size) throw new HttpError("กรุณาเลือกสิทธิ์อย่างน้อย 1 รายการ");
   const dependencies={
     "orders.view_sensitive":"orders.view","orders.review_payment":"orders.view","orders.fulfill":"orders.view","orders.fulfill_24term":"orders.view","orders.delete":"orders.view","orders.refund":"orders.view","orders.sync_24term":"orders.view",
-    "games.create":"games.view","games.edit":"games.view","games.delete":"games.view","games.packages.view":"games.view","games.packages.manage":"games.view","games.fields.view":"games.view","games.fields.manage":"games.view","games.import_24term":"games.view",
+    "games.create":"games.view","games.edit":"games.view","games.delete":"games.view",
+    "games.create":"assets.upload","games.edit":"assets.upload","banners.create":"assets.upload","banners.edit":"assets.upload","notifications.send":"assets.upload","members.restrict":"assets.upload","settings.edit":"assets.upload","games.packages.view":"games.view","games.packages.manage":"games.view","games.fields.view":"games.view","games.fields.manage":"games.view","games.import_24term":"games.view",
     "pages.edit":"pages.view","settings.edit":"settings.view","settings.brand":"settings.view",
     "members.restrict":"members.view","members.credit":"members.view","appeals.review":"appeals.view",
     "wallet.review":"wallet.view","wallet.delete":"wallet.view","agents.manage":"agents.view",
