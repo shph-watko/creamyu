@@ -1328,6 +1328,8 @@ async function api(request, env, ctx) {
       ]);
       if (!changes[0].meta.changes || !changes[1].meta.changes) throw new HttpError("ออเดอร์นี้ถูกตรวจสอบไปแล้ว",409);
       await audit(env,admin.id,"payment."+b.action,"order",oid);
+      const reviewedOrder=await env.DB.prepare("SELECT user_id,order_no,game_name_snapshot FROM orders WHERE id=?").bind(oid).first();
+      if(reviewedOrder)await createUserNotification(env,reviewedOrder.user_id,{title:b.action==="approve"?"ชำระเงินได้รับการอนุมัติแล้ว":"สลิปชำระเงินไม่ผ่านการตรวจสอบ",message:"คำสั่งซื้อ "+reviewedOrder.order_no+" · "+reviewedOrder.game_name_snapshot+(b.action==="approve"?" ได้รับการอนุมัติแล้ว":" กรุณาตรวจสอบรายการและส่งหลักฐานใหม่"),link_url:"/orders",category:"payment"},ctx,{push:true,email:true});
       return json({success:true});
     }
     const fulfil = path.match(/^\/api\/admin\/orders\/([^/]+)\/fulfillment$/);
@@ -1340,6 +1342,8 @@ async function api(request, env, ctx) {
       let refund=null;
       if(b.status==="failed") refund=await issueRefund(env,oid);
       await audit(env,admin.id,"fulfillment."+b.status,"order",oid,{refund:!!refund?.refunded});
+      const updatedOrder=await env.DB.prepare("SELECT user_id,order_no,game_name_snapshot FROM orders WHERE id=?").bind(oid).first();
+      if(updatedOrder)await createUserNotification(env,updatedOrder.user_id,{title:b.status==="completed"?"เติมเกมสำเร็จแล้ว":b.status==="failed"?"การเติมเกมไม่สำเร็จ":"กำลังดำเนินการเติมเกม",message:"คำสั่งซื้อ "+updatedOrder.order_no+" · "+updatedOrder.game_name_snapshot+(b.status==="completed"?" ดำเนินการสำเร็จแล้ว":b.status==="failed"?" ไม่สามารถดำเนินการได้"+(refund?.refunded?" และระบบคืนเครดิตแล้ว":""):" อยู่ระหว่างดำเนินการ"),link_url:"/orders",category:"fulfillment"},ctx,{push:true,email:true});
       return json({success:true,refund:refund?.refunded?{amount_satang:refund.amount_satang}:null});
     }
     const topup = path.match(/^\/api\/admin\/orders\/([^/]+)\/24term$/);
@@ -1722,6 +1726,8 @@ async function api(request, env, ctx) {
         if(!results[1].meta.changes && !await env.DB.prepare("SELECT id FROM wallet_transactions WHERE reference=?").bind("deposit:"+did).first()) throw new HttpError("ไม่สามารถเพิ่มเครดิตได้ กรุณาตรวจสอบรายการอีกครั้ง",409);
       }
       await audit(env,admin.id,"wallet.deposit."+b.action,"wallet_deposit",did);
+      const reviewedDeposit=await env.DB.prepare("SELECT user_id,amount_satang FROM wallet_deposits WHERE id=?").bind(did).first();
+      if(reviewedDeposit)await createUserNotification(env,reviewedDeposit.user_id,{title:b.action==="approve"?"เติมเครดิตสำเร็จแล้ว":"รายการเติมเครดิตถูกปฏิเสธ",message:"รายการเติมเครดิต "+(reviewedDeposit.amount_satang/100).toFixed(2)+" บาท "+(b.action==="approve"?"ได้รับการอนุมัติและเพิ่มเครดิตแล้ว":"ไม่ผ่านการตรวจสอบ กรุณาติดต่อแอดมินหากต้องการสอบถาม"),link_url:"/wallet",category:"wallet"},ctx,{push:true,email:true});
       return json({success:true});
     }
     if (path === "/api/admin/agents" && method === "GET") {
