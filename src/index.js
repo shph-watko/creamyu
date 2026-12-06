@@ -718,7 +718,7 @@ async function finishProviderIdentity(request,env,tx,identity) {
   if(!linked&&identity.provider==="google")linked=await env.DB.prepare("SELECT id,username,email,email_verified_at,role,agent_status,created_at FROM users WHERE google_sub=?").bind(identity.id).first();
   if(linked){
     await audit(env,linked.id,"auth.provider.login","connected_account",identity.provider);
-    return oauthRedirect(request,"/",await createSession(request,env,linked.id));
+    return createOAuthLoginRedirect(request,env,linked.id);
   }
   if(tx.accept_terms!==1)throw new HttpError("กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัวก่อนสร้างบัญชีใหม่",400);
   const email=identity.emailVerified?emailCheck(identity.email):null;
@@ -870,7 +870,7 @@ async function api(request, env, ctx) {
   checkOrigin(request);
   const url = new URL(request.url), path = url.pathname, method = request.method;
   const mutating=["POST","PUT","PATCH","DELETE"].includes(method);
-  const restrictionExempt=path==="/api/auth/login"||path==="/api/auth/google"||path==="/api/auth/logout"||
+  const restrictionExempt=path==="/api/auth/login"||path==="/api/auth/google"||path==="/api/auth/logout"||path==="/api/auth/mfa/verify"||path.startsWith("/api/auth/password-reset/")||
     path==="/api/push/subscribe"||path.startsWith("/api/notifications/")||path==="/api/account/ban-appeal";
   if(mutating&&!path.startsWith("/api/admin/")&&!restrictionExempt){
     const actor=await currentUser(request,env);
@@ -1111,7 +1111,7 @@ async function api(request, env, ctx) {
     }
     if (!ok) { await failedLogin(env,key); throw new HttpError("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง",401); }
     await env.DB.prepare("DELETE FROM auth_rate_limits WHERE key_hash=?").bind(key).run();
-    return json({success:true,user:exposeUser(u)},200,{"set-cookie":await createSession(request,env,u.id)});
+    return createLoginResponse(request,env,u);
   }
   if (path === "/api/auth/logout" && method === "POST") {
     const token = getCookie(request,SESSION_COOKIE);
@@ -1148,7 +1148,163 @@ async function api(request, env, ctx) {
     }
     await env.DB.prepare("UPDATE users SET email_verified_at=COALESCE(email_verified_at,datetime('now')) WHERE id=? AND email IS NOT NULL").bind(u.id).run();
     u = await env.DB.prepare("SELECT id,username,email,email_verified_at,role,agent_status,created_at FROM users WHERE id=?").bind(u.id).first();
-    return json({success:true,user:exposeUser(u)},200,{"set-cookie":await createSession(request,env,u.id)});
+    return createLoginResponse(request,env,u);
+  }
+
+  if(path==="/api/auth/mfa/pending"&&method==="GET"){
+    const token=getCookie(request,"creamyu_auth_challenge");
+    if(!token)return json({success:true,active:false});
+    const challenge=await env.DB.prepare("SELECT purpose,method,expires_at FROM auth_challenges WHERE challenge_hash=?").bind(await digest(token)).first();
+    if(!challenge||sqlTimeMs(challenge.expires_at)<=Date.now())return json({success:true,active:false});
+    return json({success:true,active:true,purpose:challenge.purpose,method:challenge.method,expires_in:Math.max(0,Math.floor((sqlTimeMs(challenge.expires_at)-Date.now())/1000))});
+  }
+  if(path==="/api/auth/mfa/verify"&&method==="POST"){
+    const challenge=await requireAuthChallenge(request,env,"login"),body=await readJson(request);
+    if(challenge.method!=="totp"||!challenge.user_id)throw new HttpError("คำขอยืนยันตัวตนไม่ถูกต้อง",400);
+    const verified=await verifyUserMfa(env,challenge.user_id,String(body.code||""));
+    if(!verified.ok){
+      await env.DB.prepare("UPDATE auth_challenges SET attempts=attempts+1 WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
+      throw new HttpError("รหัสยืนยันไม่ถูกต้อง หรือรหัสสำรองถูกใช้ไปแล้ว",401);
+    }
+    await env.DB.prepare("DELETE FROM auth_challenges WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
+    const sessionCookie=await createSession(request,env,challenge.user_id);
+    await audit(env,challenge.user_id,"auth.mfa.login.verify","user",challenge.user_id,{recovery_code:verified.recovery});
+    return jsonWithCookies({success:true},200,[sessionCookie,expiredAuthChallengeCookie(request)]);
+  }
+
+  if(path==="/api/auth/password-reset/start"&&method==="POST"){
+    const body=await readJson(request),email=emailCheck(body.email);
+    if(!email)throw new HttpError("กรุณากรอกอีเมลให้ถูกต้อง");
+    const ip=request.headers.get("CF-Connecting-IP")||"unknown";
+    const limitKey=await rateKey(env,"password-reset|"+ip+"|"+email);
+    await failedLogin(env,limitKey);
+    const user=await env.DB.prepare("SELECT id,email,email_verified_at FROM users WHERE email=? COLLATE NOCASE AND email_verified_at IS NOT NULL LIMIT 1").bind(email).first();
+    const mfa=user?await env.DB.prepare("SELECT enabled_at FROM user_mfa WHERE user_id=?").bind(user.id).first():null;
+    let method="email",proofHash=null;
+    if(user&&mfa?.enabled_at){
+      method="totp";
+      await sendResetNotice(env,email,"password_reset_2fa_notice");
+    }else if(user){
+      const otp=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,"0");
+      proofHash=await emailOtpHash(env,user.id,email,otp);
+      await sendGmailOtp(env,email,otp,"password_reset");
+    }
+    const challenge=await createAuthChallenge(request,env,user?.id||null,"password_reset",method,email,proofHash);
+    return json({success:true,message:"หากอีเมลนี้ผูกกับบัญชี CREAMYU ระบบจะส่งวิธียืนยันตัวตนไปยังช่องทางที่ลงทะเบียนไว้ กรุณาตรวจสอบอีเมลของคุณ"},200,{"set-cookie":challenge.cookie});
+  }
+  if(path==="/api/auth/password-reset/verify"&&method==="POST"){
+    const challenge=await requireAuthChallenge(request,env,"password_reset"),body=await readJson(request);
+    const code=String(body.code||"").trim();
+    let valid=false;
+    if(challenge.user_id){
+      if(challenge.method==="totp"){
+        const verified=await verifyUserMfa(env,challenge.user_id,code);
+        valid=verified.ok;
+      }else if(challenge.method==="email"&&/^\d{6}$/.test(code)){
+        const expected=await emailOtpHash(env,challenge.user_id,challenge.email,code);
+        valid=!!challenge.proof_hash&&equal(expected,challenge.proof_hash);
+      }
+    }
+    if(!valid){
+      await env.DB.prepare("UPDATE auth_challenges SET attempts=attempts+1 WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
+      throw new HttpError("รหัสยืนยันไม่ถูกต้อง กรุณาตรวจสอบแล้วลองอีกครั้ง",401);
+    }
+    await env.DB.prepare("UPDATE auth_challenges SET verified_at=datetime('now') WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
+    return json({success:true});
+  }
+  if(path==="/api/auth/password-reset/complete"&&method==="POST"){
+    const challenge=await requireAuthChallenge(request,env,"password_reset"),body=await readJson(request);
+    if(!challenge.verified_at||Date.now()-sqlTimeMs(challenge.verified_at)>5*60*1000)throw new HttpError("การยืนยันตัวตนหมดอายุ กรุณาเริ่มกู้รหัสผ่านใหม่",410);
+    if(!challenge.user_id)throw new HttpError("ไม่สามารถยืนยันข้อมูลบัญชีได้ กรุณาเริ่มขั้นตอนใหม่",401);
+    const password=String(body.password||""),confirm=String(body.confirm||"");
+    validatePassword(password);
+    if(password!==confirm)throw new HttpError("รหัสผ่านและการยืนยันไม่ตรงกัน");
+    const user=await env.DB.prepare("SELECT id,email FROM users WHERE id=? AND email=? COLLATE NOCASE AND email_verified_at IS NOT NULL").bind(challenge.user_id,challenge.email).first();
+    if(!user)throw new HttpError("ไม่สามารถยืนยันข้อมูลบัญชีได้ กรุณาเริ่มขั้นตอนใหม่",401);
+    const hashed=await passwordHash(password);
+    await env.DB.prepare("UPDATE users SET password_hash=?,password_salt=?,updated_at=datetime('now') WHERE id=?").bind(hashed.hash,hashed.salt,user.id).run();
+    await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(user.id).run();
+    await env.DB.prepare("DELETE FROM auth_challenges WHERE user_id=?").bind(user.id).run();
+    await env.DB.prepare("DELETE FROM auth_rate_limits WHERE key_hash=?").bind(await digest("password-reset|"+(request.headers.get("CF-Connecting-IP")||"unknown")+"|"+challenge.email)).run();
+    await audit(env,user.id,"auth.password.reset","user",user.id);
+    if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(sendResetNotice(env,user.email,"password_reset_complete").catch(error=>console.error("creamyu_password_reset_notice_failed",error&&error.message?error.message:"unknown")));
+    return jsonWithCookies({success:true,message:"ตั้งรหัสผ่านใหม่สำเร็จ กรุณาเข้าสู่ระบบอีกครั้ง"},200,[expiredCookie(request),expiredAuthChallengeCookie(request)]);
+  }
+
+  if(path==="/api/account/2fa"&&method==="GET"){
+    const user=await userRequired(request,env);
+    const [mfa,codes]=await Promise.all([
+      env.DB.prepare("SELECT enabled_at FROM user_mfa WHERE user_id=?").bind(user.id).first(),
+      env.DB.prepare("SELECT COUNT(*) AS total FROM mfa_recovery_codes WHERE user_id=? AND used_at IS NULL").bind(user.id).first()
+    ]);
+    return json({success:true,enabled:!!mfa?.enabled_at,recovery_codes_remaining:Number(codes?.total||0),email_verified:!!user.email_verified_at});
+  }
+  if(path==="/api/account/2fa/setup/start"&&method==="POST"){
+    const user=await userRequired(request,env);
+    if(!user.email||!user.email_verified_at)throw new HttpError("กรุณาผูกและยืนยันอีเมลในบัญชีของฉันก่อนเปิดใช้งาน 2FA",409);
+    const active=await env.DB.prepare("SELECT enabled_at FROM user_mfa WHERE user_id=?").bind(user.id).first();
+    if(active?.enabled_at)throw new HttpError("บัญชีนี้เปิดใช้งาน 2FA อยู่แล้ว",409);
+    const ip=request.headers.get("CF-Connecting-IP")||"unknown",limitKey=await rateKey(env,"mfa-setup|"+ip+"|"+user.id);
+    await failedLogin(env,limitKey);
+    const otp=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,"0");
+    const proof=await emailOtpHash(env,user.id,user.email,otp);
+    await sendGmailOtp(env,user.email,otp,"mfa_setup");
+    const challenge=await createAuthChallenge(request,env,user.id,"mfa_setup","email",user.email,proof);
+    return json({success:true,expires_in:600},200,{"set-cookie":challenge.cookie});
+  }
+  if(path==="/api/account/2fa/setup/verify-email"&&method==="POST"){
+    const user=await userRequired(request,env),challenge=await requireAuthChallenge(request,env,"mfa_setup"),body=await readJson(request),code=String(body.code||"").trim();
+    if(challenge.user_id!==user.id||challenge.method!=="email"||!/^\d{6}$/.test(code))throw new HttpError("คำขอยืนยันตัวตนไม่ถูกต้อง",401);
+    const expected=await emailOtpHash(env,user.id,challenge.email,code);
+    if(!challenge.proof_hash||!equal(expected,challenge.proof_hash)){
+      await env.DB.prepare("UPDATE auth_challenges SET attempts=attempts+1 WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
+      throw new HttpError("รหัส OTP ไม่ถูกต้อง กรุณาตรวจสอบอีเมลแล้วลองอีกครั้ง",401);
+    }
+    await env.DB.prepare("UPDATE auth_challenges SET verified_at=datetime('now') WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
+    return json({success:true});
+  }
+  if(path==="/api/account/2fa/setup/secret"&&method==="POST"){
+    const user=await userRequired(request,env),challenge=await requireAuthChallenge(request,env,"mfa_setup");
+    if(challenge.user_id!==user.id||!challenge.verified_at||Date.now()-sqlTimeMs(challenge.verified_at)>5*60*1000)throw new HttpError("กรุณายืนยันอีเมลก่อนตั้งค่า Authenticator",401);
+    const existing=await env.DB.prepare("SELECT enabled_at FROM user_mfa WHERE user_id=?").bind(user.id).first();
+    if(existing?.enabled_at)throw new HttpError("บัญชีนี้เปิดใช้งาน 2FA อยู่แล้ว",409);
+    const secret=crypto.getRandomValues(new Uint8Array(20)),secretText=base32Encode(secret),secretEnc=await encryptMfaSecret(env,secret);
+    const expires=new Date(Date.now()+10*60*1000).toISOString().replace("T"," ").replace(/\.\d{3}Z$/,"");
+    await env.DB.prepare("INSERT INTO user_mfa(user_id,secret_enc,enabled_at,last_accepted_step,setup_expires_at) VALUES(?,?,NULL,NULL,?) ON CONFLICT(user_id) DO UPDATE SET secret_enc=excluded.secret_enc,enabled_at=NULL,last_accepted_step=NULL,setup_expires_at=excluded.setup_expires_at,updated_at=datetime('now')")
+      .bind(user.id,secretEnc,expires).run();
+    const label=encodeURIComponent("CREAMYU:"+user.username),issuer=encodeURIComponent("CREAMYU");
+    const uri="otpauth://totp/"+label+"?secret="+secretText+"&issuer="+issuer+"&algorithm=SHA1&digits=6&period=30";
+    return json({success:true,secret:secretText,otpauth_url:uri,expires_in:600});
+  }
+  if(path==="/api/account/2fa/setup/confirm"&&method==="POST"){
+    const user=await userRequired(request,env),body=await readJson(request),code=String(body.code||"").trim();
+    const mfa=await env.DB.prepare("SELECT secret_enc,setup_expires_at,enabled_at FROM user_mfa WHERE user_id=?").bind(user.id).first();
+    if(!mfa||mfa.enabled_at||!mfa.setup_expires_at||sqlTimeMs(mfa.setup_expires_at)<=Date.now())throw new HttpError("การตั้งค่า Authenticator หมดอายุ กรุณาเริ่มใหม่",410);
+    const secret=await decryptMfaSecret(env,mfa.secret_enc),verified=await verifyTotpSecret(secret,code,null);
+    if(!verified.ok)throw new HttpError("รหัสจาก Authenticator ไม่ถูกต้อง กรุณาตรวจสอบแล้วลองอีกครั้ง",401);
+    const updated=await env.DB.prepare("UPDATE user_mfa SET enabled_at=datetime('now'),last_accepted_step=?,setup_expires_at=NULL,updated_at=datetime('now') WHERE user_id=? AND enabled_at IS NULL AND setup_expires_at>datetime('now')").bind(verified.step,user.id).run();
+    if(!updated.meta.changes)throw new HttpError("การตั้งค่า Authenticator หมดอายุ กรุณาเริ่มใหม่",410);
+    const recoveryCodes=[],statements=[];
+    for(let i=0;i<10;i++){
+      const raw=hex(crypto.getRandomValues(new Uint8Array(10))).toUpperCase(),display=raw.match(/.{1,4}/g).join("-");
+      recoveryCodes.push(display);
+      statements.push(env.DB.prepare("INSERT INTO mfa_recovery_codes(id,user_id,code_hash) VALUES(?,?,?)").bind(randomId(),user.id,await digest(raw)));
+    }
+    await env.DB.batch(statements);
+    const pending=getCookie(request,"creamyu_auth_challenge");
+    if(pending)await env.DB.prepare("DELETE FROM auth_challenges WHERE challenge_hash=?").bind(await digest(pending)).run();
+    await audit(env,user.id,"account.mfa.enable","user",user.id);
+    return jsonWithCookies({success:true,recovery_codes:recoveryCodes},200,[expiredAuthChallengeCookie(request)]);
+  }
+  if(path==="/api/account/2fa/disable"&&method==="POST"){
+    const user=await userRequired(request,env),body=await readJson(request);
+    const verified=await verifyUserMfa(env,user.id,String(body.code||""));
+    if(!verified.ok)throw new HttpError("รหัส Authenticator หรือรหัสสำรองไม่ถูกต้อง",401);
+    await env.DB.prepare("DELETE FROM user_mfa WHERE user_id=?").bind(user.id).run();
+    await env.DB.prepare("DELETE FROM mfa_recovery_codes WHERE user_id=?").bind(user.id).run();
+    await env.DB.prepare("DELETE FROM auth_challenges WHERE user_id=? AND purpose='login'").bind(user.id).run();
+    await audit(env,user.id,"account.mfa.disable","user",user.id,{recovery_code:verified.recovery});
+    return json({success:true});
   }
 
   if (path === "/api/banners" && method === "GET") {
