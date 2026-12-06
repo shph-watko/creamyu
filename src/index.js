@@ -1988,7 +1988,7 @@ async function api(request, env, ctx) {
     const inline=mime.startsWith("image/")||mime==="application/pdf";
     const headers=new Headers({
       "content-type":mime,
-      "content-disposition":(inline?"inline":"attachment")+'; filename="download"; filename*=UTF-8\\'\\''+encoded,
+      "content-disposition":(inline?"inline":"attachment")+"; filename=\"download\"; filename*=UTF-8''"+encoded,
       "cache-control":"private, no-store",
       "x-content-type-options":"nosniff",
       "cross-origin-resource-policy":"same-origin"
@@ -2010,7 +2010,7 @@ async function api(request, env, ctx) {
       if(mime==="image/jpeg")ext="jpg";else if(mime==="image/png")ext="png";else if(mime==="image/webp")ext="webp";
       if(!mime)throw new HttpError("รองรับเฉพาะรูป JPG, PNG หรือ WEBP");
     }else{
-      const rawName=String(file.name||"").split(/[\\\\/]/).pop(),dot=rawName.lastIndexOf("."),extension=dot>=0?rawName.slice(dot+1).toLowerCase():"";
+      const rawName=String(file.name||"").split(String.fromCharCode(92)).pop().split("/").pop(),dot=rawName.lastIndexOf("."),extension=dot>=0?rawName.slice(dot+1).toLowerCase():"";
       const isPdf=extension==="pdf"&&String.fromCharCode(...bytes.slice(0,5))==="%PDF-";
       const isDoc=extension==="doc"&&bytes.length>=8&&bytes[0]===0xD0&&bytes[1]===0xCF&&bytes[2]===0x11&&bytes[3]===0xE0;
       const isOfficeZip=["docx","xlsx"].includes(extension)&&bytes[0]===0x50&&bytes[1]===0x4B&&bytes[2]===0x03&&bytes[3]===0x04;
@@ -2023,7 +2023,7 @@ async function api(request, env, ctx) {
       else if(isText&&extension==="csv"){mime="text/csv";ext="csv";}
       else throw new HttpError("รองรับไฟล์ PDF, DOC, DOCX, XLSX, TXT หรือ CSV เท่านั้น");
     }
-    const id=randomId(),rawName=String(file.name||("upload."+ext)).split(/[\\\\/]/).pop(),safeName=rawName.replace(/[\r\n\0]/g,"_").slice(0,160)||("upload."+ext);
+    const id=randomId(),rawName=String(file.name||("upload."+ext)).split(String.fromCharCode(92)).pop().split("/").pop(),safeName=rawName.replace(/[\r\n\0]/g,"_").slice(0,160)||("upload."+ext);
     await env.ASSETS.put("player-uploads/"+id,bytes,{
       httpMetadata:{contentType:mime,cacheControl:"private, no-store"},
       customMetadata:{user_id:user.id,package_id:packageId,game_id:field.game_id,field_key:fieldKey,original_name:safeName,mime_type:mime,size:String(file.size),uploaded_at:nowSql()}
