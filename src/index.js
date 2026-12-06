@@ -434,7 +434,7 @@ async function isMfaTrustedDevice(request,env,userId) {
 }
 async function issueMfaTrustedDevice(request,env,userId) {
   const token=randomToken(),tokenHash=await digest(token);
-  const expiresAt=new Date(Date.now()+MFA_TRUST_SECONDS*1000).toISOString().replace("T"," ").replace(/\\.\\d{3}Z$/,"");
+  const expiresAt=new Date(Date.now()+MFA_TRUST_SECONDS*1000).toISOString().slice(0,19).replace("T"," ");
   await env.DB.prepare("DELETE FROM mfa_trusted_devices WHERE expires_at<=datetime('now')").run();
   await env.DB.prepare("INSERT INTO mfa_trusted_devices(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(tokenHash,userId,expiresAt).run();
   return mfaTrustedDeviceCookie(request,token,MFA_TRUST_SECONDS);
