@@ -1042,6 +1042,7 @@ async function api(request, env, ctx) {
     if (amount<1000 || amount>100000000) throw new HttpError("จำนวนเติมเครดิตต้องอยู่ระหว่าง 10 ถึง 1,000,000 บาท");
     const did = randomId();
     await env.DB.prepare("INSERT INTO wallet_deposits(id,user_id,amount_satang,status) VALUES(?,?,?,'pending_review')").bind(did,u.id,amount).run();
+    await createUserNotification(env,u.id,{title:"สร้างรายการเติมเครดิตแล้ว",message:"รายการเติมเครดิต "+(amount/100).toFixed(2)+" บาท รอแนบหลักฐานและตรวจสอบ",link_url:"/wallet",category:"wallet"},ctx,{push:true,email:true});
     return json({success:true,deposit:{id:did,amount_satang:amount}},201);
   }
   const walletDepositRoute = path.match(/^\/api\/wallet\/deposits\/([^/]+)\/(qr|slip)$/);
@@ -1073,6 +1074,7 @@ async function api(request, env, ctx) {
       if(!result.meta.changes){await env.ASSETS.delete(key);throw new HttpError("ไม่สามารถส่งสลิปสำหรับรายการนี้ได้")}
       await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)")
         .bind(randomId(),"wallet_deposit","มีรายการเติมเครดิตรอตรวจสอบ","จำนวน "+(deposit.amount_satang/100).toFixed(2)+" บาท","wallet_deposit",depositId).run();
+      await createUserNotification(env,u.id,{title:"ได้รับสลิปเติมเครดิตแล้ว",message:"รายการเติมเครดิต "+(deposit.amount_satang/100).toFixed(2)+" บาท ได้รับหลักฐานแล้วและกำลังรอการตรวจสอบ",link_url:"/wallet",category:"wallet"},ctx,{push:true,email:true});
       return json({success:true});
     }
   }
@@ -1145,6 +1147,7 @@ async function api(request, env, ctx) {
       throw new HttpError("เครดิตคงเหลือไม่เพียงพอ กรุณาเติมเครดิตก่อนสั่งซื้อ",409);
     }
     await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)").bind(randomId(),useWallet?"wallet_order":"new_order",useWallet?"สั่งซื้อด้วยเครดิต":"มีคำสั่งซื้อใหม่","เลขออเดอร์ "+no+" · "+p.game_name+" · "+player,"order",oid).run();
+    await createUserNotification(env,u.id,{title:"ได้รับคำสั่งซื้อแล้ว",message:"คำสั่งซื้อ "+no+" · "+p.game_name+" · "+p.name+" · "+(price/100).toFixed(2)+" บาท",link_url:"/orders",category:"order"},ctx,{push:true,email:true});
     let fulfillment=null;
     if(useWallet && p.provider==="24term") fulfillment=await submit24TermOrder(env,oid);
     return json({success:true,order:{id:oid,order_no:no,total_satang:price,payment_method:useWallet?"wallet":"promptpay",payment_status:paymentStatus,fulfillment:fulfillment?.submitted?"processing":fulfillment?.reason||null}},201);
@@ -1191,6 +1194,7 @@ async function api(request, env, ctx) {
       }
       await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)")
         .bind(randomId(),"payment_slip","มีสลิปชำระเงินรอตรวจสอบ","เลขออเดอร์ "+o.order_no+" · "+o.game_name_snapshot,"order",oid).run();
+      await createUserNotification(env,u.id,{title:"ได้รับหลักฐานการชำระเงินแล้ว",message:"เราได้รับสลิปของคำสั่งซื้อ "+o.order_no+" แล้ว ขณะนี้กำลังรอแอดมินตรวจสอบ",link_url:"/orders",category:"payment"},ctx,{push:true,email:true});
       return json({success:true},201);
     }
   }
