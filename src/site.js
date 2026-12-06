@@ -16,6 +16,7 @@ export const APP_HTML = String.raw`<!doctype html>
 <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
+<meta property="fb:app_id" content="1480343214071763">
 <style>
 :root{--pink:#e879b5;--pink2:#f5a9d1;--purple:#9275d5;--purple2:#b9a5ef;--ink:#30283a;--muted:#897f91;--line:#f0e7f1;--soft:#fff7fc;--white:#fff;--shadow:0 18px 55px rgba(116,76,128,.10);--radius:22px}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#fff;color:var(--ink);font-family:'Prompt',sans-serif;font-size:14px;line-height:1.65}button,input,textarea,select{font:inherit}button{cursor:pointer}a{color:inherit;text-decoration:none}.wrap{width:min(1160px,calc(100% - 40px));margin:auto}.top-strip{height:5px;background:linear-gradient(90deg,var(--pink),var(--purple))}.site-header{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.9);backdrop-filter:blur(16px);border-bottom:1px solid rgba(236,224,239,.8)}.nav{height:76px;display:flex;align-items:center;gap:28px}.brand{display:flex;align-items:center;gap:10px;font-size:21px;font-weight:700;letter-spacing:.2px}.brand-mark{width:42px;height:42px;border-radius:15px;display:grid;place-items:center;color:#fff;background:linear-gradient(145deg,var(--pink),var(--purple));box-shadow:0 7px 18px #d6a1d2aa}.brand-mark i{font-size:18px}.nav-links{display:flex;align-items:center;gap:24px;margin-left:24px;color:#786f81}.nav-links a:hover{color:var(--pink)}.nav-spacer{flex:1}.btn{border:0;border-radius:14px;padding:11px 18px;font-weight:600;transition:.18s;display:inline-flex;align-items:center;justify-content:center;gap:9px}.btn:hover{transform:translateY(-1px);filter:brightness(.99)}.btn-primary{color:#fff;background:linear-gradient(110deg,var(--pink),var(--purple));box-shadow:0 8px 20px #d28aca38}.btn-soft{color:#9a5d99;background:#fff0f8;border:1px solid #f7ddec}.btn-outline{background:white;border:1px solid var(--line);color:#63586c}.btn-plain{background:transparent;color:#776b82;padding:8px 10px}.btn-danger{background:#fff0f0;color:#bb4d64}.btn-small{padding:8px 12px;border-radius:11px;font-size:12px}.hero{padding:54px 0 34px}.hero-card{overflow:hidden;position:relative;border-radius:32px;padding:54px 56px;background:linear-gradient(115deg,#fff1f8 0%,#f7f0ff 58%,#f0edff 100%);display:grid;grid-template-columns:1.25fr .75fr;align-items:center;min-height:335px}.hero-copy{position:relative;z-index:2}.eyebrow{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:99px;background:#fff;border:1px solid #f5e1ef;color:#a45c9a;font-size:12px;font-weight:500}.hero h1{font-size:clamp(32px,4vw,50px);line-height:1.22;margin:17px 0 12px;letter-spacing:-1px}.hero h1 span{color:#b45f9f}.hero p{max-width:510px;color:#817589;font-size:15px;margin:0 0 26px}.hero-actions{display:flex;gap:12px;flex-wrap:wrap}.hero-art{height:230px;display:flex;align-items:center;justify-content:center;position:relative}.orb{position:absolute;border-radius:50%;background:#fff9;box-shadow:0 20px 50px #c2a0d344}.orb.one{width:205px;height:205px}.orb.two{width:145px;height:145px;background:linear-gradient(145deg,#efacd4,#b9a5ef);opacity:.85}.hero-console{z-index:2;width:152px;height:152px;border-radius:38px;background:linear-gradient(145deg,#fff,#f8dcf0);box-shadow:0 18px 42px #ba83c14d;display:grid;place-items:center;color:#a45c9a;font-size:68px;transform:rotate(-8deg)}.float-tag{position:absolute;z-index:3;background:white;border:1px solid #fff;border-radius:14px;padding:9px 13px;color:#7e6b8d;box-shadow:var(--shadow);font-size:12px}.float-tag.a{top:20px;right:5px}.float-tag.b{bottom:10px;left:4px}.section{padding:32px 0}.section-head{display:flex;align-items:end;justify-content:space-between;gap:20px;margin-bottom:19px}.section-kicker{color:#bd74ab;font-size:12px;font-weight:600;letter-spacing:.7px}.section h2{font-size:24px;margin:3px 0 0;letter-spacing:-.3px}.section-sub{color:var(--muted);margin:5px 0 0}.game-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}.game-card{border:1px solid var(--line);border-radius:20px;background:white;padding:17px;box-shadow:0 7px 24px rgba(111,77,118,.035);transition:.2s;min-width:0}.game-card:hover{transform:translateY(-4px);box-shadow:var(--shadow);border-color:#edcce4}.game-cover{height:112px;border-radius:15px;background:linear-gradient(135deg,#fff0f7,#f0ebff);display:grid;place-items:center;position:relative;overflow:hidden}.game-cover img{width:100%;height:100%;object-fit:cover}.game-cover i{font-size:34px;color:#bd7cad}.game-card h3{font-size:15px;margin:13px 0 2px}.game-card p{font-size:12px;color:var(--muted);margin:0;min-height:22px}.game-bottom{display:flex;justify-content:space-between;align-items:center;margin-top:13px}.game-tag{font-size:10px;color:#a269a0;background:#fff2f9;padding:4px 8px;border-radius:8px}.game-bottom .btn{padding:7px 11px;font-size:11px}.game-card.card-style-soft{background:#fcf7f9;border-color:#f0e3e9}.game-card.card-style-contrast{background:#f6f3fa;border-color:#e7e0ef}.game-cover img{display:block}.game-card-preview{max-width:280px;margin:8px auto 2px}.game-preview-note{font-size:11px;color:var(--muted);text-align:center;margin-top:7px}.banner-row{display:grid;grid-template-columns:1fr 1fr;gap:16px}.promo{border-radius:22px;padding:23px 25px;background:linear-gradient(110deg,#fff0f8,#f7f0ff);display:flex;align-items:center;justify-content:space-between;gap:10px;overflow:hidden}.promo.alt{background:linear-gradient(110deg,#f4f0ff,#fdf2fa)}.promo h3{font-size:17px;margin:0 0 4px}.promo p{color:#887d92;margin:0;font-size:12px}.promo i{font-size:35px;color:#c17ab0;opacity:.8}.contact-card{border:1px solid var(--line);border-radius:22px;padding:22px 24px;display:flex;align-items:center;justify-content:space-between;gap:20px;background:#fff}
@@ -167,7 +168,7 @@ img,video,iframe,canvas{max-width:100%}
 <div id="modal-root" class="modal-backdrop" onclick="if(event.target===this)closeModal()"><div class="modal"><button class="modal-close" onclick="closeModal()"><i class="fa-solid fa-xmark"></i></button><div id="modal-content"></div></div></div>
 <div id="toast" class="toast"><div class="toast-icon"><i class="fa-solid fa-circle-info"></i></div><h3 id="toast-title">แจ้งเตือน</h3><p id="toast-message"></p><button class="btn btn-primary" onclick="hideToast()">ตกลง</button></div>
 <script>
-const state={user:null,games:[],selectedGame:null,selectedPackage:null,activeAdmin:'orders',pages:{},config:{},emailOtpChallengeId:null,emailOtpAddress:null,accountProviders:[]};
+const state={user:null,games:[],selectedGame:null,selectedPackage:null,activeAdmin:'orders',pages:{},config:{},emailOtpChallengeId:null,emailOtpAddress:null,accountProviders:[],facebookSdkReady:false,facebookLoginState:null,facebookChallengePromise:null};
 const app=document.getElementById('app');
 const money=n=>(Number(n||0)/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2})+' บาท';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -537,12 +538,14 @@ function providerMark(p){return '<span class="provider-mark provider-'+p.id+'">'
 function renderOAuthLoginButtons(){
  const box=document.getElementById('oauth-login-grid');if(!box)return;
  const ready=state.config.oauth_providers||{};
- box.innerHTML=SOCIAL_PROVIDERS.map(p=>'<button class="provider-login-btn" type="button" '+(ready[p.id]?'onclick="startProviderAuth(&quot;'+p.id+'&quot;,&quot;login&quot;)"':'disabled title="ผู้ดูแลระบบยังไม่ได้ตั้งค่า '+p.label+' OAuth"')+'>'+providerMark(p)+'<span>'+p.label+'</span>'+(ready[p.id]?'':'<small>ยังไม่เปิดใช้</small>')+'</button>').join('');
+ box.innerHTML=SOCIAL_PROVIDERS.map(p=>'<button class="provider-login-btn" type="button" '+(p.id==="facebook"?'id="oauth-provider-facebook" ':'')+(ready[p.id]?'onclick="startProviderAuth(&quot;'+p.id+'&quot;,&quot;login&quot;)"':'disabled title="ผู้ดูแลระบบยังไม่ได้ตั้งค่า '+p.label+' OAuth"')+'>'+providerMark(p)+'<span>'+p.label+'</span>'+(ready[p.id]?'':'<small>ยังไม่เปิดใช้</small>')+'</button>').join('');
+ if(ready.facebook)setupFacebookLogin();
 }
 async function startProviderAuth(provider,flow){
  if(flow==='login'&&!document.getElementById('google-consent')?.checked){notify('กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัวก่อนดำเนินการ');return}
  if(flow==='link'&&!state.user){go('signin');return}
  if(flow==='login'&&!state.config.oauth_providers?.[provider]){notify('แพลตฟอร์มนี้ยังไม่ได้ตั้งค่า กรุณาลองช่องทางอื่น');return}
+ if(provider==='facebook'&&flow==='login'){startFacebookLogin();return}
  try{
   const isLiffLine=provider==='line'&&!!state.config.line_liff_id;
   const endpoint=isLiffLine?'/api/auth/providers/line/liff/start':'/api/auth/providers/'+encodeURIComponent(provider)+'/start';
@@ -1316,6 +1319,101 @@ async function import24ProductPackages(code){
 }
 function scrollToHow(){document.getElementById('how')?.scrollIntoView({behavior:'smooth'})}function scrollToContact(){document.getElementById('contact')?.scrollIntoView({behavior:'smooth'})}
 async function render(page){updateNav();if(page==='notifications')notificationsPage();else if(page==='home')home();else if(page==='signin')signIn();else if(page==='signup')signUp();else if(page==='terms'||page==='privacy')legal(page);else if(page==='orders')orders();else if(page==='account')account();else if(page==='wallet')walletPage();else if(page==='agent')agentPage();else if(page==='admin')admin();else if(page==='announcements')announcementsPage();else if(page==='ban-appeal')banAppealPage();else home();showAccountRestriction()}
+
+
+let facebookSdkPromise=null;
+async function loadFacebookSdk(){
+ if(window.FB&&state.facebookSdkReady)return window.FB;
+ if(facebookSdkPromise)return facebookSdkPromise;
+ const appId=String(state.config.facebook_app_id||"");
+ if(!appId)throw new Error("Facebook Login ยังไม่ได้ตั้งค่า App ID");
+ facebookSdkPromise=new Promise((resolve,reject)=>{
+  const timeout=setTimeout(()=>reject(new Error("โหลดบริการ Facebook ไม่สำเร็จ กรุณารีเฟรชหน้า")),12000);
+  window.fbAsyncInit=function(){
+   try{
+    FB.init({appId, cookie:true, xfbml:false, version:"v27.0"});
+    state.facebookSdkReady=true;
+    clearTimeout(timeout);
+    resolve(FB);
+   }catch(error){clearTimeout(timeout);reject(error)}
+  };
+  let script=document.getElementById("facebook-jssdk");
+  if(!script){
+   script=document.createElement("script");
+   script.id="facebook-jssdk";
+   script.async=true;
+   script.defer=true;
+   script.crossOrigin="anonymous";
+   script.src="https://connect.facebook.net/en_US/sdk.js";
+   script.onerror=()=>{clearTimeout(timeout);reject(new Error("ไม่สามารถโหลด Facebook Login ได้"))};
+   document.head.appendChild(script);
+  }else if(window.FB&&!state.facebookSdkReady)window.fbAsyncInit();
+ });
+ try{return await facebookSdkPromise}catch(error){facebookSdkPromise=null;throw error}
+}
+async function prepareFacebookLoginChallenge(){
+ const consent=document.getElementById("google-consent"),button=document.getElementById("oauth-provider-facebook");
+ if(!consent?.checked){state.facebookLoginState=null;if(button)button.disabled=true;return}
+ if(state.facebookLoginState){if(button&&state.facebookSdkReady)button.disabled=false;return}
+ if(state.facebookChallengePromise)return state.facebookChallengePromise;
+ if(button)button.disabled=true;
+ state.facebookChallengePromise=(async()=>{
+  const data=await api("/api/auth/providers/facebook/js/challenge",{method:"POST",body:JSON.stringify({accept_terms:true})});
+  state.facebookLoginState=data.state;
+  if(button&&consent.checked&&state.facebookSdkReady)button.disabled=false;
+  return true;
+ })();
+ try{return await state.facebookChallengePromise}
+ catch(error){if(button){button.disabled=false;button.title=error.message}throw error}
+ finally{state.facebookChallengePromise=null}
+}
+async function setupFacebookLogin(){
+ const button=document.getElementById("oauth-provider-facebook"),consent=document.getElementById("google-consent");
+ if(!button)return;
+ button.disabled=true;
+ try{
+  await loadFacebookSdk();
+  if(consent){
+   consent.addEventListener("change",()=>{
+    if(!consent.checked){state.facebookLoginState=null;button.disabled=true;button.title="กรุณายอมรับเงื่อนไขก่อนเข้าสู่ระบบ"}
+    else{button.title="";prepareFacebookLoginChallenge().catch(error=>notify(error.message))}
+   });
+   if(consent.checked)await prepareFacebookLoginChallenge();
+   else button.title="กรุณายอมรับเงื่อนไขก่อนเข้าสู่ระบบ";
+  }
+ }catch(error){button.disabled=false;button.title=error.message}
+}
+function startFacebookLogin(){
+ const consent=document.getElementById("google-consent"),button=document.getElementById("oauth-provider-facebook");
+ if(!consent?.checked){notify("กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัวก่อนดำเนินการ");return}
+ if(!state.facebookSdkReady||!window.FB||!state.facebookLoginState){
+  prepareFacebookLoginChallenge().catch(error=>notify(error.message));
+  notify("ระบบกำลังเตรียมการเข้าสู่ระบบ Facebook กรุณากดอีกครั้งเมื่อพร้อม");
+  return;
+ }
+ const challengeState=state.facebookLoginState;
+ state.facebookLoginState=null;
+ if(button)button.disabled=true;
+ try{
+  FB.login(async response=>{
+   if(!response?.authResponse?.accessToken){
+    if(button)button.disabled=false;
+    return;
+   }
+   try{
+    const result=await api("/api/auth/providers/facebook/js/complete",{method:"POST",body:JSON.stringify({state:challengeState,access_token:response.authResponse.accessToken,accept_terms:true})});
+    location.assign(result.redirect_to||"/");
+   }catch(error){
+    notify(error.message);
+    prepareFacebookLoginChallenge().catch(()=>{if(button)button.disabled=false});
+   }
+  },{scope:"public_profile,email",return_scopes:true});
+ }catch(error){
+  if(button)button.disabled=false;
+  notify(error.message||"ไม่สามารถเปิดหน้าต่างเข้าสู่ระบบ Facebook ได้");
+  prepareFacebookLoginChallenge().catch(()=>{});
+ }
+}
 
 let deferredInstallPrompt=null;
 window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();deferredInstallPrompt=event;});
