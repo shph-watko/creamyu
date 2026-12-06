@@ -632,9 +632,17 @@ async function oauthCallback(request,env) {
     if(providerError)throw new HttpError("คุณยกเลิกหรือไม่อนุญาตให้เชื่อมต่อแพลตฟอร์ม",400);
     let identity;
     if(tx.provider==="steam"){
-      const claimed=params.get("openid.claimed_id")||"",returnTo=params.get("openid.return_to")||"";
+      const claimed=params.get("openid.claimed_id")||"",openidIdentity=params.get("openid.identity")||"",returnTo=params.get("openid.return_to")||"";
       const expected=new URL(OAUTH_CALLBACK);expected.searchParams.set("state",state);
-      if(!returnTo.startsWith(expected.toString())||!/^https?:\/\/steamcommunity\.com\/openid\/id\/\d+$/.test(claimed)||!["https://steamcommunity.com/openid/","https://steamcommunity.com/openid/login"].includes(params.get("openid.op_endpoint")))
+      let returned=null;try{returned=new URL(returnTo)}catch{}
+      const returnParams=returned?Array.from(returned.searchParams.entries()):[];
+      const returnMatches=!!returned&&returned.protocol===expected.protocol&&returned.host===expected.host&&returned.pathname===expected.pathname&&returnParams.length===1&&returnParams[0][0]==="state"&&returnParams[0][1]===state&&!returned.hash;
+      const signed=new Set(String(params.get("openid.signed")||"").split(",").map(x=>x.trim()).filter(Boolean));
+      const requiredSigned=["op_endpoint","return_to","response_nonce","assoc_handle","claimed_id","identity"];
+      const endpoint=params.get("openid.op_endpoint")||"";
+      const responseNonce=params.get("openid.response_nonce")||"";
+      const validClaimedId=/^https?:\/\/steamcommunity\.com\/openid\/id\/\d+$/.test(claimed);
+      if(params.get("openid.ns")!=="http://specs.openid.net/auth/2.0"||params.get("openid.mode")!=="id_res"||!returnMatches||!validClaimedId||openidIdentity!==claimed||!["https://steamcommunity.com/openid/","https://steamcommunity.com/openid/login"].includes(endpoint)||requiredSigned.some(field=>!signed.has(field))||!responseNonce||responseNonce.length>255||!params.get("openid.assoc_handle")||!params.get("openid.sig"))
         throw new HttpError("Steam OpenID response ไม่ถูกต้อง",401);
       const verify=new URLSearchParams();
       for(const [key,value] of params.entries())if(key.startsWith("openid."))verify.set(key,value);
