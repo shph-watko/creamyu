@@ -1183,16 +1183,18 @@ async function api(request, env, ctx) {
     const ip=request.headers.get("CF-Connecting-IP")||"unknown";
     const limitKey=await rateKey(env,"password-reset|"+ip+"|"+email);
     await failedLogin(env,limitKey);
-    const user=await env.DB.prepare("SELECT id,email,email_verified_at FROM users WHERE email=? COLLATE NOCASE AND email_verified_at IS NOT NULL LIMIT 1").bind(email).first();
+    const user=await env.DB.prepare("SELECT id,email,email_verified_at FROM users WHERE email=? COLLATE NOCASE LIMIT 1").bind(email).first();
     const mfa=user?await env.DB.prepare("SELECT enabled_at FROM user_mfa WHERE user_id=?").bind(user.id).first():null;
     let method="email",proofHash=null;
     if(user&&mfa?.enabled_at){
       method="totp";
-      await sendResetNotice(env,email,"password_reset_2fa_notice");
+      const notice=sendResetNotice(env,email,"password_reset_2fa_notice").catch(error=>console.error("creamyu_password_reset_notice_failed",error&&error.message?error.message:"unknown"));
+      if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(notice);else await notice;
     }else if(user){
       const otp=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,"0");
       proofHash=await emailOtpHash(env,user.id,email,otp);
-      await sendGmailOtp(env,email,otp,"password_reset");
+      const delivery=sendGmailOtp(env,email,otp,"password_reset").catch(error=>console.error("creamyu_password_reset_otp_failed",error&&error.message?error.message:"unknown"));
+      if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(delivery);else await delivery;
     }
     const challenge=await createAuthChallenge(request,env,user?.id||null,"password_reset",method,email,proofHash);
     return json({success:true,message:"หากอีเมลนี้ผูกกับบัญชี CREAMYU ระบบจะส่งวิธียืนยันตัวตนไปยังช่องทางที่ลงทะเบียนไว้ กรุณาตรวจสอบอีเมลของคุณ"},200,{"set-cookie":challenge.cookie});
@@ -1214,7 +1216,7 @@ async function api(request, env, ctx) {
       await env.DB.prepare("UPDATE auth_challenges SET attempts=attempts+1 WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
       throw new HttpError("รหัสยืนยันไม่ถูกต้อง กรุณาตรวจสอบแล้วลองอีกครั้ง",401);
     }
-    await env.DB.prepare("UPDATE auth_challenges SET verified_at=datetime('now') WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
+    await env.DB.prepare("UPDATE auth_challenges SET verified_at=datetime('now'),proof_hash=NULL WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
     return json({success:true});
   }
   if(path==="/api/auth/password-reset/complete"&&method==="POST"){
@@ -1224,7 +1226,7 @@ async function api(request, env, ctx) {
     const password=String(body.password||""),confirm=String(body.confirm||"");
     validatePassword(password);
     if(password!==confirm)throw new HttpError("รหัสผ่านและการยืนยันไม่ตรงกัน");
-    const user=await env.DB.prepare("SELECT id,email FROM users WHERE id=? AND email=? COLLATE NOCASE AND email_verified_at IS NOT NULL").bind(challenge.user_id,challenge.email).first();
+    const user=await env.DB.prepare("SELECT id,email FROM users WHERE id=? AND email=? COLLATE NOCASE").bind(challenge.user_id,challenge.email).first();
     if(!user)throw new HttpError("ไม่สามารถยืนยันข้อมูลบัญชีได้ กรุณาเริ่มขั้นตอนใหม่",401);
     const hashed=await passwordHash(password);
     await env.DB.prepare("UPDATE users SET password_hash=?,password_salt=?,updated_at=datetime('now') WHERE id=?").bind(hashed.hash,hashed.salt,user.id).run();
@@ -1265,7 +1267,7 @@ async function api(request, env, ctx) {
       await env.DB.prepare("UPDATE auth_challenges SET attempts=attempts+1 WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
       throw new HttpError("รหัส OTP ไม่ถูกต้อง กรุณาตรวจสอบอีเมลแล้วลองอีกครั้ง",401);
     }
-    await env.DB.prepare("UPDATE auth_challenges SET verified_at=datetime('now') WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
+    await env.DB.prepare("UPDATE auth_challenges SET verified_at=datetime('now'),proof_hash=NULL WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
     return json({success:true});
   }
   if(path==="/api/account/2fa/setup/secret"&&method==="POST"){
