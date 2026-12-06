@@ -1088,12 +1088,13 @@ async function api(request, env, ctx) {
     const terms=await pageData(env,"terms"),privacy=await pageData(env,"privacy"),uid=randomId(),pwd=await passwordHash(password),auditId=randomId();
     try{
       const results=await env.DB.batch([
-        env.DB.prepare("UPDATE admin_invites SET used_at=datetime('now'),used_by=? WHERE token_hash=? AND used_at IS NULL AND revoked_at IS NULL AND expires_at>datetime('now')").bind(uid,tokenHash),
-        env.DB.prepare("INSERT INTO users(id,username,email,password_hash,password_salt,google_sub,role,is_owner,admin_permissions_json,accepted_terms_version,accepted_privacy_version,accepted_at) SELECT ?,?,?,?,?,NULL,'admin',0,permissions_json,?,?,datetime('now') FROM admin_invites WHERE token_hash=? AND used_by=? AND changes()=1").bind(uid,username,email,pwd.hash,pwd.salt,terms?terms.version:"1.0",privacy?privacy.version:"1.0",tokenHash,uid),
+        env.DB.prepare("UPDATE admin_invites SET used_at=datetime('now') WHERE token_hash=? AND used_at IS NULL AND revoked_at IS NULL AND expires_at>datetime('now')").bind(tokenHash),
+        env.DB.prepare("INSERT INTO users(id,username,email,password_hash,password_salt,google_sub,role,is_owner,admin_permissions_json,accepted_terms_version,accepted_privacy_version,accepted_at) SELECT ?,?,?,?,?,NULL,'admin',0,permissions_json,?,?,datetime('now') FROM admin_invites WHERE token_hash=? AND used_at IS NOT NULL AND used_by IS NULL AND revoked_at IS NULL AND changes()=1").bind(uid,username,email,pwd.hash,pwd.salt,terms?terms.version:"1.0",privacy?privacy.version:"1.0",tokenHash),
+        env.DB.prepare("UPDATE admin_invites SET used_by=? WHERE token_hash=? AND used_at IS NOT NULL AND used_by IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=?)").bind(uid,tokenHash,uid),
         env.DB.prepare("INSERT OR IGNORE INTO wallets(user_id,balance_satang) SELECT ?,0 WHERE changes()=1").bind(uid),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,details_json) SELECT ?,created_by,'admin.invite.redeem','user',?,? FROM admin_invites WHERE id=? AND used_by=? AND changes()=1").bind(auditId,uid,JSON.stringify({username,email,invite_id:invite.id,permissions}),invite.id,uid)
       ]);
-      if(!results[0]?.meta?.changes||!results[1]?.meta?.changes)throw new HttpError("ลิงก์เชิญถูกใช้ไปแล้วหรือหมดอายุ",410);
+      if(!results[0]?.meta?.changes||!results[1]?.meta?.changes||!results[2]?.meta?.changes)throw new HttpError("ลิงก์เชิญถูกใช้ไปแล้วหรือหมดอายุ",410);
       return json({success:true,user:{id:uid,username,email,role:"admin",permissions}},201,{"set-cookie":await createSession(request,env,uid)});
     }catch(error){
       if(error instanceof HttpError)throw error;
