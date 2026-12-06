@@ -1497,7 +1497,7 @@ async function import24ProductPackages(code){
  }catch(e){notify(e.message)}
 }
 function scrollToHow(){document.getElementById('how')?.scrollIntoView({behavior:'smooth'})}function scrollToContact(){document.getElementById('contact')?.scrollIntoView({behavior:'smooth'})}
-async function render(page){updateNav();const invite=location.pathname.match(/^\\/admin\\/invite\\/([A-Za-z0-9_-]{43})\\/?$/);if(invite){signUp(invite[1]);showAccountRestriction();return}if(page==='notifications')notificationsPage();else if(page==='home')home();else if(page==='signin')signIn();else if(page==='signup')signUp();else if(page==='terms'||page==='privacy')legal(page);else if(page==='orders')orders();else if(page==='account')account();else if(page==='wallet')walletPage();else if(page==='agent')agentPage();else if(page==='admin')admin();else if(page==='announcements')announcementsPage();else if(page==='ban-appeal')banAppealPage();else home();showAccountRestriction()}
+async function render(page){updateNav();const invite=location.pathname.match(/^\/admin\/invite\/([A-Za-z0-9_-]{43})\/?$/);if(invite){signUp(invite[1]);showAccountRestriction();return}if(page==='notifications')notificationsPage();else if(page==='home')home();else if(page==='signin')signIn();else if(page==='signup')signUp();else if(page==='terms'||page==='privacy')legal(page);else if(page==='orders')orders();else if(page==='account')account();else if(page==='wallet')walletPage();else if(page==='agent')agentPage();else if(page==='admin')admin();else if(page==='announcements')announcementsPage();else if(page==='ban-appeal')banAppealPage();else home();showAccountRestriction()}
 
 
 let facebookSdkPromise=null;
