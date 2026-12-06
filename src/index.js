@@ -674,6 +674,7 @@ async function api(request, env) {
       success:true,
       contact_url:s.store_contact_url||"",
       payment:{
+        dynamic_promptpay_enabled:!!(env.THUNDER_API_KEY&&s.promptpay_id),
         promptpay_id:s.promptpay_id||"",
         promptpay_qr_url:s.promptpay_qr_url||"",
         bank_name:s.bank_name||"",
