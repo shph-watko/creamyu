@@ -1383,6 +1383,21 @@ async function setupFacebookLogin(){
   }
  }catch(error){button.disabled=false;button.title=error.message}
 }
+
+async function handleFacebookLoginResponse(response,challengeState,button){
+ if(!response?.authResponse?.accessToken){
+  if(button)button.disabled=false;
+  return;
+ }
+ try{
+  const result=await api("/api/auth/providers/facebook/js/complete",{method:"POST",body:JSON.stringify({state:challengeState,access_token:response.authResponse.accessToken,accept_terms:true})});
+  location.assign(result.redirect_to||"/");
+ }catch(error){
+  notify(error.message);
+  prepareFacebookLoginChallenge().catch(()=>{if(button)button.disabled=false});
+ }
+}
+
 function startFacebookLogin(){
  const consent=document.getElementById("google-consent"),button=document.getElementById("oauth-provider-facebook");
  if(!consent?.checked){notify("กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัวก่อนดำเนินการ");return}
@@ -1395,18 +1410,8 @@ function startFacebookLogin(){
  state.facebookLoginState=null;
  if(button)button.disabled=true;
  try{
-  FB.login(async response=>{
-   if(!response?.authResponse?.accessToken){
-    if(button)button.disabled=false;
-    return;
-   }
-   try{
-    const result=await api("/api/auth/providers/facebook/js/complete",{method:"POST",body:JSON.stringify({state:challengeState,access_token:response.authResponse.accessToken,accept_terms:true})});
-    location.assign(result.redirect_to||"/");
-   }catch(error){
-    notify(error.message);
-    prepareFacebookLoginChallenge().catch(()=>{if(button)button.disabled=false});
-   }
+  FB.login(function(response){
+   handleFacebookLoginResponse(response,challengeState,button);
   },{scope:"public_profile,email",return_scopes:true});
  }catch(error){
   if(button)button.disabled=false;
