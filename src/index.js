@@ -908,6 +908,18 @@ async function oauthCallback(request,env) {
   }
 }
 
+
+async function verifyGoogleCredential(env,credential) {
+  if(!env.GOOGLE_CLIENT_ID)throw new HttpError("Google Sign-in ยังไม่ได้ตั้งค่า",503);
+  if(!credential||String(credential).length>10000)throw new HttpError("ข้อมูลจาก Google ไม่ถูกต้อง");
+  const verifyUrl=new URL("https://oauth2.googleapis.com/tokeninfo");verifyUrl.searchParams.set("id_token",String(credential));
+  const response=await fetch(verifyUrl,{signal:AbortSignal.timeout(12000)});
+  if(!response.ok)throw new HttpError("ไม่สามารถยืนยันบัญชี Google ได้",401);
+  const t=await response.json();
+  if(t.aud!==env.GOOGLE_CLIENT_ID||!["accounts.google.com","https://accounts.google.com"].includes(t.iss)||Number(t.exp||0)*1000<=Date.now()||t.email_verified!=="true"||!t.sub)
+    throw new HttpError("บัญชี Google ไม่ผ่านการตรวจสอบ",401);
+  return t;
+}
 async function api(request, env) {
   checkOrigin(request);
   const url = new URL(request.url), path = url.pathname, method = request.method;
@@ -916,6 +928,53 @@ async function api(request, env) {
   if (path === "/api/config" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env)),google_client_id:env.GOOGLE_CLIENT_ID || "",oauth_providers:oauthProviderStatus(env)});
   if (path === "/api/auth/me" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env))});
   if (path === "/api/public-settings" && method === "GET") return json({success:true,contact_url:await setting(env,"store_contact_url")});
+
+  if (path === "/api/auth/providers" && method === "GET")
+    return json({success:true,providers:[{id:"google",available:!!env.GOOGLE_CLIENT_ID},...providerStatus(env)]});
+
+  if (path === "/api/account/providers" && method === "GET") {
+    const u=await userRequired(request,env);
+    const rows=await env.DB.prepare("SELECT provider,provider_user_id,username,display_name,avatar_url,created_at FROM connected_accounts WHERE user_id=? ORDER BY provider").bind(u.id).all();
+    const accounts=rows.results||[];
+    const own=await env.DB.prepare("SELECT google_sub FROM users WHERE id=?").bind(u.id).first();
+    if(own?.google_sub&&!accounts.some(x=>x.provider==="google"))accounts.push({provider:"google",provider_user_id:own.google_sub,username:null,display_name:"Google Account",avatar_url:null,created_at:null});
+    return json({success:true,accounts});
+  }
+  if (path === "/api/account/providers/google/link" && method === "POST") {
+    const u=await userRequired(request,env),body=await readJson(request),t=await verifyGoogleCredential(env,String(body.credential||""));
+    const existing=await env.DB.prepare("SELECT id FROM users WHERE google_sub=? AND id<>?").bind(t.sub,u.id).first();
+    if(existing)throw new HttpError("บัญชี Google นี้ถูกผูกกับสมาชิกคนอื่นแล้ว",409);
+    const current=await env.DB.prepare("SELECT google_sub FROM users WHERE id=?").bind(u.id).first();
+    if(current?.google_sub&&current.google_sub!==t.sub)throw new HttpError("บัญชีนี้ผูก Google อีกบัญชีไว้แล้ว",409);
+    await env.DB.prepare("UPDATE users SET google_sub=?,updated_at=datetime('now') WHERE id=?").bind(t.sub,u.id).run();
+    await env.DB.prepare("INSERT INTO connected_accounts(id,user_id,provider,provider_user_id,username,display_name,avatar_url) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,provider) DO UPDATE SET provider_user_id=excluded.provider_user_id,display_name=excluded.display_name,avatar_url=excluded.avatar_url,updated_at=datetime('now')")
+      .bind(randomId(),u.id,"google",t.sub,t.email,t.name||"Google Account",t.picture||null).run();
+    await audit(env,u.id,"account.provider.link","connected_account","google");
+    return json({success:true});
+  }
+  const unlinkProvider=path.match(/^\/api\/account\/providers\/([a-z]+)$/);
+  if(unlinkProvider&&method==="DELETE"){
+    const u=await userRequired(request,env),provider=unlinkProvider[1];
+    if(!["google",...SOCIAL_PROVIDERS].includes(provider))throw new HttpError("ไม่รองรับแพลตฟอร์มนี้",404);
+    const [connections,auth]=await Promise.all([
+      env.DB.prepare("SELECT COUNT(*) AS total FROM connected_accounts WHERE user_id=?").bind(u.id).first(),
+      env.DB.prepare("SELECT password_hash,google_sub FROM users WHERE id=?").bind(u.id).first()
+    ]);
+    const linkedCount=Number(connections?.total||0),hasPassword=!!auth?.password_hash;
+    if(!hasPassword&&linkedCount<=1)throw new HttpError("ไม่สามารถยกเลิกบัญชีเข้าสู่ระบบสุดท้ายได้ กรุณาตั้งรหัสผ่านก่อน",409);
+    await env.DB.prepare("DELETE FROM connected_accounts WHERE user_id=? AND provider=?").bind(u.id,provider).run();
+    if(provider==="google")await env.DB.prepare("UPDATE users SET google_sub=NULL,updated_at=datetime('now') WHERE id=?").bind(u.id).run();
+    await audit(env,u.id,"account.provider.unlink","connected_account",provider);
+    return json({success:true});
+  }
+  const startProvider=path.match(/^\/api\/auth\/providers\/([a-z]+)\/start$/);
+  if(startProvider&&method==="POST"){
+    const body=await readJson(request),provider=startProvider[1],flow=String(body.mode||"login");
+    if(flow==="login"&&body.accept_terms!==true)throw new HttpError("กรุณายอมรับเงื่อนไขการให้บริการและนโยบายความเป็นส่วนตัวก่อนเข้าสู่ระบบด้วยแพลตฟอร์ม");
+    const target=await oauthStart(request,env,provider,flow,body.accept_terms===true);
+    return json({success:true,url:target});
+  }
+
 
 
 
