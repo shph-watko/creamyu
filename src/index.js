@@ -1338,6 +1338,24 @@ async function api(request, env) {
       await audit(env,admin.id,"game.delete","game",gid,{name:game.name,packages_deleted:Number(packageCount?.total||0),fields_deleted:Number(fieldCount?.total||0)});
       return json({success:true,deleted_packages:Number(packageCount?.total||0),deleted_fields:Number(fieldCount?.total||0)});
     }
+    const packageReorder=path.match(/^\/api\/admin\/games\/([^/]+)\/packages\/reorder$/);
+    if(packageReorder && method==="PATCH"){
+      const gid=decodeURIComponent(packageReorder[1]),b=await readJson(request),ids=Array.isArray(b.package_ids)?b.package_ids:[];
+      if(ids.length>500 || ids.some(id=>typeof id!=="string" || !id || id.length>80) || new Set(ids).size!==ids.length)
+        throw new HttpError("ข้อมูลลำดับแพ็กเกจไม่ถูกต้อง");
+      const current=await env.DB.prepare("SELECT id FROM packages WHERE game_id=? ORDER BY sort_order,id").bind(gid).all();
+      const currentIds=(current.results||[]).map(x=>x.id);
+      if(ids.length!==currentIds.length || ids.some(id=>!currentIds.includes(id)))
+        throw new HttpError("รายการแพ็กเกจมีการเปลี่ยนแปลง กรุณารีเฟรชแล้วลองใหม่",409);
+      if(ids.length){
+        await env.DB.batch(ids.map((id,index)=>
+          env.DB.prepare("UPDATE packages SET sort_order=?,updated_at=datetime('now') WHERE id=? AND game_id=?")
+            .bind((index+1)*10,id,gid)
+        ));
+      }
+      await audit(env,admin.id,"package.reorder","game",gid,{package_ids:ids});
+      return json({success:true,package_ids:ids});
+    }
     const packageList=path.match(/^\/api\/admin\/games\/([^/]+)\/packages$/);
     if (packageList && method==="GET") {
       const rows=await env.DB.prepare("SELECT * FROM packages WHERE game_id=? ORDER BY sort_order,id").bind(decodeURIComponent(packageList[1])).all();
@@ -1371,8 +1389,8 @@ async function api(request, env) {
       const promoStarts=normalizePromoDate(b.promo_starts_at),promoEnds=normalizePromoDate(b.promo_ends_at);
       if(promoStarts && promoEnds && promoStarts>=promoEnds) throw new HttpError("วันสิ้นสุดโปรโมชั่นต้องอยู่หลังวันเริ่มต้น");
       if (method==="POST") {
-        await env.DB.prepare("INSERT INTO packages(id,game_id,name,detail,retail_price_satang,agent_price_satang,cost_satang,provider,provider_product_code,provider_package_id,active,promo_price_satang,promo_active,promo_starts_at,promo_ends_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-          .bind(pid,gid,name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1,promoPrice,promoActive?1:0,promoStarts,promoEnds).run();
+        await env.DB.prepare("INSERT INTO packages(id,game_id,name,detail,retail_price_satang,agent_price_satang,cost_satang,provider,provider_product_code,provider_package_id,active,promo_price_satang,promo_active,promo_starts_at,promo_ends_at,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(sort_order),0)+10 FROM packages WHERE game_id=?))")
+          .bind(pid,gid,name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1,promoPrice,promoActive?1:0,promoStarts,promoEnds,gid).run();
       } else {
         await env.DB.prepare("UPDATE packages SET name=?,detail=?,retail_price_satang=?,agent_price_satang=?,cost_satang=?,provider=?,provider_product_code=?,provider_package_id=?,active=?,promo_price_satang=?,promo_active=?,promo_starts_at=?,promo_ends_at=?,updated_at=datetime('now') WHERE id=? AND game_id=?")
           .bind(name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1,promoPrice,promoActive?1:0,promoStarts,promoEnds,pid,gid).run();
