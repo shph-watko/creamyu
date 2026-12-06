@@ -19,17 +19,16 @@ function validateAdminPermissions(value) {
   const selected=new Set(value.map(x=>String(x||"")).filter(x=>ADMIN_PERMISSION_KEYS.has(x)));
   if(!selected.size) throw new HttpError("กรุณาเลือกสิทธิ์อย่างน้อย 1 รายการ");
   const dependencies={
-    "orders.view_sensitive":"orders.view","orders.review_payment":"orders.view","orders.fulfill":"orders.view","orders.fulfill_24term":"orders.view","orders.delete":"orders.view","orders.refund":"orders.view","orders.sync_24term":"orders.view",
-    "games.create":"games.view","games.edit":"games.view","games.delete":"games.view",
-    "games.create":"assets.upload","games.edit":"assets.upload","banners.create":"assets.upload","banners.edit":"assets.upload","notifications.send":"assets.upload","members.restrict":"assets.upload","settings.edit":"assets.upload","games.packages.view":"games.view","games.packages.manage":"games.view","games.fields.view":"games.view","games.fields.manage":"games.view","games.import_24term":"games.view",
-    "pages.edit":"pages.view","settings.edit":"settings.view","settings.brand":"settings.view",
-    "members.restrict":"members.view","members.credit":"members.view","appeals.review":"appeals.view",
-    "wallet.review":"wallet.view","wallet.delete":"wallet.view","agents.manage":"agents.view",
-    "banners.create":"banners.view","banners.edit":"banners.view","banners.delete":"banners.view",
-    "announcements.create":"announcements.view","announcements.edit":"announcements.view","announcements.delete":"announcements.view","announcements.attachments":"announcements.view",
-    "notifications.send":"notifications.view","notifications.campaigns":"notifications.view","notifications.campaigns_delete":"notifications.view"
+    "orders.view_sensitive":["orders.view"],"orders.review_payment":["orders.view"],"orders.fulfill":["orders.view"],"orders.fulfill_24term":["orders.view"],"orders.delete":["orders.view"],"orders.refund":["orders.view"],"orders.sync_24term":["orders.view"],
+    "games.create":["games.view","assets.upload"],"games.edit":["games.view","assets.upload"],"games.delete":["games.view"],"games.packages.view":["games.view"],"games.packages.manage":["games.view"],"games.fields.view":["games.view"],"games.fields.manage":["games.view"],"games.import_24term":["games.view"],
+    "pages.edit":["pages.view"],"settings.edit":["settings.view","assets.upload"],"settings.brand":["settings.view"],
+    "members.restrict":["members.view","assets.upload"],"members.credit":["members.view"],"appeals.review":["appeals.view"],
+    "wallet.review":["wallet.view"],"wallet.delete":["wallet.view"],"agents.manage":["agents.view"],
+    "banners.create":["banners.view","assets.upload"],"banners.edit":["banners.view","assets.upload"],"banners.delete":["banners.view"],
+    "announcements.create":["announcements.view"],"announcements.edit":["announcements.view"],"announcements.delete":["announcements.view"],"announcements.attachments":["announcements.view"],
+    "notifications.send":["notifications.view","assets.upload"],"notifications.campaigns":["notifications.view"],"notifications.campaigns_delete":["notifications.view"]
   };
-  for(const key of Array.from(selected))if(dependencies[key])selected.add(dependencies[key]);
+  for(const key of Array.from(selected))for(const dependency of (dependencies[key]||[]))selected.add(dependency);
   return Array.from(selected);
 }
 function isStoreOwner(user) { return !!(user&&user.role==="admin"&&Number(user.is_owner)===1); }
