@@ -235,7 +235,7 @@ async function smtpCommand(session,command,allowed){
   if(!allowed.includes(reply.code))throw new Error("SMTP response "+reply.code);
   return reply;
 }
-async function sendGmailOtp(env,to,otp) {
+async function sendGmailOtp(env,to,otp,purpose) {
   const from=emailCheck(env.GMAIL_SMTP_USER);
   const appPassword=String(env.GMAIL_APP_PASSWORD||"").replace(/\s+/g,"");
   if(!from||!appPassword)throw new HttpError("ยังไม่ได้ตั้งค่า Gmail SMTP User และ Gmail App Password ใน Secrets ของ Worker",503);
@@ -255,8 +255,11 @@ async function sendGmailOtp(env,to,otp) {
     await smtpCommand(session,"MAIL FROM:<"+from+">",[250]);
     await smtpCommand(session,"RCPT TO:<"+to+">",[250,251]);
     await smtpCommand(session,"DATA",[354]);
-    const subject="รหัส OTP สำหรับผูกอีเมล CREAMYU";
-    const body="สวัสดีครับ\n\nรหัส OTP สำหรับยืนยันการผูกอีเมลกับบัญชี CREAMYU คือ\n\n"+otp+"\n\nรหัสนี้ใช้ได้ 10 นาที และใช้ได้เพียงครั้งเดียว\nห้ามเปิดเผยรหัสนี้แก่ผู้อื่น หากคุณไม่ได้เป็นผู้ร้องขอ สามารถละเว้นอีเมลฉบับนี้ได้\n\nCREAMYU";
+    let subject="รหัส OTP สำหรับผูกอีเมล CREAMYU",body="สวัสดีครับ\n\nรหัส OTP สำหรับยืนยันการผูกอีเมลกับบัญชี CREAMYU คือ\n\n"+otp+"\n\nรหัสนี้ใช้ได้ 10 นาที และใช้ได้เพียงครั้งเดียว\nห้ามเปิดเผยรหัสนี้แก่ผู้อื่น หากคุณไม่ได้เป็นผู้ร้องขอ สามารถละเว้นอีเมลฉบับนี้ได้\n\nCREAMYU";
+    if(purpose==="password_reset"){subject="รหัส OTP สำหรับตั้งรหัสผ่านใหม่ CREAMYU";body="สวัสดีครับ\n\nรหัส OTP สำหรับตั้งรหัสผ่านใหม่ของบัญชี CREAMYU คือ\n\n"+otp+"\n\nรหัสนี้ใช้ได้ 10 นาทีและใช้ได้เพียงครั้งเดียว หากคุณไม่ได้เป็นผู้ร้องขอ กรุณาละเว้นอีเมลฉบับนี้และรักษาความปลอดภัยบัญชีของคุณ\n\nCREAMYU";}
+    else if(purpose==="mfa_setup"){subject="รหัสยืนยันการเปิด 2FA CREAMYU";body="สวัสดีครับ\n\nรหัสสำหรับยืนยันการเปิดใช้งานการยืนยันตัวตนสองขั้นตอน (2FA) ของ CREAMYU คือ\n\n"+otp+"\n\nรหัสนี้ใช้ได้ 10 นาทีและใช้ได้เพียงครั้งเดียว หากคุณไม่ได้เป็นผู้ร้องขอ กรุณาละเว้นอีเมลฉบับนี้\n\nCREAMYU";}
+    else if(purpose==="password_reset_2fa_notice"){subject="มีคำขอตั้งรหัสผ่านใหม่ CREAMYU";body="มีคำขอตั้งรหัสผ่านใหม่สำหรับบัญชี CREAMYU ของคุณ ระบบกำหนดให้ยืนยันด้วยรหัสจากแอป Authenticator ที่ผูกไว้ ไม่ใช่รหัสทางอีเมล หากคุณไม่ได้เป็นผู้ร้องขอ กรุณาเพิกเฉยและตรวจสอบความปลอดภัยบัญชีของคุณ\n\nCREAMYU";}
+    else if(purpose==="password_reset_complete"){subject="รหัสผ่าน CREAMYU ถูกเปลี่ยนแล้ว";body="แจ้งให้ทราบว่ารหัสผ่านบัญชี CREAMYU ของคุณถูกเปลี่ยนเรียบร้อยแล้ว หากคุณไม่ได้เป็นผู้ดำเนินการ กรุณาติดต่อผู้ดูแลระบบทันที\n\nCREAMYU";}
     const bodyEncoded=smtpBase64(enc.encode(body)).match(/.{1,76}/g).join("\r\n");
     const message=[
       "From: CREAMYU <"+from+">",
@@ -295,6 +298,126 @@ function sqlTimeMs(value) {
   const text=String(value);
   const ms=Date.parse((text.includes("T")?text:text.replace(" ","T"))+(text.endsWith("Z")?"":"Z"));
   return Number.isFinite(ms)?ms:0;
+}
+
+
+function authChallengeCookie(request,token,age) {
+  const secure=new URL(request.url).protocol==="https:"?"; Secure":"";
+  return "creamyu_auth_challenge="+encodeURIComponent(token)+"; Path=/; HttpOnly; SameSite=Lax; Max-Age="+(age||600)+secure;
+}
+function expiredAuthChallengeCookie(request) {
+  const secure=new URL(request.url).protocol==="https:"?"; Secure":"";
+  return "creamyu_auth_challenge=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"+secure;
+}
+function jsonWithCookies(data,status,cookies,headers) {
+  const h=new Headers({"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});
+  if(headers)for(const [key,value] of Object.entries(headers))h.set(key,value);
+  for(const cookie of cookies||[])h.append("set-cookie",cookie);
+  return new Response(JSON.stringify(data),{status:status||200,headers:h});
+}
+async function createAuthChallenge(request,env,userId,purpose,method,email,proofHash) {
+  const token=randomToken(),challengeHash=await digest(token);
+  const expires=new Date(Date.now()+10*60*1000).toISOString().replace("T"," ").replace(/\.\d{3}Z$/,"");
+  await env.DB.prepare("DELETE FROM auth_challenges WHERE expires_at<=datetime('now')").run();
+  await env.DB.prepare("INSERT INTO auth_challenges(challenge_hash,user_id,purpose,method,email,proof_hash,expires_at) VALUES(?,?,?,?,?,?,?)")
+    .bind(challengeHash,userId||null,purpose,method,email||null,proofHash||null,expires).run();
+  return {token,cookie:authChallengeCookie(request,token,600),challengeHash,expiresAt:expires};
+}
+async function requireAuthChallenge(request,env,purpose) {
+  const token=getCookie(request,"creamyu_auth_challenge");
+  if(!token)throw new HttpError("ไม่พบคำขอยืนยันตัวตน กรุณาเริ่มขั้นตอนใหม่",401);
+  const challenge=await env.DB.prepare("SELECT challenge_hash,user_id,purpose,method,email,proof_hash,attempts,verified_at,expires_at FROM auth_challenges WHERE challenge_hash=?").bind(await digest(token)).first();
+  if(!challenge||challenge.purpose!==purpose)throw new HttpError("คำขอยืนยันตัวตนไม่ถูกต้อง กรุณาเริ่มขั้นตอนใหม่",401);
+  if(sqlTimeMs(challenge.expires_at)<=Date.now()){
+    await env.DB.prepare("DELETE FROM auth_challenges WHERE challenge_hash=?").bind(challenge.challenge_hash).run();
+    throw new HttpError("คำขอยืนยันตัวตนหมดอายุ กรุณาเริ่มใหม่",410);
+  }
+  if(Number(challenge.attempts)>=5)throw new HttpError("กรอกรหัสผิดเกินกำหนด กรุณาเริ่มขั้นตอนใหม่",429);
+  return challenge;
+}
+async function mfaEncryptionKey(env) {
+  const raw=String(env.MFA_ENCRYPTION_KEY||env.PLAYER_DATA_ENCRYPTION_KEY||"").trim();
+  if(!/^[0-9a-f]{64}$/i.test(raw))throw new HttpError("ระบบ 2FA ยังไม่ได้ตั้งค่ากุญแจเข้ารหัส กรุณาติดต่อผู้ดูแลระบบ",503);
+  const bytes=Uint8Array.from(raw.match(/.{2}/g),x=>parseInt(x,16));
+  const material=await crypto.subtle.importKey("raw",bytes,"HKDF",false,["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    {name:"HKDF",hash:"SHA-256",salt:enc.encode("CREAMYU MFA v1"),info:enc.encode("TOTP secret encryption")},
+    material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]
+  );
+}
+async function encryptMfaSecret(env,secretBytes) {
+  const iv=crypto.getRandomValues(new Uint8Array(12)),key=await mfaEncryptionKey(env);
+  const ciphertext=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},key,secretBytes));
+  const packed=new Uint8Array(iv.length+ciphertext.length);packed.set(iv);packed.set(ciphertext,iv.length);
+  return b64(packed);
+}
+async function decryptMfaSecret(env,encoded) {
+  const packed=unb64(String(encoded||""));
+  if(packed.length<29)throw new HttpError("ข้อมูล Authenticator ไม่ถูกต้อง กรุณาติดต่อผู้ดูแลระบบ",500);
+  const iv=packed.slice(0,12),ciphertext=packed.slice(12),key=await mfaEncryptionKey(env);
+  try{return new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv},key,ciphertext))}
+  catch{throw new HttpError("ไม่สามารถอ่านข้อมูล Authenticator ได้ กรุณาติดต่อผู้ดูแลระบบ",500)}
+}
+function base32Encode(bytes) {
+  const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";let output="",buffer=0,bits=0;
+  for(const byte of bytes){buffer=(buffer<<8)|byte;bits+=8;while(bits>=5){output+=alphabet[(buffer>>(bits-5))&31];bits-=5;}}
+  if(bits)output+=alphabet[(buffer<<(5-bits))&31];
+  return output;
+}
+async function totpCode(secret,step) {
+  const counter=BigInt(step),message=new Uint8Array(8);let value=counter;
+  for(let i=7;i>=0;i--){message[i]=Number(value&255n);value>>=8n;}
+  const key=await crypto.subtle.importKey("raw",secret,{name:"HMAC",hash:"SHA-1"},false,["sign"]);
+  const mac=new Uint8Array(await crypto.subtle.sign("HMAC",key,message)),offset=mac[mac.length-1]&15;
+  const binary=((mac[offset]&127)<<24)|((mac[offset+1]&255)<<16)|((mac[offset+2]&255)<<8)|(mac[offset+3]&255);
+  return String(binary%1000000).padStart(6,"0");
+}
+async function verifyTotpSecret(secret,code,lastStep) {
+  const value=String(code||"").trim();
+  if(!/^\d{6}$/.test(value))return {ok:false,step:null};
+  const current=Math.floor(Date.now()/30000);
+  for(const step of [current-1,current,current+1]){
+    if(step<0||(lastStep!==null&&lastStep!==undefined&&step<=Number(lastStep)))continue;
+    if(equal(await totpCode(secret,step),value))return {ok:true,step};
+  }
+  return {ok:false,step:null};
+}
+async function verifyUserMfa(env,userId,code) {
+  const row=await env.DB.prepare("SELECT secret_enc,last_accepted_step,enabled_at FROM user_mfa WHERE user_id=?").bind(userId).first();
+  if(!row||!row.enabled_at||!row.secret_enc)return {ok:false,recovery:false};
+  const totp=await verifyTotpSecret(await decryptMfaSecret(env,row.secret_enc),code,row.last_accepted_step);
+  if(totp.ok){
+    const updated=await env.DB.prepare("UPDATE user_mfa SET last_accepted_step=?,updated_at=datetime('now') WHERE user_id=? AND enabled_at IS NOT NULL AND (last_accepted_step IS NULL OR last_accepted_step<?)")
+      .bind(totp.step,userId,totp.step).run();
+    if(updated.meta.changes)return {ok:true,recovery:false};
+    return {ok:false,recovery:false};
+  }
+  const recovery=String(code||"").toUpperCase().replace(/[\s-]/g,"");
+  if(recovery.length<16||recovery.length>32)return {ok:false,recovery:false};
+  const codeHash=await digest(recovery);
+  const deleted=await env.DB.prepare("DELETE FROM mfa_recovery_codes WHERE user_id=? AND code_hash=? AND used_at IS NULL").bind(userId,codeHash).run();
+  if(deleted.meta.changes){
+    await audit(env,userId,"auth.mfa.recovery_code.used","user",userId);
+    return {ok:true,recovery:true};
+  }
+  return {ok:false,recovery:false};
+}
+async function createLoginResponse(request,env,user) {
+  const mfa=await env.DB.prepare("SELECT enabled_at FROM user_mfa WHERE user_id=?").bind(user.id).first();
+  if(mfa?.enabled_at){
+    const challenge=await createAuthChallenge(request,env,user.id,"login","totp",user.email,null);
+    return json({success:true,requires_2fa:true},200,{"set-cookie":challenge.cookie});
+  }
+  return json({success:true,user:exposeUser(user)},200,{"set-cookie":await createSession(request,env,user.id)});
+}
+async function createOAuthLoginRedirect(request,env,userId) {
+  const mfa=await env.DB.prepare("SELECT enabled_at FROM user_mfa WHERE user_id=?").bind(userId).first();
+  if(mfa?.enabled_at){
+    const user=await env.DB.prepare("SELECT email FROM users WHERE id=?").bind(userId).first();
+    const challenge=await createAuthChallenge(request,env,userId,"login","totp",user?.email||null,null);
+    return oauthRedirect(request,"/signin?mfa=1",challenge.cookie);
+  }
+  return oauthRedirect(request,"/",await createSession(request,env,userId));
 }
 
 
