@@ -322,7 +322,11 @@ function signIn(){
  document.getElementById('login-form').onsubmit=login;setupGoogle();renderOAuthLoginButtons();resumeLoginMfa();
 }
 async function resumeLoginMfa(){
- try{const pending=await api('/api/auth/mfa/pending');if(pending.active&&pending.purpose==='login')renderLoginMfaStep()}catch(error){}
+ try{
+  const pending=await api('/api/auth/mfa/pending');
+  if(pending.active&&pending.purpose==='login')renderLoginMfaStep();
+  else if(pending.active&&pending.purpose==='password_reset')renderPasswordResetCodeStep();
+ }catch(error){}
 }
 function renderLoginMfaStep(){
  app.innerHTML='<div class="page-shell"><div class="wrap"><div class="auth-wrap"><div class="auth-card"><div class="auth-brand"><div class="brand" style="justify-content:center"><span class="brand-mark"><i class="fa-solid fa-shield-halved"></i></span><span>CREAMYU</span></div><p>ยืนยันตัวตนเพื่อความปลอดภัย</p></div><h1>ยืนยันตัวตนสองขั้นตอน</h1><p class="auth-desc">กรอกรหัส 6 หลักจาก Duo Mobile หรือ Google Authenticator หรือใช้รหัสสำรองที่บันทึกไว้</p><form id="login-mfa-form" onsubmit="verifyLoginMfa(event)"><div class="field"><label for="login-mfa-code">รหัสยืนยัน</label><input id="login-mfa-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="24" required placeholder="รหัส 6 หลัก หรือรหัสสำรอง"></div><button class="btn btn-primary" style="width:100%">ยืนยันและเข้าสู่ระบบ</button></form><p class="auth-bottom"><a class="text-link" onclick="cancelLoginMfa()">ยกเลิกการเข้าสู่ระบบ</a></p></div></div></div></div>';
