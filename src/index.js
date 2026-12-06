@@ -634,7 +634,7 @@ async function oauthCallback(request,env) {
     if(tx.provider==="steam"){
       const claimed=params.get("openid.claimed_id")||"",returnTo=params.get("openid.return_to")||"";
       const expected=new URL(OAUTH_CALLBACK);expected.searchParams.set("state",state);
-      if(!returnTo.startsWith(expected.toString())||!/^https?:\/\/steamcommunity\.com\/openid\/id\/\d+$/.test(claimed)||params.get("openid.op_endpoint")!=="https://steamcommunity.com/openid/")
+      if(!returnTo.startsWith(expected.toString())||!/^https?:\/\/steamcommunity\.com\/openid\/id\/\d+$/.test(claimed)||!["https://steamcommunity.com/openid/","https://steamcommunity.com/openid/login"].includes(params.get("openid.op_endpoint")))
         throw new HttpError("Steam OpenID response ไม่ถูกต้อง",401);
       const verify=new URLSearchParams();
       for(const [key,value] of params.entries())if(key.startsWith("openid."))verify.set(key,value);
