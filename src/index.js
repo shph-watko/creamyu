@@ -2524,17 +2524,28 @@ if(path==="/api/admin/management"&&method==="GET"){
 
     const campaignResend=path.match(new RegExp("^/api/admin/notification-campaigns/([^/]+)/resend$"));
     if(campaignResend&&method==="POST"){
-      const originalId=decodeURIComponent(campaignResend[1]);
+      const originalId=decodeURIComponent(campaignResend[1]),body=await readJson(request);
+      const sendPush=body.send_push===true,sendEmail=body.send_email===true;
+      if(!sendPush&&!sendEmail)throw new HttpError("กรุณาเลือกช่องทางส่งประกาศอย่างน้อยหนึ่งช่องทาง");
       const original=await env.DB.prepare("SELECT title,message,image_url,link_url FROM notifications WHERE id=? AND user_id IS NULL").bind(originalId).first();
       if(!original)throw new HttpError("ไม่พบประกาศที่ต้องการส่งซ้ำ",404);
-      const devices=await env.DB.prepare("SELECT COUNT(*) AS total FROM push_subscriptions").first();
-      if(!Number(devices?.total||0))throw new HttpError("ยังไม่มีอุปกรณ์ที่เปิดรับ Web Push",409);
+      let deviceCount=0,emailCount=0;
+      if(sendPush){
+        const devices=await env.DB.prepare("SELECT COUNT(*) AS total FROM push_subscriptions").first();
+        deviceCount=Number(devices?.total||0);
+        if(!deviceCount)throw new HttpError("ยังไม่มีอุปกรณ์ที่เปิดรับ Web Push",409);
+      }
+      if(sendEmail){
+        const recipients=await env.DB.prepare("SELECT COUNT(*) AS total FROM users WHERE email IS NOT NULL AND email_verified_at IS NOT NULL").first();
+        emailCount=Number(recipients?.total||0);
+        if(!emailCount)throw new HttpError("ยังไม่มีสมาชิกที่ยืนยันอีเมลสำหรับรับประกาศ",409);
+      }
       const id=randomId();
-      await env.DB.prepare("INSERT INTO notifications(id,user_id,title,message,image_url,link_url,category,created_by,send_push,send_email) VALUES(?,NULL,?,?,?,?,?,?,1,0)").bind(id,original.title,original.message,original.image_url,original.link_url,"broadcast",admin.id).run();
-      await audit(env,admin.id,"notification.broadcast.resend","notification",id,{original_id:originalId,channel:"web_push"});
+      await env.DB.prepare("INSERT INTO notifications(id,user_id,title,message,image_url,link_url,category,created_by,send_push,send_email) VALUES(?,NULL,?,?,?,?,?,?,?,?)").bind(id,original.title,original.message,original.image_url,original.link_url,"broadcast",admin.id,sendPush?1:0,sendEmail?1:0).run();
+      await audit(env,admin.id,"notification.broadcast.resend","notification",id,{original_id:originalId,send_push:sendPush,send_email:sendEmail});
       const task=dispatchNotification(env,id).catch(error=>console.error("creamyu_broadcast_resend_failed",error&&error.message?error.message:"unknown"));
       if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(task);else await task;
-      return json({success:true,id,queued:true,channel:"web_push",devices:Number(devices.total)},201);
+      return json({success:true,id,queued:true,send_push:sendPush,send_email:sendEmail,devices:deviceCount,email_recipients:emailCount},201);
     }
 
     const campaignDelete=path.match(/^\/api\/admin\/notification-campaigns\/([^/]+)$/);
