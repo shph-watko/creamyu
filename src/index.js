@@ -1874,7 +1874,11 @@ export default {
   async fetch(request, env) {
     try {
       const url = new URL(request.url);
-      if (url.pathname.startsWith("/api/")) return await api(request,env);
+      const oauthStartMatch=url.pathname.match(/^\\/oauth\\/start\\/([a-z]+)$/);
+      if(oauthStartMatch && request.method==="GET")return await oauthStart(request,env,oauthStartMatch[1]);
+      const oauthCallbackMatch=url.pathname.match(/^\\/oauth\\/callback\\/([a-z]+)$/);
+      if(oauthCallbackMatch && ["GET","POST"].includes(request.method))return await oauthCallback(request,env,oauthCallbackMatch[1]);
+      if(url.pathname.startsWith("/api/"))return await api(request,env);
 
       if (url.pathname.startsWith("/media/")) {
         const id=decodeURIComponent(url.pathname.slice("/media/".length));
