@@ -1759,7 +1759,8 @@ const WEBSITE_COLOR_PALETTES={
  neutral:["#2b2b2b","#4b4650","#675b69","#897f91","#a7a0a9","#c9c4ca","#e7e3e8","#ffffff"]
 };
 function websitePaletteHtml(key,colors){
- return '<div class="website-palette">'+colors.map(c=>'<button type="button" class="website-color-swatch" title="'+c+'" aria-label="เลือกสี '+c+'" style="background:'+c+'" onclick="setWebsiteColor(&quot;'+key+'&quot;,&quot;'+c+'&quot;)"></button>').join('')+'</div>';
+ const editable=canAdmin("website.settings.edit");
+ return '<div class="website-palette">'+colors.map(c=>'<button type="button" class="website-color-swatch" '+(editable?'':'disabled')+' title="'+c+'" aria-label="เลือกสี '+c+'" style="background:'+c+'" onclick="setWebsiteColor(&quot;'+key+'&quot;,&quot;'+c+'&quot;)"></button>').join('')+'</div>';
 }
 function setWebsiteColor(key,value){
  const hidden=document.getElementById('website-'+key),picker=document.getElementById('website-picker-'+key),text=document.getElementById('website-text-'+key);
@@ -1801,9 +1802,9 @@ function clearWebsiteImage(field){
 async function loadAdminWebsiteSettings(){
  const box=document.getElementById('admin-website-settings-form');if(!box)return;
  try{
-  const d=await api('/api/admin/website-settings'),v=d.settings||{};
-  const imageCard=(field,title,description,dimension)=>'<div class="panel-card" style="padding:15px;margin:0 0 14px"><h3 style="margin:0 0 5px">'+title+'</h3><p class="help">'+description+'</p><div id="website-'+field+'-preview" class="website-image-preview">'+(v[field]?'<img src="'+esc(v[field])+'" alt="ตัวอย่างรูปภาพ">':'<span class="help">ยังไม่ได้เลือกรูปภาพ</span>')+'</div><div class="field"><label>เลือกรูปภาพจากเครื่อง</label><input type="file" accept="image/jpeg,image/png,image/webp" onchange="uploadWebsiteImage(this,&quot;'+field+'&quot;)"></div><input type="hidden" id="website-'+field+'" value="'+esc(v[field]||'')+'"><div class="help" id="website-'+field+'-status"></div><div class="help">ขนาดแนะนำ '+dimension+' · JPG, PNG หรือ WEBP · ไม่เกิน 5 MB</div><button type="button" class="btn btn-outline btn-small" style="margin-top:9px" onclick="clearWebsiteImage(&quot;'+field+'&quot;)">นำรูปภาพออก</button></div>';
-  const colorCard=(key,title,value,palette)=>'<div class="panel-card" style="padding:14px;margin:12px 0"><strong>'+title+'</strong><div class="website-color-row" style="margin-top:9px"><input id="website-picker-'+key+'" type="color" value="'+esc(value)+'" oninput="setWebsiteColor(&quot;'+key+'&quot;,this.value)"><input id="website-text-'+key+'" value="'+esc(value)+'" maxlength="7" aria-label="รหัสสี '+title+'" oninput="setWebsiteColor(&quot;'+key+'&quot;,this.value)" class="field" style="margin:0"></div>'+websitePaletteHtml(key,WEBSITE_COLOR_PALETTES[palette])+'</div>';
+  const d=await api('/api/admin/website-settings'),v=d.settings||{},editable=canAdmin('website.settings.edit');
+  const imageCard=(field,title,description,dimension)=>'<div class="panel-card" style="padding:15px;margin:0 0 14px"><h3 style="margin:0 0 5px">'+title+'</h3><p class="help">'+description+'</p><div id="website-'+field+'-preview" class="website-image-preview">'+(v[field]?'<img src="'+esc(v[field])+'" alt="ตัวอย่างรูปภาพ">':'<span class="help">ยังไม่ได้เลือกรูปภาพ</span>')+'</div><div class="field"><label>เลือกรูปภาพจากเครื่อง</label><input type="file" accept="image/jpeg,image/png,image/webp" '+(editable?'':'disabled')+' onchange="uploadWebsiteImage(this,&quot;'+field+'&quot;)"></div><input type="hidden" id="website-'+field+'" value="'+esc(v[field]||'')+'"><div class="help" id="website-'+field+'-status"></div><div class="help">ขนาดแนะนำ '+dimension+' · JPG, PNG หรือ WEBP · ไม่เกิน 5 MB</div><button type="button" class="btn btn-outline btn-small" style="margin-top:9px" '+(editable?'':'disabled')+' onclick="clearWebsiteImage(&quot;'+field+'&quot;)">นำรูปภาพออก</button></div>';
+  const colorCard=(key,title,value,palette)=>'<div class="panel-card" style="padding:14px;margin:12px 0"><strong>'+title+'</strong><div class="website-color-row" style="margin-top:9px"><input id="website-picker-'+key+'" type="color" value="'+esc(value)+'" '+(editable?'':'disabled')+' oninput="setWebsiteColor(&quot;'+key+'&quot;,this.value)"><input id="website-text-'+key+'" value="'+esc(value)+'" '+(editable?'':'disabled')+' maxlength="7" aria-label="รหัสสี '+title+'" oninput="setWebsiteColor(&quot;'+key+'&quot;,this.value)" class="field" style="margin:0"></div>'+websitePaletteHtml(key,WEBSITE_COLOR_PALETTES[palette])+'</div>';
   box.innerHTML='<form id="website-settings-form">'+
    imageCard('brand_icon_url','ภาพแทนไอคอนข้างชื่อ CREAMYU','ภาพนี้จะแทนไอคอนรูปจอยเกมบนแถบเมนูด้านบน แนะนำภาพสี่เหลี่ยมพื้นหลังโปร่งใส','512 × 512 px')+
    imageCard('hero_image_url','ภาพประกอบหลักหน้าแรก','ภาพนี้จะแทนภาพจอยเกมในกรอบหน้าแรก โดยปุ่มเลือกเกมและตรวจสอบออเดอร์ยังทำงานเหมือนเดิม','900 × 900 px หรือ 1200 × 900 px')+
@@ -1813,7 +1814,7 @@ async function loadAdminWebsiteSettings(){
    colorCard('secondary_button_bg','สีพื้นหลังปุ่มตรวจสอบออเดอร์',v.secondary_button_bg||'#ffffff','pastel')+
    colorCard('secondary_button_text','สีข้อความปุ่มตรวจสอบออเดอร์',v.secondary_button_text||'#675b69','neutral')+
    '<div class="panel-card" style="background:#faf7f9;padding:13px;margin-top:12px"><strong>ตัวอย่างปุ่ม</strong><div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:12px"><button type="button" id="website-primary-preview" class="btn btn-primary">เลือกเกมที่ต้องการ <i class="fa-solid fa-arrow-right"></i></button><button type="button" id="website-secondary-preview" class="btn btn-outline">ตรวจสอบออเดอร์</button></div></div></div>'+
-   '<button class="btn btn-primary" style="width:100%">บันทึกการตั้งค่าเว็บไซต์</button></form>';
+   '<button class="btn btn-primary" style="width:100%" '+(editable?'':'disabled')+'>บันทึกการตั้งค่าเว็บไซต์</button></form>';
   ['primary_button_bg','primary_button_text','secondary_button_bg','secondary_button_text'].forEach(key=>{
    const picker=document.getElementById('website-picker-'+key),text=document.getElementById('website-text-'+key);
    if(picker)picker.addEventListener('input',()=>setWebsiteColor(key,picker.value));
