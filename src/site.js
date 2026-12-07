@@ -233,7 +233,7 @@ img,video,iframe,canvas{max-width:100%}
 .post-preview-card p{white-space:pre-wrap;overflow-wrap:anywhere}
 .post-pinned-label{color:#a86689;font-size:11px;font-weight:600}
 @media(max-width:600px){.post-card{padding:12px;border-radius:17px}.post-editor-image-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.post-actions{gap:3px}.post-action-button{font-size:12px}}
-</style>
+.website-palette-group{margin-top:8px}.website-palette-group summary{cursor:pointer;color:#8b6d80;font-size:12px;font-weight:600;padding:7px 0}.website-palette-group[open]{border-top:1px solid var(--line);margin-top:10px;padding-top:5px}</style>
 </head>
 <body>
 <div class="top-strip"></div>
@@ -1752,14 +1752,27 @@ async function loadAdminSettings(){
  };
 }
 
+function websiteHuePalette(saturation,lightness){
+ const toHex=n=>Math.round(n).toString(16).padStart(2,"0");
+ return Array.from({length:36},(_,index)=>{
+  const h=index*10/60,ss=saturation/100,ll=lightness/100;
+  const c=(1-Math.abs(2*ll-1))*ss,x=c*(1-Math.abs(h%2-1)),m=ll-c/2;
+  let r=0,g=0,b=0;
+  if(h<1){r=c;g=x}else if(h<2){r=x;g=c}else if(h<3){g=c;b=x}else if(h<4){g=x;b=c}else if(h<5){r=x;b=c}else{r=c;b=x}
+  return "#"+toHex((r+m)*255)+toHex((g+m)*255)+toHex((b+m)*255);
+ });
+}
 const WEBSITE_COLOR_PALETTES={
- normal:["#000000","#333333","#666666","#999999","#ffffff","#e53935","#f44336","#ff5722","#ff9800","#ffc107","#ffeb3b","#8bc34a","#4caf50","#009688","#00bcd4","#03a9f4","#2196f3","#3f51b5","#673ab7","#9c27b0","#e91e63","#795548","#607d8b"],
- pastel:["#f8cbd6","#f4b8c8","#f4c7a1","#f7dfa6","#d6e9b1","#bfe3d0","#bde5e9","#c8ddf5","#cfc9f1","#e3c9ef","#f1c9e4","#f6d5c8","#e8e1d8","#d8d2ca"],
- neutral:["#2b2b2b","#4b4650","#675b69","#897f91","#a7a0a9","#c9c4ca","#e7e3e8","#ffffff"]
+ normal:websiteHuePalette(88,48).concat(["#000000","#333333","#666666","#999999","#ffffff"]),
+ pastel:websiteHuePalette(56,84).concat(["#f6e9ee","#eadff0","#e6ebf2","#ffffff"]),
+ neutral:["#000000","#2b2b2b","#4b4650","#675b69","#897f91","#a7a0a9","#c9c4ca","#e7e3e8","#ffffff"]
 };
-function websitePaletteHtml(key,colors){
+function websitePaletteHtml(key,mode){
  const editable=canAdmin("website.settings.edit");
- return '<div class="website-palette">'+colors.map(c=>'<button type="button" class="website-color-swatch" '+(editable?'':'disabled')+' title="'+c+'" aria-label="เลือกสี '+c+'" style="background:'+c+'" onclick="setWebsiteColor(&quot;'+key+'&quot;,&quot;'+c+'&quot;)"></button>').join('')+'</div>';
+ const normal=mode==="normal"?WEBSITE_COLOR_PALETTES.normal:WEBSITE_COLOR_PALETTES.normal;
+ const pastel=mode==="neutral"?WEBSITE_COLOR_PALETTES.neutral:WEBSITE_COLOR_PALETTES.pastel;
+ const row=(colors)=>colors.map(c=>'<button type="button" class="website-color-swatch" '+(editable?'':'disabled')+' title="'+c+'" aria-label="เลือกสี '+c+'" style="background:'+c+'" onclick="setWebsiteColor(&quot;'+key+'&quot;,&quot;'+c+'&quot;)"></button>').join('');
+ return '<details class="website-palette-group"><summary>เลือกสีโทนปกติ / โทนพาสเทล</summary><div class="help" style="margin:8px 0 4px">โทนปกติ</div><div class="website-palette">'+row(normal)+'</div><div class="help" style="margin:8px 0 4px">โทนพาสเทล</div><div class="website-palette">'+row(pastel)+'</div></details>';
 }
 function setWebsiteColor(key,value){
  const hidden=document.getElementById('website-'+key),picker=document.getElementById('website-picker-'+key),text=document.getElementById('website-text-'+key);
@@ -1803,14 +1816,14 @@ async function loadAdminWebsiteSettings(){
  try{
   const d=await api('/api/admin/website-settings'),v=d.settings||{},editable=canAdmin('website.settings.edit');
   const imageCard=(field,title,description,dimension)=>'<div class="panel-card" style="padding:15px;margin:0 0 14px"><h3 style="margin:0 0 5px">'+title+'</h3><p class="help">'+description+'</p><div id="website-'+field+'-preview" class="website-image-preview">'+(v[field]?'<img src="'+esc(v[field])+'" alt="ตัวอย่างรูปภาพ">':'<span class="help">ยังไม่ได้เลือกรูปภาพ</span>')+'</div><div class="field"><label>เลือกรูปภาพจากเครื่อง</label><input type="file" accept="image/jpeg,image/png,image/webp" '+(editable?'':'disabled')+' onchange="uploadWebsiteImage(this,&quot;'+field+'&quot;)"></div><input type="hidden" id="website-'+field+'" value="'+esc(v[field]||'')+'"><div class="help" id="website-'+field+'-status"></div><div class="help">ขนาดแนะนำ '+dimension+' · JPG, PNG หรือ WEBP · ไม่เกิน 5 MB</div><button type="button" class="btn btn-outline btn-small" style="margin-top:9px" '+(editable?'':'disabled')+' onclick="clearWebsiteImage(&quot;'+field+'&quot;)">นำรูปภาพออก</button></div>';
-  const colorCard=(key,title,value,palette)=>'<div class="panel-card" style="padding:14px;margin:12px 0"><strong>'+title+'</strong><div class="website-color-row" style="margin-top:9px"><input id="website-picker-'+key+'" type="color" value="'+esc(value)+'" '+(editable?'':'disabled')+' oninput="setWebsiteColor(&quot;'+key+'&quot;,this.value)"><input id="website-text-'+key+'" value="'+esc(value)+'" '+(editable?'':'disabled')+' maxlength="7" aria-label="รหัสสี '+title+'" oninput="setWebsiteColor(&quot;'+key+'&quot;,this.value)" class="field" style="margin:0"></div>'+websitePaletteHtml(key,WEBSITE_COLOR_PALETTES[palette])+'</div>';
+  const colorCard=(key,title,value,palette)=>'<div class="panel-card" style="padding:14px;margin:12px 0"><strong>'+title+'</strong><div class="website-color-row" style="margin-top:9px"><input id="website-picker-'+key+'" type="color" value="'+esc(value)+'" '+(editable?'':'disabled')+' oninput="setWebsiteColor(&quot;'+key+'&quot;,this.value)"><input id="website-text-'+key+'" value="'+esc(value)+'" '+(editable?'':'disabled')+' maxlength="7" aria-label="รหัสสี '+title+'" oninput="setWebsiteColor(&quot;'+key+'&quot;,this.value)" class="field" style="margin:0"></div>'+websitePaletteHtml(key,palette)+'</div>';
   box.innerHTML='<form id="website-settings-form">'+
    imageCard('brand_icon_url','ภาพแทนไอคอนข้างชื่อ CREAMYU','ภาพนี้จะแทนไอคอนรูปจอยเกมบนแถบเมนูด้านบน แนะนำภาพสี่เหลี่ยมพื้นหลังโปร่งใส','512 × 512 px')+
    imageCard('hero_image_url','ภาพประกอบหลักหน้าแรก','ภาพนี้จะแทนภาพจอยเกมในกรอบหน้าแรก โดยปุ่มเลือกเกมและตรวจสอบออเดอร์ยังทำงานเหมือนเดิม','900 × 900 px หรือ 1200 × 900 px')+
    '<div class="panel-card" style="padding:15px;margin-bottom:14px"><h3 style="margin:0 0 5px">สีปุ่มหน้าแรก</h3><p class="help">เลือกได้จากชุดสีปกติ สีพาสเทล หรือแตะช่องสีเพื่อเลือกสีอื่นได้ทุกเฉด</p>'+
-   colorCard('primary_button_bg','สีพื้นหลังปุ่มเลือกเกม',v.primary_button_bg||'#b97794','normal')+
-   colorCard('primary_button_text','สีข้อความปุ่มเลือกเกม',v.primary_button_text||'#ffffff','neutral')+
-   colorCard('secondary_button_bg','สีพื้นหลังปุ่มตรวจสอบออเดอร์',v.secondary_button_bg||'#ffffff','pastel')+
+   colorCard('primary_button_bg','สีพื้นหลังปุ่มเลือกเกม',v.primary_button_bg||'#b97794','all')+
+   colorCard('primary_button_text','สีข้อความปุ่มเลือกเกม',v.primary_button_text||'#ffffff','all')+
+   colorCard('secondary_button_bg','สีพื้นหลังปุ่มตรวจสอบออเดอร์',v.secondary_button_bg||'#ffffff','all')+
    colorCard('secondary_button_text','สีข้อความปุ่มตรวจสอบออเดอร์',v.secondary_button_text||'#675b69','neutral')+
    '<div class="panel-card" style="background:#faf7f9;padding:13px;margin-top:12px"><strong>ตัวอย่างปุ่ม</strong><div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:12px"><button type="button" id="website-primary-preview" class="btn btn-primary">เลือกเกมที่ต้องการ <i class="fa-solid fa-arrow-right"></i></button><button type="button" id="website-secondary-preview" class="btn btn-outline">ตรวจสอบออเดอร์</button></div></div></div>'+
    '<button class="btn btn-primary" style="width:100%" '+(editable?'':'disabled')+'>บันทึกการตั้งค่าเว็บไซต์</button></form>';
@@ -2004,7 +2017,7 @@ async function loadOwnPostOrders(postId){
 function postCommentMarkup(comment,postId,childrenByParent,depth=0){
  const id=String(comment.id),children=childrenByParent[id]||[];
  const order=comment.order?'<div class="post-order-private"><strong><i class="fa-solid fa-lock"></i> คำสั่งซื้อส่วนตัว (เฉพาะผู้มีสิทธิ์)</strong><div>'+esc(comment.order.order_no)+' · '+esc(comment.order.game_name)+' · '+esc(comment.order.package_name)+'</div><button class="btn btn-outline btn-small" style="margin-top:6px" onclick="openLinkedPostOrder(&quot;'+esc(comment.order.id)+'&quot;)">เปิดดูคำสั่งซื้อ</button></div>':'';
- return '<div class="post-comment">'+postAvatar(comment.avatar_url,comment.username)+'<div class="post-comment-body"><strong>'+esc(comment.username||"สมาชิก")+'</strong><span class="post-meta">'+postDate(comment.created_at)+'</span>'+(comment.content?'<p>'+esc(comment.content).replace(/\n/g,"<br>")+'</p>':'')+(comment.image_url?'<img class="post-comment-image" src="'+esc(comment.image_url)+'" alt="รูปภาพความคิดเห็น">':'')+order+'<div class="post-comment-tools">'+postReactionAction("comment",id,postId,comment.viewer_reaction)+'<button onclick="openPostReplyComposer(&quot;'+esc(postId)+'&quot;,&quot;'+esc(id)+'&quot;)">ตอบกลับ</button></div></div></div>'+(children.length?'<div class="post-reply-list">'+children.map(c=>postCommentMarkup(c,postId,childrenByParent,depth+1)).join("")+'</div>':'');
+ return '<div class="post-comment">'+postAvatar(comment.avatar_url,comment.username)+'<div class="post-comment-body"><strong>'+esc(comment.username||"สมาชิก")+'</strong><span class="post-meta">'+postDate(comment.created_at)+'</span>'+(comment.content?'<p>'+esc(comment.content).replace(/\n/g,"<br>")+'</p>':'')+(comment.image_url?'<img class="post-comment-image" src="'+esc(comment.image_url)+'" alt="รูปภาพความคิดเห็น">':'')+postReactionSummary(comment.reaction_counts)+order+'<div class="post-comment-tools">'+postReactionAction("comment",id,postId,comment.viewer_reaction)+'<button onclick="openPostReplyComposer(&quot;'+esc(postId)+'&quot;,&quot;'+esc(id)+'&quot;)">ตอบกลับ</button></div></div></div>'+(children.length?'<div class="post-reply-list">'+children.map(c=>postCommentMarkup(c,postId,childrenByParent,depth+1)).join("")+'</div>':'');
 }
 async function loadPostComments(postId){
  const box=document.getElementById("post-comments-list-"+postId);if(!box)return;
