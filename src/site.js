@@ -353,7 +353,7 @@ img,video,iframe,canvas{max-width:100%}
 </div></header>
 <nav id="bottom-nav" class="bottom-nav" aria-label="เมนูหลัก"><button type="button" data-page="home" onclick="go('home')"><i class="fa-solid fa-house"></i><span>หน้าแรก</span></button><button type="button" data-page="games" onclick="go('games')"><i class="fa-solid fa-store"></i><span>เกม</span></button><button type="button" data-page="orders" onclick="go('orders')"><i class="fa-solid fa-receipt"></i><span>ออเดอร์</span></button><button type="button" data-page="more" onclick="showMoreMenu()"><i class="fa-solid fa-ellipsis"></i><span>เพิ่มเติม</span></button></nav>
 <main id="app"><div class="page-shell"><div class="wrap">กำลังโหลด...</div></div></main>
-<footer class="footer"><div class="wrap footer-inner"><div><a class="brand" href="/" onclick="go('home');return false"><span class="brand-mark"><i class="fa-solid fa-gamepad"></i></span><span>CREAMYU</span></a><small>เติมเกมง่าย ๆ ในสไตล์ที่เป็นคุณ</small></div><div class="footer-links"><a href="#" onclick="openCookieSettings();return false">ตั้งค่าคุกกี้</a><a href="/terms" onclick="go('terms');return false">เงื่อนไขการให้บริการ</a><a href="/privacy" onclick="go('privacy');return false">นโยบายความเป็นส่วนตัว</a><a href="#contact" onclick="scrollToContact();return false">ติดต่อแอดมิน</a><a href="/agent" onclick="go('agent');return false">สมัครตัวแทน</a></div><small>© <span id="year"></span> CREAMYU</small></div></footer>
+<footer class="footer"><div class="wrap footer-inner"><div><a class="brand" href="/" onclick="go('home');return false"><span class="brand-mark"><i class="fa-solid fa-gamepad"></i></span><span>CREAMYU</span></a><small>เติมเกมง่าย ๆ ในสไตล์ที่เป็นคุณ</small></div><div class="footer-links"><a href="#" onclick="openCookieSettings();return false">ตั้งค่าคุกกี้</a><a href="/terms" onclick="go('terms');return false">เงื่อนไขการให้บริการ</a><a href="/privacy" onclick="go('privacy');return false">นโยบายความเป็นส่วนตัว</a><a href="#" id="footer-contact-link" target="_blank" rel="noopener">ติดต่อแอดมิน</a><a href="/agent" onclick="go('agent');return false">สมัครตัวแทน</a></div><small>© <span id="year"></span> CREAMYU</small></div></footer>
 <div id="modal-root" class="modal-backdrop" onclick="if(event.target===this)closeModal()"><div class="modal"><button class="modal-close" onclick="closeModal()"><i class="fa-solid fa-xmark"></i></button><div id="modal-content"></div></div></div>
 <div id="toast" class="toast"><div class="toast-icon"><i class="fa-solid fa-circle-info"></i></div><h3 id="toast-title">แจ้งเตือน</h3><p id="toast-message"></p><button class="btn btn-primary" onclick="hideToast()">ตกลง</button></div>
 <script>
@@ -420,7 +420,13 @@ function renderCookieConsent(settings,preview=false,view='intro'){
  cookieConsentPreview=!!preview;
  const overlay=document.getElementById('cookie-consent-overlay');if(overlay)overlay.remove();
  if(!preview&&cookieConsentSettings.enabled===false)return;
- cookieConsentDraft={preferences:!!cookieConsentSettings.preferences_enabled,analytics:!!cookieConsentSettings.analytics_enabled,marketing:!!cookieConsentSettings.marketing_enabled};
+ const savedConsent=!preview&&view==='settings'?getCookieConsent():null;
+ const savedCategories=savedConsent&&savedConsent.accepted===true&&Number(savedConsent.version)===Number(cookieConsentSettings.version)&&savedConsent.categories&&typeof savedConsent.categories==='object'?savedConsent.categories:null;
+ cookieConsentDraft={
+  preferences:cookieConsentSettings.preferences_enabled!==false&&(savedCategories?savedCategories.preferences===true:true),
+  analytics:cookieConsentSettings.analytics_enabled!==false&&(savedCategories?savedCategories.analytics===true:true),
+  marketing:cookieConsentSettings.marketing_enabled!==false&&(savedCategories?savedCategories.marketing===true:true)
+ };
  const root=document.createElement('div');root.id='cookie-consent-overlay';root.className='cookie-consent-overlay';
  root.style.setProperty('--cookie-overlay-bg',heroHexToRgba(cookieConsentSettings.overlay_color||'#211a36',Math.max(.25,Math.min(.9,Number(cookieConsentSettings.overlay_opacity??62)/100))));
  root.style.setProperty('--cookie-panel-color',/^#[0-9a-f]{6}$/i.test(cookieConsentSettings.panel_color||'')?cookieConsentSettings.panel_color:'#f7f4ff');
@@ -669,8 +675,15 @@ function heroHexToRgba(hex,opacity=1){
 async function loadPublicSettings(){
  const [settingsResult,bannersResult]=await Promise.allSettled([api('/api/public-settings'),api('/api/banners')]);
  const d=settingsResult.status==='fulfilled'?settingsResult.value||{}:{},banners=bannersResult.status==='fulfilled'?bannersResult.value||{}:{};
- const contact=document.getElementById('contact-btn');
- if(contact){if(d.contact_url)contact.href=d.contact_url;else{contact.href='#';contact.onclick=()=>notify('ช่องทางติดต่อแอดมินยังไม่ได้ตั้งค่า','แจ้งให้ทราบ')}}
+ const contactUrl=String(d.contact_url||'').trim();
+ const setContactLink=element=>{
+  if(!element)return;
+  element.onclick=null;
+  if(contactUrl){element.href=contactUrl;element.target='_blank';element.rel='noopener noreferrer';}
+  else{element.href='#';element.removeAttribute('target');element.onclick=event=>{event.preventDefault();notify('ช่องทางติดต่อแอดมินยังไม่ได้ตั้งค่า','แจ้งให้ทราบ')}}
+ };
+ setContactLink(document.getElementById('contact-btn'));
+ setContactLink(document.getElementById('footer-contact-link'));
  const website=d.website||{},brand=document.getElementById('site-brand-mark');
  if(brand){if(website.brand_icon_url)brand.innerHTML='<img src="'+esc(website.brand_icon_url)+'" alt="CREAMYU">';else brand.innerHTML='<i class="fa-solid fa-gamepad"></i>'}
  const heroCard=document.querySelector('.hero-card');
