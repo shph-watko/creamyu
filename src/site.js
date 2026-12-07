@@ -176,12 +176,69 @@ img,video,iframe,canvas{max-width:100%}
 .mfa-recovery-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0}
 .mfa-recovery-code{display:block;padding:10px;text-align:center;background:#faf6fa;border:1px solid var(--line);border-radius:10px;font-weight:600;letter-spacing:.8px}
 @media(max-width:420px){.mfa-recovery-grid{grid-template-columns:1fr 1fr}.mfa-qr-code{width:220px;height:220px}}
+
+.brand-mark img{width:100%;height:100%;object-fit:contain;border-radius:inherit;display:block}
+.hero-art.has-custom-hero-image{isolation:isolate}
+.hero-art-custom-image{position:relative;z-index:2;width:min(76%,420px);height:100%;max-height:245px;object-fit:contain;filter:drop-shadow(0 12px 25px rgba(100,66,83,.12))}
+.hero-art.has-custom-hero-image .orb,.hero-art.has-custom-hero-image .hero-console{display:none}
+.hero-art.has-custom-hero-image .float-tag{z-index:3}
+.website-image-preview{width:min(100%,360px);height:170px;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid var(--line);border-radius:16px;background:#fbf7f9;margin:9px 0}
+.website-image-preview img{max-width:100%;max-height:100%;object-fit:contain}
+.website-color-row{display:grid;grid-template-columns:54px minmax(0,1fr);gap:9px;align-items:center}
+.website-color-row input[type=color]{width:54px;height:42px;border:1px solid var(--line);border-radius:10px;padding:3px;background:#fff}
+.website-palette{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0 14px}
+.website-color-swatch{width:27px;height:27px;border:2px solid #fff;outline:1px solid #e5dce3;border-radius:50%;padding:0;cursor:pointer}
+.website-color-swatch:focus{outline:2px solid #8b6680}
+.post-card{border:1px solid var(--line);border-radius:20px;background:#fff;box-shadow:0 7px 24px rgba(111,77,118,.035);padding:16px;margin:12px 0;min-width:0}
+.post-head{display:flex;align-items:center;gap:10px;min-width:0}
+.post-avatar{width:42px;height:42px;flex:0 0 42px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:#f5e9f0;color:#9e6b88;font-size:17px;font-weight:700;overflow:hidden}
+.post-avatar img{width:100%;height:100%;object-fit:cover}
+.post-author{min-width:0;flex:1}.post-author strong{display:block;overflow-wrap:anywhere}.post-meta{display:block;font-size:11px;color:var(--muted)}
+.post-menu-button{border:0;background:#f8f4f7;color:#796c78;width:36px;height:36px;border-radius:50%;font-size:18px}
+.post-content{margin:14px 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}
+.post-image-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:10px 0;border-radius:14px;overflow:hidden}
+.post-image-grid.single{grid-template-columns:1fr}.post-image-grid img{width:100%;max-height:440px;aspect-ratio:4/3;object-fit:cover;background:#faf6f8}
+.post-image-grid.single img{aspect-ratio:auto;max-height:560px;object-fit:contain}
+.post-actions{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:9px 0;margin-top:12px}
+.post-action-button{flex:1;min-width:0;border:0;background:transparent;color:#726873;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 5px;border-radius:10px;font:inherit;font-weight:600}
+.post-action-button:hover{background:#faf4f7}.post-action-button.active{color:#b56f95}
+.post-reaction-wrap{position:relative;flex:1;min-width:0}
+.post-reaction-picker{display:none;gap:5px;align-items:center;position:absolute;z-index:4;left:0;bottom:calc(100% + 7px);padding:7px 9px;background:#fff;border:1px solid #eadde6;border-radius:999px;box-shadow:0 8px 28px rgba(40,25,38,.16)}
+.post-reaction-picker button{border:0;background:transparent;padding:4px;font-size:21px;border-radius:50%}
+.post-reaction-picker button:hover{background:#f6edf2;transform:scale(1.15)}
+.post-reaction-summary{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:11px;margin:7px 0}
+.post-comments{margin-top:13px}
+.post-comment{display:flex;gap:9px;margin:12px 0;min-width:0}
+.post-comment-body{min-width:0;flex:1;background:#f8f5f7;border-radius:14px;padding:9px 12px}
+.post-comment-body p{white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0}
+.post-comment-image{max-width:min(100%,260px);max-height:220px;object-fit:contain;border-radius:10px;display:block;margin-top:8px}
+.post-comment-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px}
+.post-comment-tools button{border:0;background:transparent;color:#8b7887;font:inherit;font-size:11px;padding:2px 3px}
+.post-order-private{margin-top:8px;padding:9px 10px;border:1px dashed #c99ab2;border-radius:10px;background:#fff7fb;color:#81516a;font-size:12px}
+.post-composer{display:grid;gap:8px;margin-top:12px}
+.post-composer textarea{width:100%;min-height:76px;resize:vertical;padding:11px 13px;border:1px solid var(--line);border-radius:13px;font:inherit}
+.post-composer-footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.post-composer-footer select{max-width:100%;min-width:0;padding:8px;border:1px solid var(--line);border-radius:10px;background:#fff;font:inherit}
+.post-reply-list{margin-left:25px;padding-left:12px;border-left:2px solid #f0e7ed}
+.post-admin-row{border:1px solid var(--line);border-radius:15px;padding:12px;margin:9px 0;display:flex;gap:12px;align-items:center;min-width:0}
+.post-admin-row>div:first-child{flex:1;min-width:0}
+.post-admin-preview-images{display:flex;gap:5px;margin-top:7px}.post-admin-preview-images img{width:50px;height:50px;border-radius:8px;object-fit:cover}
+.post-editor-image-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.post-editor-image{position:relative;aspect-ratio:1;background:#faf5f8;border-radius:12px;overflow:hidden}
+.post-editor-image img{width:100%;height:100%;object-fit:cover}
+.post-editor-image button{position:absolute;right:5px;top:5px;width:27px;height:27px;border:0;border-radius:50%;background:#fff;color:#b64e67;box-shadow:0 2px 8px #0002}
+.post-save-button{width:100%;background:#4b4650;color:#fff}
+.post-save-button:disabled{background:#e6e1e5;color:#a8a0a7;cursor:not-allowed;box-shadow:none}
+.post-preview-card{border:1px solid var(--line);border-radius:15px;padding:13px;background:#fff}
+.post-preview-card p{white-space:pre-wrap;overflow-wrap:anywhere}
+.post-pinned-label{color:#a86689;font-size:11px;font-weight:600}
+@media(max-width:600px){.post-card{padding:12px;border-radius:17px}.post-editor-image-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.post-actions{gap:3px}.post-action-button{font-size:12px}}
 </style>
 </head>
 <body>
 <div class="top-strip"></div>
 <header class="site-header"><div class="wrap nav">
-<a class="brand" href="/" onclick="go('home');return false"><span class="brand-mark"><i class="fa-solid fa-gamepad"></i></span><span>CREAMYU</span></a>
+<a class="brand" href="/" onclick="go('home');return false"><span class="brand-mark" id="site-brand-mark"><i class="fa-solid fa-gamepad"></i></span><span>CREAMYU</span></a>
 <nav class="nav-links"><a href="#games" onclick="go('home');return false">รายการเกม</a><a href="#how" onclick="scrollToHow();return false">วิธีใช้บริการ</a><a href="#contact" onclick="scrollToContact();return false">ติดต่อเรา</a></nav>
 <div class="nav-spacer"></div><div id="nav-account"><button class="btn btn-primary" onclick="go('signin')"><i class="fa-regular fa-user"></i> เข้าสู่ระบบ</button></div>
 </div></header>
@@ -260,7 +317,7 @@ async function init(){
 }
 function updateNav(){const el=document.getElementById('nav-account');if(!el)return;const bell='<button class="btn btn-soft btn-small" onclick="go(&quot;notifications&quot;)" title="การแจ้งเตือน"><i class="fa-solid fa-bell"></i></button>';if(state.user){el.innerHTML='<div style="display:flex;gap:7px;align-items:center"><span style="color:#7d7185;font-size:12px;max-width:86px;overflow:hidden;text-overflow:ellipsis">'+esc(state.user.username)+'</span>'+bell+'<button class="btn btn-soft btn-small" onclick="go(&quot;wallet&quot;)" title="กระเป๋าเครดิต"><i class="fa-solid fa-wallet"></i></button><button class="btn btn-soft btn-small" onclick="go(&quot;orders&quot;)" title="ประวัติออเดอร์"><i class="fa-solid fa-receipt"></i></button>'+(state.user.role==='admin'?'<button class="btn btn-primary btn-small" onclick="go(&quot;admin&quot;)" title="หลังบ้าน" aria-label="หลังบ้าน"><i class="fa-solid fa-screwdriver-wrench"></i></button>':'')+'<button class="btn btn-plain" onclick="logout()" title="ออกจากระบบ"><i class="fa-solid fa-arrow-right-from-bracket"></i></button></div>'}else el.innerHTML='<button class="btn btn-primary" onclick="go(&quot;signin&quot;)"><i class="fa-regular fa-user"></i> เข้าสู่ระบบ</button>'}
 async function refreshUser(){try{const d=await api('/api/auth/me');state.user=d.user||null}catch{state.user=null}updateNav();if(state.user)syncExistingPushSubscription();showAccountRestriction()}
-function home(){app.innerHTML='<section class="hero"><div class="wrap"><div class="hero-card"><div class="hero-copy"><h1>CREAMYU SHOP</h1><p>เลือกเกม เลือกแพ็กเกจ แล้วสั่งซื้อได้ในไม่กี่ขั้นตอน ตรวจสอบสถานะคำสั่งซื้อได้จากบัญชีของคุณ</p><div class="hero-actions"><button class="btn btn-primary" onclick="document.getElementById(&quot;games&quot;).scrollIntoView({behavior:&quot;smooth&quot;})">เลือกเกมที่ต้องการ <i class="fa-solid fa-arrow-right"></i></button><button class="btn btn-outline" onclick="go(&quot;orders&quot;)"><i class="fa-solid fa-clipboard-list"></i> ตรวจสอบออเดอร์</button></div></div><div class="hero-art"><div class="orb one"></div><div class="orb two"></div><div class="hero-console"><i class="fa-solid fa-gamepad"></i></div><div class="float-tag a"><i class="fa-solid fa-bolt"></i> เติมสะดวก</div><div class="float-tag b"><i class="fa-solid fa-shield-halved"></i> ตรวจสอบทุกออเดอร์</div></div></div></div></section><section class="section"><div class="wrap"><div class="banner-row" id="dynamic-banners"></div></div></section><section class="section" id="games"><div class="wrap"><div class="section-head"><div><h2>เกมยอดนิยม</h2><p class="section-sub">เลือกเกมที่ต้องการเติมได้เลย</p></div></div><label class="game-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input id="game-search-input" type="search" placeholder="ค้นหาเกม เช่น Free Fire, RoV" aria-label="ค้นหาเกม" autocomplete="off" oninput="filterHomeGames()"></label><div class="game-grid" id="game-grid">'+gameCards(state.games)+'</div></div></section><section class="section" id="how"><div class="wrap"><div class="section-head"><div><h2>ใช้บริการง่าย ๆ ใน 3 ขั้นตอน</h2></div></div><div class="banner-row"><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-gamepad"></i></div><h3>1. เลือกเกมและแพ็กเกจ</h3><p class="section-sub">เลือกสินค้าที่ต้องการและกรอก UID ผู้เล่นให้ถูกต้อง</p></div><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-cloud-arrow-up"></i></div><h3>2. ชำระเงินและแนบสลิป</h3><p class="section-sub">ส่งหลักฐานการโอนเพื่อรอแอดมินตรวจสอบ</p></div><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-circle-check"></i></div><h3>3. ติดตามสถานะ</h3><p class="section-sub">ตรวจสอบการดำเนินการได้จากประวัติคำสั่งซื้อ</p></div><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-headset"></i></div><h3>มีปัญหาให้ติดต่อแอดมิน</h3><p class="section-sub">แจ้งเลขออเดอร์เพื่อให้ทีมงานช่วยตรวจสอบ</p></div></div></div></section><section class="section" id="contact"><div class="wrap"><div class="contact-card"><div class="contact-info"><div class="contact-icon"><i class="fa-solid fa-headset"></i></div><div><strong>ต้องการความช่วยเหลือ?</strong><div class="section-sub">ติดต่อแอดมิน CREAMYU เพื่อสอบถามข้อมูลหรือแจ้งปัญหา</div></div></div><a class="btn btn-soft" id="contact-btn" href="#" target="_blank" rel="noopener"><i class="fa-brands fa-line"></i> ติดต่อแอดมิน</a></div></div></section>';loadPublicSettings()}
+function home(){app.innerHTML='<section class="hero"><div class="wrap"><div class="hero-card"><div class="hero-copy"><h1>CREAMYU SHOP</h1><p>เลือกเกม เลือกแพ็กเกจ แล้วสั่งซื้อได้ในไม่กี่ขั้นตอน ตรวจสอบสถานะคำสั่งซื้อได้จากบัญชีของคุณ</p><div class="hero-actions"><button id="hero-primary-btn" class="btn btn-primary" onclick="document.getElementById(&quot;games&quot;).scrollIntoView({behavior:&quot;smooth&quot;})">เลือกเกมที่ต้องการ <i class="fa-solid fa-arrow-right"></i></button><button id="hero-secondary-btn" class="btn btn-outline" onclick="go(&quot;orders&quot;)"><i class="fa-solid fa-clipboard-list"></i> ตรวจสอบออเดอร์</button></div></div><div class="hero-art" id="hero-art"><div class="orb one"></div><div class="orb two"></div><div class="hero-console"><i class="fa-solid fa-gamepad"></i></div><div class="float-tag a"><i class="fa-solid fa-bolt"></i> เติมสะดวก</div><div class="float-tag b"><i class="fa-solid fa-shield-halved"></i> ตรวจสอบทุกออเดอร์</div></div></div></div></section><section class="section" id="store-posts"><div class="wrap"><div class="section-head"><div><h2>โพสต์จากร้านค้า</h2><p class="section-sub">ข่าวสาร โปรโมชั่น และกิจกรรมจาก CREAMYU</p></div></div><div id="public-posts-feed"><div class="help">กำลังโหลดโพสต์...</div></div></div></section><section class="section"><div class="wrap"><div class="banner-row" id="dynamic-banners"></div></div></section><section class="section" id="games"><div class="wrap"><div class="section-head"><div><h2>เกมยอดนิยม</h2><p class="section-sub">เลือกเกมที่ต้องการเติมได้เลย</p></div></div><label class="game-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input id="game-search-input" type="search" placeholder="ค้นหาเกม เช่น Free Fire, RoV" aria-label="ค้นหาเกม" autocomplete="off" oninput="filterHomeGames()"></label><div class="game-grid" id="game-grid">'+gameCards(state.games)+'</div></div></section><section class="section" id="how"><div class="wrap"><div class="section-head"><div><h2>ใช้บริการง่าย ๆ ใน 3 ขั้นตอน</h2></div></div><div class="banner-row"><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-gamepad"></i></div><h3>1. เลือกเกมและแพ็กเกจ</h3><p class="section-sub">เลือกสินค้าที่ต้องการและกรอก UID ผู้เล่นให้ถูกต้อง</p></div><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-cloud-arrow-up"></i></div><h3>2. ชำระเงินและแนบสลิป</h3><p class="section-sub">ส่งหลักฐานการโอนเพื่อรอแอดมินตรวจสอบ</p></div><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-circle-check"></i></div><h3>3. ติดตามสถานะ</h3><p class="section-sub">ตรวจสอบการดำเนินการได้จากประวัติคำสั่งซื้อ</p></div><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-headset"></i></div><h3>มีปัญหาให้ติดต่อแอดมิน</h3><p class="section-sub">แจ้งเลขออเดอร์เพื่อให้ทีมงานช่วยตรวจสอบ</p></div></div></div></section><section class="section" id="contact"><div class="wrap"><div class="contact-card"><div class="contact-info"><div class="contact-icon"><i class="fa-solid fa-headset"></i></div><div><strong>ต้องการความช่วยเหลือ?</strong><div class="section-sub">ติดต่อแอดมิน CREAMYU เพื่อสอบถามข้อมูลหรือแจ้งปัญหา</div></div></div><a class="btn btn-soft" id="contact-btn" href="#" target="_blank" rel="noopener"><i class="fa-brands fa-line"></i> ติดต่อแอดมิน</a></div></div></section>';loadPublicSettings()}
 function gameCardMarkup(g,preview){
  const style=["standard","soft","contrast"].includes(g.card_style)?g.card_style:"standard";
  const fit=["cover","contain"].includes(g.card_image_fit)?g.card_image_fit:"cover";
@@ -319,11 +376,22 @@ async function loadPublicSettings(){
  try{
   const [d,banners]=await Promise.all([api('/api/public-settings'),api('/api/banners')]);
   const b=document.getElementById('contact-btn');if(d.contact_url)b.href=d.contact_url;else{b.href='#';b.onclick=()=>notify('ช่องทางติดต่อแอดมินยังไม่ได้ตั้งค่า','แจ้งให้ทราบ')}
+  const website=d.website||{};
+  const brand=document.getElementById('site-brand-mark');
+  if(brand){if(website.brand_icon_url)brand.innerHTML='<img src="'+esc(website.brand_icon_url)+'" alt="CREAMYU">';else brand.innerHTML='<i class="fa-solid fa-gamepad"></i>'}
+  const hero=document.getElementById('hero-art');
+  if(hero&&website.hero_image_url){
+   hero.classList.add('has-custom-hero-image');
+   const image=document.createElement('img');image.className='hero-art-custom-image';image.src=website.hero_image_url;image.alt='ภาพประกอบ CREAMYU';image.loading='lazy';
+   hero.querySelector('.hero-art-custom-image')?.remove();hero.prepend(image);
+  }else if(hero){hero.classList.remove('has-custom-hero-image');hero.querySelector('.hero-art-custom-image')?.remove()}
+  const primary=document.getElementById('hero-primary-btn'),secondary=document.getElementById('hero-secondary-btn');
+  if(primary){primary.style.background=website.primary_button_bg||'#b97794';primary.style.color=website.primary_button_text||'#ffffff';primary.style.borderColor=website.primary_button_bg||'#b97794'}
+  if(secondary){secondary.style.background=website.secondary_button_bg||'#ffffff';secondary.style.color=website.secondary_button_text||'#675b69';secondary.style.borderColor=website.secondary_button_bg||'#ffffff'}
   const holder=document.getElementById('dynamic-banners');
   if(holder&&banners.banners&&banners.banners.length){
    holder.innerHTML=banners.banners.map(x=>'<a class="promo" href="'+(x.link_url?esc(x.link_url):'#')+'" '+(x.link_url?'target="_blank" rel="noopener"':'')+' style="min-height:125px;position:relative;overflow:hidden;'+(x.image_url?'color:white;':'')+'">'+(x.image_url?'<img src="'+esc(x.image_url)+'" alt="" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.42">':'')+'<div style="position:relative;z-index:1"><h3>'+esc(x.title)+'</h3><p style="'+(x.image_url?'color:white;':'')+'">'+esc(x.subtitle||'โปรโมชั่นพิเศษจาก CREAMYU')+'</p></div><i class="fa-solid fa-arrow-up-right-from-square" style="position:relative;z-index:1"></i></a>').join('');
   }
-  // Announcements are managed in the announcement center.
  }catch{}
 }
 async function loadAllGames(){try{const d=await api('/api/games?all=1');state.games=d.games||[];document.getElementById('game-grid').innerHTML=gameCards(state.games)}catch{notify('ไม่สามารถโหลดรายการเกมได้')}}
