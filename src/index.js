@@ -2645,6 +2645,124 @@ if(path==="/api/admin/management"&&method==="GET"){
       return json({success:true});
     }
 
+
+    if(path==="/api/admin/website-settings"&&method==="GET"){
+      const rows=await env.DB.prepare("SELECT key,value FROM site_settings WHERE key IN ('brand_icon_url','hero_image_url','hero_primary_button_bg','hero_primary_button_text','hero_secondary_button_bg','hero_secondary_button_text')").all();
+      const values=Object.fromEntries((rows.results||[]).map(x=>[x.key,x.value]));
+      return json({success:true,settings:{brand_icon_url:values.brand_icon_url||"",hero_image_url:values.hero_image_url||"",primary_button_bg:values.hero_primary_button_bg||"#b97794",primary_button_text:values.hero_primary_button_text||"#ffffff",secondary_button_bg:values.hero_secondary_button_bg||"#ffffff",secondary_button_text:values.hero_secondary_button_text||"#675b69"}});
+    }
+    if(path==="/api/admin/website-settings"&&method==="PUT"){
+      const body=await readJson(request),rows=await env.DB.prepare("SELECT key,value FROM site_settings").all(),current=Object.fromEntries((rows.results||[]).map(x=>[x.key,x.value]));
+      const value=(key,max)=>String(body[key]===undefined?(current[key]||""):(body[key]||"")).trim().slice(0,max);
+      const brand=value("brand_icon_url",100),hero=value("hero_image_url",100);
+      const isImageUrl=v=>!v||(/^\/media\/[0-9a-f-]{36}$/i.test(v));
+      if(!isImageUrl(brand)||!isImageUrl(hero))throw new HttpError("กรุณาใช้รูปภาพที่อัปโหลดผ่านระบบ CREAMYU");
+      const color=(key,fallback)=>{const result=value(key,7)||fallback;if(!/^#[0-9a-f]{6}$/i.test(result))throw new HttpError("รหัสสีไม่ถูกต้อง");return result.toLowerCase();};
+      const entries=[
+        ["brand_icon_url",brand],["hero_image_url",hero],
+        ["hero_primary_button_bg",color("primary_button_bg","#b97794")],
+        ["hero_primary_button_text",color("primary_button_text","#ffffff")],
+        ["hero_secondary_button_bg",color("secondary_button_bg","#ffffff")],
+        ["hero_secondary_button_text",color("secondary_button_text","#675b69")]
+      ];
+      await env.DB.batch(entries.map(([key,value])=>env.DB.prepare("INSERT INTO site_settings(key,value,updated_by,updated_at) VALUES(?,?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(key,value,admin.id)));
+      await audit(env,admin.id,"website.settings.update","settings","website",{brand_icon:!!brand,hero_image:!!hero});
+      return json({success:true});
+    }
+    if(path==="/api/admin/posts"&&method==="GET"){
+      const rows=await env.DB.prepare("SELECT p.id,p.content,p.author_name_snapshot,p.is_pinned,p.is_archived,p.created_at,p.updated_at,(SELECT COUNT(*) FROM post_comments c WHERE c.post_id=p.id) AS comments_count FROM posts p ORDER BY p.is_archived,p.is_pinned DESC,p.updated_at DESC LIMIT 150").all();
+      const posts=rows.results||[];if(!posts.length)return json({success:true,posts:[]});
+      const ids=posts.map(x=>x.id),marks=ids.map(()=>"?").join(",");
+      const media=await env.DB.prepare("SELECT id,post_id,image_url,object_key,sort_order FROM post_media WHERE post_id IN ("+marks+") ORDER BY sort_order,id").bind(...ids).all();
+      const map={};for(const m of media.results||[])(map[m.post_id]||(map[m.post_id]=[])).push({id:m.id,url:m.image_url});
+      return json({success:true,posts:posts.map(p=>({...p,is_pinned:!!p.is_pinned,is_archived:!!p.is_archived,images:map[p.id]||[]}))});
+    }
+    if(path==="/api/admin/posts"&&method==="POST"){
+      const body=await readJson(request),content=String(body.content||"").slice(0,10000).trim(),images=Array.isArray(body.images)?body.images.slice(0,10):[];
+      if(!content&&!images.length)throw new HttpError("กรุณาเขียนข้อความหรือเพิ่มรูปภาพก่อนโพสต์");
+      const media=[];
+      for(const raw of images){
+        const imageUrl=String(raw||"").trim(),match=imageUrl.match(/^\/media\/([0-9a-f-]{36})$/i);
+        if(!match)throw new HttpError("รูปภาพโพสต์ไม่ถูกต้อง");
+        const found=await env.ASSETS.list({prefix:"images/"+match[1]+".",limit:1});
+        if(!found.objects?.length)throw new HttpError("ไม่พบไฟล์รูปภาพที่แนบ");
+        media.push({url:imageUrl,key:found.objects[0].key});
+      }
+      const id=randomId();
+      await env.DB.prepare("INSERT INTO posts(id,content,author_id,author_name_snapshot) VALUES(?,?,?,?)").bind(id,content,admin.id,admin.username||"CREAMYU").run();
+      if(media.length)await env.DB.batch(media.map((m,index)=>env.DB.prepare("INSERT INTO post_media(id,post_id,object_key,image_url,sort_order) VALUES(?,?,?,?,?)").bind(randomId(),id,m.key,m.url,index*10)));
+      await audit(env,admin.id,"post.create","post",id,{image_count:media.length});
+      return json({success:true,id},201);
+    }
+    const adminPostParts=path.split("/");
+    const adminPostId=adminPostParts[0]===""&&adminPostParts[1]==="api"&&adminPostParts[2]==="admin"&&adminPostParts[3]==="posts"?decodeURIComponent(adminPostParts[4]||""):"";
+    if(adminPostId&&adminPostParts.length===5&&method==="GET"){
+      const post=await env.DB.prepare("SELECT id,content,author_name_snapshot,is_pinned,is_archived,created_at,updated_at FROM posts WHERE id=?").bind(adminPostId).first();
+      if(!post)throw new HttpError("ไม่พบโพสต์",404);
+      const media=await env.DB.prepare("SELECT id,image_url,object_key,sort_order FROM post_media WHERE post_id=? ORDER BY sort_order,id").bind(adminPostId).all();
+      return json({success:true,post:{...post,is_pinned:!!post.is_pinned,is_archived:!!post.is_archived,images:media.results||[]}});
+    }
+    if(adminPostId&&adminPostParts.length===5&&["PUT","DELETE"].includes(method)){
+      if(method==="PUT"){
+        const body=await readJson(request),content=String(body.content||"").slice(0,10000).trim(),images=Array.isArray(body.images)?body.images.slice(0,10):[];
+        if(!content&&!images.length)throw new HttpError("โพสต์ต้องมีข้อความหรือรูปภาพอย่างน้อย 1 รายการ");
+        const existing=await env.DB.prepare("SELECT object_key,image_url FROM post_media WHERE post_id=?").bind(adminPostId).all();
+        const post=await env.DB.prepare("SELECT id FROM posts WHERE id=?").bind(adminPostId).first();if(!post)throw new HttpError("ไม่พบโพสต์",404);
+        const next=[];
+        for(const raw of images){
+          const imageUrl=String(raw||"").trim(),match=imageUrl.match(/^\/media\/([0-9a-f-]{36})$/i);
+          if(!match)throw new HttpError("รูปภาพโพสต์ไม่ถูกต้อง");
+          const found=await env.ASSETS.list({prefix:"images/"+match[1]+".",limit:1});
+          if(!found.objects?.length)throw new HttpError("ไม่พบไฟล์รูปภาพที่แนบ");
+          next.push({url:imageUrl,key:found.objects[0].key});
+        }
+        const keep=new Set(next.map(x=>x.key));
+        for(const old of existing.results||[])if(!keep.has(old.object_key))await env.ASSETS.delete(old.object_key);
+        const statements=[env.DB.prepare("UPDATE posts SET content=?,updated_at=datetime('now') WHERE id=?").bind(content,adminPostId),env.DB.prepare("DELETE FROM post_media WHERE post_id=?").bind(adminPostId)];
+        next.forEach((m,index)=>statements.push(env.DB.prepare("INSERT INTO post_media(id,post_id,object_key,image_url,sort_order) VALUES(?,?,?,?,?)").bind(randomId(),adminPostId,m.key,m.url,index*10)));
+        await env.DB.batch(statements);
+        await audit(env,admin.id,"post.update","post",adminPostId,{image_count:next.length});
+        return json({success:true});
+      }
+      const exists=await env.DB.prepare("SELECT id FROM posts WHERE id=?").bind(adminPostId).first();if(!exists)throw new HttpError("ไม่พบโพสต์",404);
+      const media=await env.DB.prepare("SELECT object_key FROM post_media WHERE post_id=?").bind(adminPostId).all();
+      const commentMedia=await env.DB.prepare("SELECT image_object_key FROM post_comments WHERE post_id=? AND image_object_key<>''").bind(adminPostId).all();
+      for(const row of media.results||[])if(row.object_key)await env.ASSETS.delete(row.object_key);
+      for(const row of commentMedia.results||[])if(row.image_object_key)await env.ASSETS.delete(row.image_object_key);
+      await env.DB.prepare("DELETE FROM posts WHERE id=?").bind(adminPostId).run();
+      await audit(env,admin.id,"post.delete","post",adminPostId);
+      return json({success:true});
+    }
+    if(adminPostId&&adminPostParts.length===6&&adminPostParts[5]==="status"&&method==="PATCH"){
+      const body=await readJson(request),action=String(body.action||"");
+      const post=await env.DB.prepare("SELECT id FROM posts WHERE id=?").bind(adminPostId).first();if(!post)throw new HttpError("ไม่พบโพสต์",404);
+      if(action==="pin"||action==="unpin")await env.DB.prepare("UPDATE posts SET is_pinned=?,updated_at=datetime('now') WHERE id=?").bind(action==="pin"?1:0,adminPostId).run();
+      else if(action==="archive"||action==="restore")await env.DB.prepare("UPDATE posts SET is_archived=?,is_pinned=CASE WHEN ?=1 THEN 0 ELSE is_pinned END,updated_at=datetime('now') WHERE id=?").bind(action==="archive"?1:0,action==="archive"?1:0,adminPostId).run();
+      else throw new HttpError("คำสั่งจัดการโพสต์ไม่ถูกต้อง");
+      await audit(env,admin.id,"post."+action,"post",adminPostId);
+      return json({success:true});
+    }
+    if(adminPostId&&adminPostParts.length===6&&adminPostParts[5]==="comments"&&method==="GET"){
+      const canSeePrivate=isStoreOwner(admin)||hasAdminPermission(admin,"posts.orders.view");
+      const orderFields=canSeePrivate?",o.id AS linked_order_id,o.order_no AS linked_order_no,o.game_name_snapshot AS linked_game_name,o.package_name_snapshot AS linked_package_name,o.order_status AS linked_order_status,o.payment_status AS linked_payment_status,o.total_satang AS linked_total_satang":"";
+      const rows=await env.DB.prepare("SELECT c.id,c.parent_id,c.content,c.image_url,c.created_at,u.id AS user_id,u.username,u.role AS user_role,(SELECT ca.avatar_url FROM connected_accounts ca WHERE ca.user_id=u.id AND ca.avatar_url IS NOT NULL AND ca.avatar_url<>'' ORDER BY CASE WHEN ca.provider='google' THEN 0 ELSE 1 END,ca.updated_at DESC LIMIT 1) AS avatar_url"+orderFields+" FROM post_comments c LEFT JOIN users u ON u.id=c.user_id LEFT JOIN orders o ON o.id=c.order_id WHERE c.post_id=? ORDER BY c.created_at,c.id LIMIT 300").bind(adminPostId).all();
+      const comments=(rows.results||[]).map(c=>{const item={id:c.id,parent_id:c.parent_id,content:c.content,image_url:c.image_url,created_at:c.created_at,username:c.username||"สมาชิกที่ลบไปแล้ว",user_role:c.user_role,avatar_url:c.avatar_url||null};if(canSeePrivate&&c.linked_order_id)item.order={id:c.linked_order_id,order_no:c.linked_order_no,game_name:c.linked_game_name,package_name:c.linked_package_name,order_status:c.linked_order_status,payment_status:c.linked_payment_status,total_satang:c.linked_total_satang};return item;});
+      return json({success:true,can_see_private_orders:canSeePrivate,comments});
+    }
+    if(adminPostId&&adminPostParts.length===7&&adminPostParts[5]==="comments"&&method==="DELETE"){
+      const cid=decodeURIComponent(adminPostParts[6]),comment=await env.DB.prepare("SELECT id,image_object_key FROM post_comments WHERE id=? AND post_id=?").bind(cid,adminPostId).first();
+      if(!comment)throw new HttpError("ไม่พบความคิดเห็น",404);
+      if(comment.image_object_key)await env.ASSETS.delete(comment.image_object_key);
+      await env.DB.prepare("DELETE FROM post_comments WHERE id=? AND post_id=?").bind(cid,adminPostId).run();
+      await audit(env,admin.id,"post.comment.delete","post_comment",cid,{post_id:adminPostId});
+      return json({success:true});
+    }
+    if(adminPostParts[0]===""&&adminPostParts[1]==="api"&&adminPostParts[2]==="admin"&&adminPostParts[3]==="posts"&&adminPostParts[4]==="orders"&&adminPostParts.length===6&&method==="GET"){
+      if(!isStoreOwner(admin)&&!hasAdminPermission(admin,"posts.orders.view"))throw new HttpError("ไม่มีสิทธิ์ดูคำสั่งซื้อที่แนบในความคิดเห็น",403);
+      const orderId=decodeURIComponent(adminPostParts[5]),order=await env.DB.prepare("SELECT o.id,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.total_satang,o.payment_status,o.order_status,o.fulfillment_status,o.created_at,u.username FROM orders o JOIN users u ON u.id=o.user_id WHERE o.id=?").bind(orderId).first();
+      if(!order)throw new HttpError("ไม่พบคำสั่งซื้อ",404);
+      return json({success:true,order});
+    }
     const userRestriction=path.match(/^\/api\/admin\/users\/([^/]+)\/restriction$/);
     if(userRestriction&&method==="POST"){
       const uid=decodeURIComponent(userRestriction[1]),b=await readJson(request),action=String(b.action||"");
