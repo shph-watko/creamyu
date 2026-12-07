@@ -2002,10 +2002,10 @@ function clickPostReaction(kind,id,postId){
  selectPostReaction(kind,postId,id,"like");
 }
 async function selectPostReaction(kind,postId,id,reaction){
- if(!state.user){notify("กรุณาเข้าสู่ระบบก่อนกดรีแอ็กชัน");go("signin");return}
  postReactionLongPressTarget="";
  postReactionLongPressAt=0;
  const picker=document.getElementById("post-reaction-picker-"+kind+"-"+id);if(picker)picker.style.display="none";
+ if(!state.user){notify("กรุณาเข้าสู่ระบบก่อนกดรีแอ็กชัน");go("signin");return}
  try{
   await api(kind==="post"?"/api/posts/"+encodeURIComponent(postId)+"/reactions":"/api/posts/"+encodeURIComponent(postId)+"/comments/"+encodeURIComponent(id)+"/reactions",{method:"POST",body:JSON.stringify({reaction_type:reaction})});
   if(kind==="post"){await loadPublicPosts()}else await loadPostComments(postId);
