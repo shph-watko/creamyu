@@ -374,26 +374,25 @@ function updateGameCardPreview(){
  box.innerHTML='<div class="game-card-preview">'+gameCardMarkup(sample,true)+'</div><p class="game-preview-note">ตัวอย่างการ์ดบนหน้าเว็บไซต์</p>';
 }
 async function loadPublicSettings(){
- try{
-  const [d,banners]=await Promise.all([api('/api/public-settings'),api('/api/banners')]);
-  const b=document.getElementById('contact-btn');if(d.contact_url)b.href=d.contact_url;else{b.href='#';b.onclick=()=>notify('ช่องทางติดต่อแอดมินยังไม่ได้ตั้งค่า','แจ้งให้ทราบ')}
-  const website=d.website||{};
-  const brand=document.getElementById('site-brand-mark');
-  if(brand){if(website.brand_icon_url)brand.innerHTML='<img src="'+esc(website.brand_icon_url)+'" alt="CREAMYU">';else brand.innerHTML='<i class="fa-solid fa-gamepad"></i>'}
-  const hero=document.getElementById('hero-art');
-  if(hero&&website.hero_image_url){
-   hero.classList.add('has-custom-hero-image');
-   const image=document.createElement('img');image.className='hero-art-custom-image';image.src=website.hero_image_url;image.alt='ภาพประกอบ CREAMYU';image.loading='lazy';
-   hero.querySelector('.hero-art-custom-image')?.remove();hero.prepend(image);
-  }else if(hero){hero.classList.remove('has-custom-hero-image');hero.querySelector('.hero-art-custom-image')?.remove()}
-  const primary=document.getElementById('hero-primary-btn'),secondary=document.getElementById('hero-secondary-btn');
-  if(primary){primary.style.background=website.primary_button_bg||'#b97794';primary.style.color=website.primary_button_text||'#ffffff';primary.style.borderColor=website.primary_button_bg||'#b97794'}
-  if(secondary){secondary.style.background=website.secondary_button_bg||'#ffffff';secondary.style.color=website.secondary_button_text||'#675b69';secondary.style.borderColor=website.secondary_button_bg||'#ffffff'}
-  const holder=document.getElementById('dynamic-banners');
-  if(holder&&banners.banners&&banners.banners.length){
-   holder.innerHTML=banners.banners.map(x=>'<a class="promo" href="'+(x.link_url?esc(x.link_url):'#')+'" '+(x.link_url?'target="_blank" rel="noopener"':'')+' style="min-height:125px;position:relative;overflow:hidden;'+(x.image_url?'color:white;':'')+'">'+(x.image_url?'<img src="'+esc(x.image_url)+'" alt="" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.42">':'')+'<div style="position:relative;z-index:1"><h3>'+esc(x.title)+'</h3><p style="'+(x.image_url?'color:white;':'')+'">'+esc(x.subtitle||'โปรโมชั่นพิเศษจาก CREAMYU')+'</p></div><i class="fa-solid fa-arrow-up-right-from-square" style="position:relative;z-index:1"></i></a>').join('');
-  }
- }catch{}
+ const [settingsResult,bannersResult]=await Promise.allSettled([api('/api/public-settings'),api('/api/banners')]);
+ const d=settingsResult.status==='fulfilled'?settingsResult.value||{}:{},banners=bannersResult.status==='fulfilled'?bannersResult.value||{}:{};
+ const contact=document.getElementById('contact-btn');
+ if(contact){if(d.contact_url)contact.href=d.contact_url;else{contact.href='#';contact.onclick=()=>notify('ช่องทางติดต่อแอดมินยังไม่ได้ตั้งค่า','แจ้งให้ทราบ')}}
+ const website=d.website||{},brand=document.getElementById('site-brand-mark');
+ if(brand){if(website.brand_icon_url)brand.innerHTML='<img src="'+esc(website.brand_icon_url)+'" alt="CREAMYU">';else brand.innerHTML='<i class="fa-solid fa-gamepad"></i>'}
+ const hero=document.getElementById('hero-art');
+ if(hero&&website.hero_image_url){
+  hero.classList.add('has-custom-hero-image');
+  const image=document.createElement('img');image.className='hero-art-custom-image';image.src=website.hero_image_url;image.alt='ภาพประกอบ CREAMYU';image.loading='lazy';
+  hero.querySelector('.hero-art-custom-image')?.remove();hero.prepend(image);
+ }else if(hero){hero.classList.remove('has-custom-hero-image');hero.querySelector('.hero-art-custom-image')?.remove()}
+ const primary=document.getElementById('hero-primary-btn'),secondary=document.getElementById('hero-secondary-btn');
+ if(primary){primary.style.background=website.primary_button_bg||'#b97794';primary.style.color=website.primary_button_text||'#ffffff';primary.style.borderColor=website.primary_button_bg||'#b97794'}
+ if(secondary){secondary.style.background=website.secondary_button_bg||'#ffffff';secondary.style.color=website.secondary_button_text||'#675b69';secondary.style.borderColor='#eee7ed'}
+ const holder=document.getElementById('dynamic-banners');
+ if(holder&&banners.banners?.length){
+  holder.innerHTML=banners.banners.map(x=>'<a class="promo" href="'+(x.link_url?esc(x.link_url):'#')+'" '+(x.link_url?'target="_blank" rel="noopener"':'')+' style="min-height:125px;position:relative;overflow:hidden;'+(x.image_url?'color:white;':'')+'">'+(x.image_url?'<img src="'+esc(x.image_url)+'" alt="" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.42">':'')+'<div style="position:relative;z-index:1"><h3>'+esc(x.title)+'</h3><p style="'+(x.image_url?'color:white;':'')+'">'+esc(x.subtitle||'โปรโมชั่นพิเศษจาก CREAMYU')+'</p></div><i class="fa-solid fa-arrow-up-right-from-square" style="position:relative;z-index:1"></i></a>').join('');
+ }
 }
 async function loadAllGames(){try{const d=await api('/api/games?all=1');state.games=d.games||[];document.getElementById('game-grid').innerHTML=gameCards(state.games)}catch{notify('ไม่สามารถโหลดรายการเกมได้')}}
 let gamePackageCountries=[],gamePackageRows=[],selectedGameCountryId='',gamePackageIsAgent=false;
