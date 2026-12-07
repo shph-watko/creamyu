@@ -58,6 +58,7 @@ function adminApiPermission(path,method) {
   if(/^\/api\/admin\/games\/[^/]+\/packages$/.test(path)&&method==="GET")return "games.packages.view";
   if(/^\/api\/admin\/games\/[^/]+\/countries$/.test(path)&&method==="GET")return "games.packages.view";
   if(/^\/api\/admin\/games\/[^/]+\/countries$/.test(path)&&method==="POST")return "games.packages.manage";
+  if(/^\/api\/admin\/games\/[^/]+\/countries$/.test(path)&&method==="DELETE")return "games.packages.manage";
   if(/^\/api\/admin\/games\/[^/]+\/packages(?:\/[^/]+)?$/.test(path)&&["POST","PUT","DELETE"].includes(method))return "games.packages.manage";
   if(/^\/api\/admin\/games\/[^/]+\/packages\/reorder$/.test(path)&&method==="PATCH")return "games.packages.manage";
   if(/^\/api\/admin\/games\/[^/]+\/fields$/.test(path)&&method==="GET")return "games.fields.view";
@@ -2380,6 +2381,23 @@ if(path==="/api/admin/management"&&method==="GET"){
       const gid=decodeURIComponent(countryList[1]);
       const rows=await env.DB.prepare("SELECT id,country_code,name,sort_order,active FROM game_countries WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(gid).all();
       return json({success:true,countries:rows.results||[]});
+    }
+    if(countryList && method==="DELETE"){
+      const gid=decodeURIComponent(countryList[1]),b=await readJson(request),countryId=String(b.country_id||"").trim();
+      if(!countryId)throw new HttpError("กรุณาเลือกประเทศ/เซิร์ฟเวอร์ที่ต้องการลบ");
+      const country=await env.DB.prepare("SELECT id,name,active FROM game_countries WHERE id=? AND game_id=?").bind(countryId,gid).first();
+      if(!country)throw new HttpError("ไม่พบประเทศ/เซิร์ฟเวอร์ที่ต้องการลบ",404);
+      if(!country.active)throw new HttpError("ประเทศ/เซิร์ฟเวอร์นี้ถูกลบไปแล้ว",409);
+      const remaining=await env.DB.prepare("SELECT COUNT(*) AS total FROM game_countries WHERE game_id=? AND active=1 AND id<>?").bind(gid,countryId).first();
+      if(Number(remaining?.total||0)<1)throw new HttpError("ต้องมีประเทศ/เซิร์ฟเวอร์อย่างน้อย 1 รายการ กรุณาเพิ่มประเทศใหม่ก่อนลบรายการนี้",409);
+      const packageCount=await env.DB.prepare("SELECT COUNT(*) AS total FROM packages WHERE country_id=?").bind(countryId).first();
+      const unassignedPackages=Number(packageCount?.total||0);
+      await env.DB.batch([
+        env.DB.prepare("UPDATE packages SET country_id=NULL,updated_at=datetime('now') WHERE country_id=?").bind(countryId),
+        env.DB.prepare("DELETE FROM game_countries WHERE id=? AND game_id=?").bind(countryId,gid)
+      ]);
+      await audit(env,admin.id,"game.country.delete","game_country",countryId,{game_id:gid,name:country.name,packages_unassigned:unassignedPackages});
+      return json({success:true,deleted_country:country.name,unassigned_packages:unassignedPackages});
     }
     if(countryList && method==="POST"){
       const gid=decodeURIComponent(countryList[1]),b=await readJson(request),name=String(b.name||"").trim().replace(/\s+/g," ").slice(0,80);
