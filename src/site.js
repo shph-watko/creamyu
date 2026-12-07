@@ -1851,6 +1851,7 @@ function setWebsiteColor(key,value){
  if(!/^#[0-9a-f]{6}$/i.test(color))return;
  if(hidden)hidden.value=color;if(picker)picker.value=color;if(text)text.value=color;
  updateWebsiteColorPreview();
+ updateWebsiteHeroPreview();
 }
 function updateWebsiteColorPreview(){
  const read=key=>document.getElementById('website-'+key)?.value||'';
