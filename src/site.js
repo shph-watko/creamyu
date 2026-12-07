@@ -1925,7 +1925,9 @@ const POST_REACTION_TYPES=[
 let postReactionPressTimer=null,postReactionLongPressTarget="",postEditorState=null;
 function postDate(value){
  if(!value)return "เมื่อสักครู่";
- const raw=String(value),date=new Date(raw.includes("T")?raw:raw.replace(" ","T"));
+ const raw=String(value).trim();
+ const normalized=raw.includes("T")?raw:raw.replace(" ","T")+"Z";
+ const date=new Date(normalized);
  return Number.isFinite(date.getTime())?date.toLocaleString("th-TH",{timeZone:"Asia/Bangkok",dateStyle:"medium",timeStyle:"short"}):raw;
 }
 function postAvatar(url,name){
