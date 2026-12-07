@@ -684,7 +684,7 @@ function heroHexToRgba(hex,opacity=1){
 }
 function applyBrandIcon(url){
  const value=String(url||'').trim();
- const valid=/^\\/media\\/[0-9a-f-]{36}$/i.test(value);
+ const valid=value.startsWith('/media/')&&/^[0-9a-f-]{36}$/i.test(value.slice(7));
  const root=document.documentElement;
  if(valid){
   root.classList.add('has-custom-brand-icon');
