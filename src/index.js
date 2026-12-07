@@ -1226,11 +1226,12 @@ async function api(request, env, ctx) {
   if (path === "/api/config" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env)),google_client_id:env.GOOGLE_CLIENT_ID || "",facebook_app_id:env.FACEBOOK_APP_ID||"",line_liff_id:env.LINE_LIFF_ID||"",oauth_providers:Object.fromEntries(providerStatus(env).map(p=>[p.id,p.available]))});
   if (path === "/api/auth/me" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env))});
   if (path === "/api/public-settings" && method === "GET") {
-    const rows=await env.DB.prepare("SELECT key,value FROM site_settings WHERE key IN ('store_contact_url','promptpay_id','promptpay_qr_url','bank_code','bank_name','bank_account_number','bank_account_name','truemoney_phone','truemoney_account_name','truemoney_qr_url')").all();
+    const rows=await env.DB.prepare("SELECT key,value FROM site_settings WHERE key IN ('store_contact_url','promptpay_id','promptpay_qr_url','bank_code','bank_name','bank_account_number','bank_account_name','truemoney_phone','truemoney_account_name','truemoney_qr_url','brand_icon_url','hero_image_url','hero_primary_button_bg','hero_primary_button_text','hero_secondary_button_bg','hero_secondary_button_text')").all();
     const s=Object.fromEntries((rows.results||[]).map(x=>[x.key,x.value]));
     return json({
       success:true,
       contact_url:s.store_contact_url||"",
+      website:{brand_icon_url:s.brand_icon_url||"",hero_image_url:s.hero_image_url||"",primary_button_bg:s.hero_primary_button_bg||"#b97794",primary_button_text:s.hero_primary_button_text||"#ffffff",secondary_button_bg:s.hero_secondary_button_bg||"#ffffff",secondary_button_text:s.hero_secondary_button_text||"#675b69"},
       payment:{
         dynamic_promptpay_enabled:!!(env.THUNDER_API_KEY&&s.promptpay_id),
         promptpay_id:s.promptpay_id||"",
