@@ -2052,7 +2052,7 @@ async function api(request, env, ctx) {
 
   if(path==="/api/posts"&&method==="GET"){
     const viewer=await currentUser(request,env);
-    const rows=await env.DB.prepare("SELECT p.id,p.content,p.author_name_snapshot,p.is_pinned,p.created_at,p.updated_at,u.role AS author_role,(SELECT ca.avatar_url FROM connected_accounts ca WHERE ca.user_id=u.id AND ca.avatar_url IS NOT NULL AND ca.avatar_url<>'' ORDER BY CASE WHEN ca.provider='google' THEN 0 ELSE 1 END,ca.updated_at DESC LIMIT 1) AS author_avatar_url,(SELECT COUNT(*) FROM post_comments c WHERE c.post_id=p.id) AS comments_count FROM posts p LEFT JOIN users u ON u.id=p.author_id WHERE p.is_archived=0 ORDER BY p.is_pinned DESC,p.created_at DESC LIMIT 50").all();
+    const rows=await env.DB.prepare("SELECT p.id,p.content,p.author_name_snapshot,p.is_pinned,p.created_at,p.updated_at,u.role AS author_role,(SELECT ca.avatar_url FROM connected_accounts ca WHERE ca.user_id=u.id AND ca.avatar_url IS NOT NULL AND ca.avatar_url<>'' ORDER BY CASE WHEN ca.provider='google' THEN 0 ELSE 1 END,ca.updated_at DESC LIMIT 1) AS author_avatar_url,(SELECT COUNT(*) FROM post_comments c WHERE c.post_id=p.id AND (c.content<>'' OR c.image_url IS NOT NULL)) AS comments_count FROM posts p LEFT JOIN users u ON u.id=p.author_id WHERE p.is_archived=0 ORDER BY p.is_pinned DESC,p.created_at DESC LIMIT 50").all();
     const posts=rows.results||[];
     if(!posts.length)return json({success:true,posts:[]});
     const ids=posts.map(p=>p.id),marks=ids.map(()=>"?").join(",");
@@ -2086,7 +2086,7 @@ async function api(request, env, ctx) {
   const requestedPostId=postParts[0]===""&&postParts[1]==="api"&&postParts[2]==="posts"?decodeURIComponent(postParts[3]||""):"";
   if(requestedPostId&&postParts.length===4&&method==="GET"&&requestedPostId!=="upload"&&requestedPostId!=="my-orders"){
     const viewer=await currentUser(request,env),pid=requestedPostId;
-    const row=await env.DB.prepare("SELECT p.id,p.content,p.author_name_snapshot,p.is_pinned,p.created_at,p.updated_at,u.role AS author_role,(SELECT ca.avatar_url FROM connected_accounts ca WHERE ca.user_id=u.id AND ca.avatar_url IS NOT NULL AND ca.avatar_url<>'' ORDER BY CASE WHEN ca.provider='google' THEN 0 ELSE 1 END,ca.updated_at DESC LIMIT 1) AS author_avatar_url,(SELECT COUNT(*) FROM post_comments c WHERE c.post_id=p.id) AS comments_count FROM posts p LEFT JOIN users u ON u.id=p.author_id WHERE p.id=? AND p.is_archived=0").bind(pid).first();
+    const row=await env.DB.prepare("SELECT p.id,p.content,p.author_name_snapshot,p.is_pinned,p.created_at,p.updated_at,u.role AS author_role,(SELECT ca.avatar_url FROM connected_accounts ca WHERE ca.user_id=u.id AND ca.avatar_url IS NOT NULL AND ca.avatar_url<>'' ORDER BY CASE WHEN ca.provider='google' THEN 0 ELSE 1 END,ca.updated_at DESC LIMIT 1) AS author_avatar_url,(SELECT COUNT(*) FROM post_comments c WHERE c.post_id=p.id AND (c.content<>'' OR c.image_url IS NOT NULL)) AS comments_count FROM posts p LEFT JOIN users u ON u.id=p.author_id WHERE p.id=? AND p.is_archived=0").bind(pid).first();
     if(!row)throw new HttpError("ไม่พบโพสต์นี้",404);
     const [media,reactions,mine]=await Promise.all([
       env.DB.prepare("SELECT id,image_url,sort_order FROM post_media WHERE post_id=? ORDER BY sort_order,id").bind(pid).all(),
@@ -2670,7 +2670,7 @@ if(path==="/api/admin/management"&&method==="GET"){
       return json({success:true});
     }
     if(path==="/api/admin/posts"&&method==="GET"){
-      const rows=await env.DB.prepare("SELECT p.id,p.content,p.author_name_snapshot,p.is_pinned,p.is_archived,p.created_at,p.updated_at,(SELECT COUNT(*) FROM post_comments c WHERE c.post_id=p.id) AS comments_count FROM posts p ORDER BY p.is_archived,p.is_pinned DESC,p.updated_at DESC LIMIT 150").all();
+      const rows=await env.DB.prepare("SELECT p.id,p.content,p.author_name_snapshot,p.is_pinned,p.is_archived,p.created_at,p.updated_at,(SELECT COUNT(*) FROM post_comments c WHERE c.post_id=p.id AND (c.content<>'' OR c.image_url IS NOT NULL)) AS comments_count FROM posts p ORDER BY p.is_archived,p.is_pinned DESC,p.updated_at DESC LIMIT 150").all();
       const posts=rows.results||[];if(!posts.length)return json({success:true,posts:[]});
       const ids=posts.map(x=>x.id),marks=ids.map(()=>"?").join(",");
       const media=await env.DB.prepare("SELECT id,post_id,image_url,object_key,sort_order FROM post_media WHERE post_id IN ("+marks+") ORDER BY sort_order,id").bind(...ids).all();
@@ -2745,7 +2745,7 @@ if(path==="/api/admin/management"&&method==="GET"){
     if(adminPostId&&adminPostParts.length===6&&adminPostParts[5]==="comments"&&method==="GET"){
       const canSeePrivate=isStoreOwner(admin)||hasAdminPermission(admin,"posts.orders.view");
       const orderFields=canSeePrivate?",o.id AS linked_order_id,o.order_no AS linked_order_no,o.game_name_snapshot AS linked_game_name,o.package_name_snapshot AS linked_package_name,o.order_status AS linked_order_status,o.payment_status AS linked_payment_status,o.total_satang AS linked_total_satang":"";
-      const rows=await env.DB.prepare("SELECT c.id,c.parent_id,c.content,c.image_url,c.created_at,u.id AS user_id,u.username,u.role AS user_role,(SELECT ca.avatar_url FROM connected_accounts ca WHERE ca.user_id=u.id AND ca.avatar_url IS NOT NULL AND ca.avatar_url<>'' ORDER BY CASE WHEN ca.provider='google' THEN 0 ELSE 1 END,ca.updated_at DESC LIMIT 1) AS avatar_url"+orderFields+" FROM post_comments c LEFT JOIN users u ON u.id=c.user_id LEFT JOIN orders o ON o.id=c.order_id WHERE c.post_id=? ORDER BY c.created_at,c.id LIMIT 300").bind(adminPostId).all();
+      const rows=await env.DB.prepare("SELECT c.id,c.parent_id,c.content,c.image_url,c.created_at,u.id AS user_id,u.username,u.role AS user_role,(SELECT ca.avatar_url FROM connected_accounts ca WHERE ca.user_id=u.id AND ca.avatar_url IS NOT NULL AND ca.avatar_url<>'' ORDER BY CASE WHEN ca.provider='google' THEN 0 ELSE 1 END,ca.updated_at DESC LIMIT 1) AS avatar_url"+orderFields+" FROM post_comments c LEFT JOIN users u ON u.id=c.user_id LEFT JOIN orders o ON o.id=c.order_id WHERE c.post_id=? "+(canSeePrivate?"":"AND (c.content<>'' OR c.image_url IS NOT NULL)")+" ORDER BY c.created_at,c.id LIMIT 300").bind(adminPostId).all();
       const comments=(rows.results||[]).map(c=>{const item={id:c.id,parent_id:c.parent_id,content:c.content,image_url:c.image_url,created_at:c.created_at,username:c.username||"สมาชิกที่ลบไปแล้ว",user_role:c.user_role,avatar_url:c.avatar_url||null};if(canSeePrivate&&c.linked_order_id)item.order={id:c.linked_order_id,order_no:c.linked_order_no,game_name:c.linked_game_name,package_name:c.linked_package_name,order_status:c.linked_order_status,payment_status:c.linked_payment_status,total_satang:c.linked_total_satang};return item;});
       return json({success:true,can_see_private_orders:canSeePrivate,comments});
     }
