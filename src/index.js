@@ -7,6 +7,56 @@ const PASSWORD_ITERATIONS = 100000;
 const MAX_SLIP_BYTES = 5 * 1024 * 1024;
 const MAX_ANNOUNCEMENT_FILE_BYTES = 20 * 1024 * 1024;
 const PAYMENT_BANK_CODES = new Set(["BBL","KTB","BAY","KBANK","KKP","CIMBT","TISCO","TTB","SCB","BAAC","UOB","GSB","GHB","IBANK","SME","EXIM","LH","THAICREDIT","BOCT","MEGA","ICBCT","SCBT","SMTB","IOB","BNP","BOFA","JPMC","CITI","RHB","DB","HSBC","MIZUHO","OCBC","SMBC"]);
+const COOKIE_CONSENT_DEFAULTS = Object.freeze({
+  enabled:true,
+  title:"เราใช้คุกกี้ (Cookies)",
+  description:"เพื่อประสบการณ์การใช้งานที่ดีขึ้น เช่น จดจำการเข้าสู่ระบบ วิเคราะห์การใช้งาน และปรับเนื้อหาให้เหมาะกับคุณ",
+  info_text:"คุณสามารถตั้งค่าการใช้คุกกี้ได้ในภายหลัง",
+  settings_title:"ตั้งค่าคุกกี้",
+  settings_description:"เลือกประเภทคุกกี้ที่อนุญาตให้เว็บไซต์ใช้ได้ คุณสามารถเปลี่ยนการตั้งค่าได้ทุกเมื่อ",
+  necessary_title:"คุกกี้ที่จำเป็น",
+  necessary_description:"จำเป็นต่อการเข้าสู่ระบบ ความปลอดภัย และการทำงานพื้นฐานของเว็บไซต์ ไม่สามารถปิดได้",
+  preferences_title:"คุกกี้เพื่อการตั้งค่า",
+  preferences_description:"ช่วยจดจำภาษาและตัวเลือกที่คุณกำหนด เพื่อให้ใช้งานได้สะดวกขึ้น",
+  analytics_title:"คุกกี้วิเคราะห์การใช้งาน",
+  analytics_description:"ช่วยให้ร้านเข้าใจภาพรวมการใช้งานและปรับปรุงเว็บไซต์ โดยใช้ข้อมูลเชิงสถิติ",
+  marketing_title:"คุกกี้การตลาด",
+  marketing_description:"ใช้เพื่อวัดผลแคมเปญและแสดงเนื้อหาประชาสัมพันธ์ที่เกี่ยวข้อง",
+  preferences_enabled:true,
+  analytics_enabled:true,
+  marketing_enabled:true,
+  accept_label:"ยอมรับทั้งหมด",
+  settings_label:"ตั้งค่าคุกกี้",
+  save_label:"บันทึกการตั้งค่า",
+  reject_label:"ปฏิเสธคุกกี้เสริม",
+  show_close:true,
+  show_reject:true,
+  illustration_enabled:true,
+  illustration_url:"",
+  policy_url:"/privacy",
+  panel_color:"#f7f4ff",
+  accent_color:"#b995f2",
+  title_color:"#35294f",
+  text_color:"#635a73",
+  primary_color:"#793bd8",
+  overlay_color:"#211a36",
+  overlay_opacity:62,
+  panel_radius:32,
+  dialog_width:1260
+});
+async function getCookieConsentSettings(env){
+  const rows=await env.DB.prepare("SELECT key,value FROM site_settings WHERE key LIKE 'cookie_%'").all();
+  const stored=Object.fromEntries((rows.results||[]).map(row=>[row.key,row.value]));
+  const output={version:Math.max(1,Number(stored.cookie_version)||1)};
+  for(const [key,fallback] of Object.entries(COOKIE_CONSENT_DEFAULTS)){
+    const raw=stored["cookie_"+key];
+    if(raw===undefined){output[key]=fallback;continue;}
+    if(typeof fallback==="boolean")output[key]=raw==="1"||raw==="true";
+    else if(typeof fallback==="number")output[key]=Number.isFinite(Number(raw))?Number(raw):fallback;
+    else output[key]=String(raw);
+  }
+  return output;
+}
 const ADMIN_PERMISSION_KEYS = new Set(["dashboard.view","orders.view","orders.view_sensitive","orders.review_payment","orders.fulfill","orders.fulfill_24term","orders.delete","orders.refund","orders.sync_24term","games.view","games.create","games.edit","games.delete","games.packages.view","games.packages.manage","games.fields.view","games.fields.manage","games.import_24term","pages.view","pages.edit","settings.view","settings.edit","settings.brand","website.settings.view","website.settings.edit","posts.view","posts.manage","posts.moderate","posts.orders.view","members.view","members.restrict","members.credit","appeals.view","appeals.review","wallet.view","wallet.review","wallet.delete","agents.view","agents.manage","banners.view","banners.create","banners.edit","banners.delete","announcements.view","announcements.create","announcements.edit","announcements.delete","announcements.attachments","assets.upload","notifications.view","notifications.send","notifications.campaigns","notifications.campaigns_delete","reports.view"]);
 function parseAdminPermissions(value) {
   try {
@@ -74,6 +124,8 @@ function adminApiPermission(path,method) {
   if(path==="/api/admin/settings"&&method==="PUT")return "settings.edit";
   if(path==="/api/admin/website-settings"&&method==="GET")return "website.settings.view";
   if(path==="/api/admin/website-settings"&&method==="PUT")return "website.settings.edit";
+  if(path==="/api/admin/cookie-settings"&&method==="GET")return "website.settings.view";
+  if(path==="/api/admin/cookie-settings"&&method==="PUT")return "website.settings.edit";
   if(path==="/api/admin/posts"&&method==="GET")return "posts.view";
   if(path==="/api/admin/posts"&&method==="POST")return "posts.manage";
   if(path.startsWith("/api/admin/posts/orders/")&&method==="GET")return "posts.orders.view";
@@ -1225,7 +1277,7 @@ async function api(request, env, ctx) {
   }
 
   if (path === "/api/healthz" && method === "GET") return json({success:true, service:"creamyu"});
-  if (path === "/api/config" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env)),google_client_id:env.GOOGLE_CLIENT_ID || "",facebook_app_id:env.FACEBOOK_APP_ID||"",line_liff_id:env.LINE_LIFF_ID||"",oauth_providers:Object.fromEntries(providerStatus(env).map(p=>[p.id,p.available]))});
+  if (path === "/api/config" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env)),google_client_id:env.GOOGLE_CLIENT_ID || "",facebook_app_id:env.FACEBOOK_APP_ID||"",line_liff_id:env.LINE_LIFF_ID||"",oauth_providers:Object.fromEntries(providerStatus(env).map(p=>[p.id,p.available])),cookie_consent:await getCookieConsentSettings(env)});
   if (path === "/api/auth/me" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env))});
   if (path === "/api/public-settings" && method === "GET") {
     const rows=await env.DB.prepare("SELECT key,value FROM site_settings WHERE key IN ('store_contact_url','promptpay_id','promptpay_qr_url','bank_code','bank_name','bank_account_number','bank_account_name','truemoney_phone','truemoney_account_name','truemoney_qr_url','brand_icon_url','hero_image_url','hero_primary_button_bg','hero_primary_button_text','hero_secondary_button_bg','hero_secondary_button_text','hero_bg_overlay_color','hero_bg_overlay_opacity','hero_bg_zoom','hero_bg_position','hero_title_color','hero_copy_color','hero_title_size','hero_copy_size','hero_button_scale','hero_title_weight','hero_copy_weight','hero_button_weight','hero_primary_button_opacity','hero_secondary_button_opacity')").all();
@@ -2663,6 +2715,52 @@ if(path==="/api/admin/management"&&method==="GET"){
     }
 
 
+    if(path==="/api/admin/cookie-settings"&&method==="GET"){
+      return json({success:true,settings:await getCookieConsentSettings(env)});
+    }
+    if(path==="/api/admin/cookie-settings"&&method==="PUT"){
+      const admin=await adminRequired(request,env);
+      const body=await readJson(request),current=await getCookieConsentSettings(env);
+      const textFields={
+        title:120,description:700,info_text:220,settings_title:100,settings_description:500,
+        necessary_title:100,necessary_description:320,preferences_title:100,preferences_description:320,
+        analytics_title:100,analytics_description:320,marketing_title:100,marketing_description:320,
+        accept_label:48,settings_label:48,save_label:48,reject_label:48
+      };
+      const booleanFields=["enabled","preferences_enabled","analytics_enabled","marketing_enabled","show_close","show_reject","illustration_enabled"];
+      const colorFields=["panel_color","accent_color","title_color","text_color","primary_color","overlay_color"];
+      const output={};
+      for(const [key,max] of Object.entries(textFields)){
+        output[key]=String(body[key]===undefined?(current[key]??COOKIE_CONSENT_DEFAULTS[key]):body[key]).trim().slice(0,max);
+        if(!output[key])throw new HttpError("กรุณากรอก"+key+"ให้ครบ");
+      }
+      for(const key of booleanFields)output[key]=body[key]===undefined?!!current[key]:body[key]===true||body[key]==="true"||body[key]===1||body[key]==="1";
+      for(const key of colorFields){
+        const value=String(body[key]===undefined?(current[key]??COOKIE_CONSENT_DEFAULTS[key]):body[key]).trim();
+        if(!/^#[0-9a-f]{6}$/i.test(value))throw new HttpError("รหัสสี Cookies ไม่ถูกต้อง");
+        output[key]=value.toLowerCase();
+      }
+      const bounded=(key,fallback,min,max)=>{
+        const raw=body[key]===undefined?(current[key]??fallback):body[key],value=Number(raw);
+        if(!Number.isFinite(value))throw new HttpError("ค่าการแสดงผล Cookies ไม่ถูกต้อง");
+        return Math.round(Math.max(min,Math.min(max,value)));
+      };
+      output.overlay_opacity=bounded("overlay_opacity",62,25,90);
+      output.panel_radius=bounded("panel_radius",32,16,48);
+      output.dialog_width=bounded("dialog_width",1260,760,1440);
+      const illustrationUrl=String(body.illustration_url===undefined?(current.illustration_url||""):body.illustration_url).trim().slice(0,120);
+      if(illustrationUrl&&!/^\/media\/[0-9a-f-]{36}$/i.test(illustrationUrl))throw new HttpError("กรุณาใช้ภาพที่อัปโหลดผ่านระบบ CREAMYU");
+      output.illustration_url=illustrationUrl;
+      const policyUrl=String(body.policy_url===undefined?(current.policy_url||"/privacy"):body.policy_url).trim().slice(0,400);
+      if(policyUrl&&!(/^https:\/\//i.test(policyUrl)||(/^\/(?!\/)/.test(policyUrl))))throw new HttpError("ลิงก์นโยบายต้องเป็น HTTPS หรือเส้นทางภายในเว็บไซต์");
+      output.policy_url=policyUrl;
+      const nextVersion=Math.max(1,Number(current.version)||1)+1;
+      const entries=Object.entries(output).map(([key,value])=>["cookie_"+key,String(value)]);
+      entries.push(["cookie_version",String(nextVersion)]);
+      await env.DB.batch(entries.map(([key,value])=>env.DB.prepare("INSERT INTO site_settings(key,value,updated_by,updated_at) VALUES(?,?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(key,value,admin.id)));
+      await audit(env,admin.id,"cookie.settings.update","settings","cookie_consent",{version:nextVersion,enabled:output.enabled});
+      return json({success:true,version:nextVersion,settings:Object.assign(output,{version:nextVersion})});
+    }
     if(path==="/api/admin/website-settings"&&method==="GET"){
       const rows=await env.DB.prepare("SELECT key,value FROM site_settings WHERE key IN ('brand_icon_url','hero_image_url','hero_primary_button_bg','hero_primary_button_text','hero_secondary_button_bg','hero_secondary_button_text','hero_bg_overlay_color','hero_bg_overlay_opacity','hero_bg_zoom','hero_bg_position','hero_title_color','hero_copy_color','hero_title_size','hero_copy_size','hero_button_scale','hero_title_weight','hero_copy_weight','hero_button_weight','hero_primary_button_opacity','hero_secondary_button_opacity')").all();
       const values=Object.fromEntries((rows.results||[]).map(x=>[x.key,x.value]));
