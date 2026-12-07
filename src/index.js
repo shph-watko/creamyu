@@ -2719,7 +2719,6 @@ if(path==="/api/admin/management"&&method==="GET"){
       return json({success:true,settings:await getCookieConsentSettings(env)});
     }
     if(path==="/api/admin/cookie-settings"&&method==="PUT"){
-      const admin=await adminRequired(request,env);
       const body=await readJson(request),current=await getCookieConsentSettings(env);
       const textFields={
         title:120,description:700,info_text:220,settings_title:100,settings_description:500,
