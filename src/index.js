@@ -2083,7 +2083,19 @@ async function api(request, env, ctx) {
     return json({success:true,url:"/media/"+id},201);
   }
   const postParts=path.split("/");
-  const requestedPostId=postParts[1]===""&&postParts[2]==="api"&&postParts[3]==="posts"?decodeURIComponent(postParts[4]||""):"";
+  const requestedPostId=postParts[0]===""&&postParts[1]==="api"&&postParts[2]==="posts"?decodeURIComponent(postParts[3]||""):"";
+  if(requestedPostId&&postParts.length===4&&method==="GET"&&requestedPostId!=="upload"&&requestedPostId!=="my-orders"){
+    const viewer=await currentUser(request,env),pid=requestedPostId;
+    const row=await env.DB.prepare("SELECT p.id,p.content,p.author_name_snapshot,p.is_pinned,p.created_at,p.updated_at,u.role AS author_role,(SELECT ca.avatar_url FROM connected_accounts ca WHERE ca.user_id=u.id AND ca.avatar_url IS NOT NULL AND ca.avatar_url<>'' ORDER BY CASE WHEN ca.provider='google' THEN 0 ELSE 1 END,ca.updated_at DESC LIMIT 1) AS author_avatar_url,(SELECT COUNT(*) FROM post_comments c WHERE c.post_id=p.id) AS comments_count FROM posts p LEFT JOIN users u ON u.id=p.author_id WHERE p.id=? AND p.is_archived=0").bind(pid).first();
+    if(!row)throw new HttpError("ไม่พบโพสต์นี้",404);
+    const [media,reactions,mine]=await Promise.all([
+      env.DB.prepare("SELECT id,image_url,sort_order FROM post_media WHERE post_id=? ORDER BY sort_order,id").bind(pid).all(),
+      env.DB.prepare("SELECT reaction_type,COUNT(*) AS total FROM post_reactions WHERE post_id=? GROUP BY reaction_type").bind(pid).all(),
+      viewer?env.DB.prepare("SELECT reaction_type FROM post_reactions WHERE post_id=? AND user_id=?").bind(pid,viewer.id).first():Promise.resolve(null)
+    ]);
+    const counts={};for(const r of reactions.results||[])counts[r.reaction_type]=Number(r.total||0);
+    return json({success:true,post:{...row,is_pinned:!!row.is_pinned,images:(media.results||[]).map(m=>({id:m.id,url:m.image_url})),reaction_counts:counts,viewer_reaction:mine?.reaction_type||null}});
+  }
   if(requestedPostId&&postParts.length===5&&postParts[4]==="comments"&&method==="GET"){
     const viewer=await currentUser(request,env),pid=requestedPostId;
     const post=await env.DB.prepare("SELECT id FROM posts WHERE id=? AND is_archived=0").bind(pid).first();
