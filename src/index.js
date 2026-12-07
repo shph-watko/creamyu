@@ -1836,7 +1836,7 @@ async function api(request, env, ctx) {
   }
   const game = path.match(/^\/api\/games\/([^/]+)$/);
   if (game && method === "GET") {
-    const g = await env.DB.prepare("SELECT id,slug,name,description,image_url,is_featured,is_active,player_id_enabled,card_style,card_image_fit,card_image_ratio,card_image_position,card_radius,card_image_radius FROM games WHERE id=? AND is_active=1").bind(decodeURIComponent(game[1])).first();
+    const g = await env.DB.prepare("SELECT id,slug,name,description,package_description,image_url,is_featured,is_active,player_id_enabled,card_style,card_image_fit,card_image_ratio,card_image_position,card_radius,card_image_radius FROM games WHERE id=? AND is_active=1").bind(decodeURIComponent(game[1])).first();
     if (!g) throw new HttpError("ไม่พบเกมที่เลือก",404);
     const viewer = await currentUser(request,env);
     const isAgent = isActiveAgent(viewer);
@@ -2312,8 +2312,8 @@ if(path==="/api/admin/management"&&method==="GET"){
       const cardRadius=[12,16,20,24,28].includes(Number(b.card_radius))?Number(b.card_radius):20;
       const imageRadius=[8,12,16,20].includes(Number(b.card_image_radius))?Number(b.card_image_radius):15;
       const gid=randomId();
-      await env.DB.prepare("INSERT INTO games(id,slug,name,description,image_url,is_featured,is_active,card_style,card_image_fit,card_image_ratio,card_image_position,card_radius,card_image_radius) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
-        .bind(gid,slug,name,String(b.description||"").slice(0,300),String(b.image_url||"").slice(0,500),b.is_featured?1:0,b.is_active===false?0:1,cardStyle,imageFit,imageRatio,imagePosition,cardRadius,imageRadius).run();
+      await env.DB.prepare("INSERT INTO games(id,slug,name,description,package_description,image_url,is_featured,is_active,card_style,card_image_fit,card_image_ratio,card_image_position,card_radius,card_image_radius) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(gid,slug,name,String(b.description||"").slice(0,300),String(b.package_description||"เลือกประเทศ / เซิร์ฟเวอร์ แล้วเลือกแพ็กเกจที่ต้องการเติม").trim().slice(0,300)||"เลือกประเทศ / เซิร์ฟเวอร์ แล้วเลือกแพ็กเกจที่ต้องการเติม",String(b.image_url||"").slice(0,500),b.is_featured?1:0,b.is_active===false?0:1,cardStyle,imageFit,imageRatio,imagePosition,cardRadius,imageRadius).run();
       await env.DB.prepare("INSERT INTO game_countries(id,game_id,country_code,name,sort_order,active) VALUES(?,?,'TH','ประเทศไทย',0,1)").bind(randomId(),gid).run();
       await audit(env,admin.id,"game.create","game",gid,{card_style:cardStyle,image_fit:imageFit,image_ratio:imageRatio});
       return json({success:true,id:gid},201);
@@ -2336,8 +2336,8 @@ if(path==="/api/admin/management"&&method==="GET"){
       const imagePosition=["center","top","bottom","left","right"].includes(positionValue)?positionValue:"center";
       const cardRadius=[12,16,20,24,28].includes(Number(radiusValue))?Number(radiusValue):20;
       const imageRadius=[8,12,16,20].includes(Number(imageRadiusValue))?Number(imageRadiusValue):15;
-      await env.DB.prepare("UPDATE games SET slug=?,name=?,description=?,image_url=?,is_featured=?,is_active=?,card_style=?,card_image_fit=?,card_image_ratio=?,card_image_position=?,card_radius=?,card_image_radius=?,updated_at=datetime('now') WHERE id=?")
-        .bind(slug,name,String(b.description||"").slice(0,300),String(b.image_url||"").slice(0,500),b.is_featured?1:0,b.is_active===false?0:1,cardStyle,imageFit,imageRatio,imagePosition,cardRadius,imageRadius,gid).run();
+      await env.DB.prepare("UPDATE games SET slug=?,name=?,description=?,package_description=?,image_url=?,is_featured=?,is_active=?,card_style=?,card_image_fit=?,card_image_ratio=?,card_image_position=?,card_radius=?,card_image_radius=?,updated_at=datetime('now') WHERE id=?")
+        .bind(slug,name,String(b.description||"").slice(0,300),String(b.package_description||"เลือกประเทศ / เซิร์ฟเวอร์ แล้วเลือกแพ็กเกจที่ต้องการเติม").trim().slice(0,300)||"เลือกประเทศ / เซิร์ฟเวอร์ แล้วเลือกแพ็กเกจที่ต้องการเติม",String(b.image_url||"").slice(0,500),b.is_featured?1:0,b.is_active===false?0:1,cardStyle,imageFit,imageRatio,imagePosition,cardRadius,imageRadius,gid).run();
       await audit(env,admin.id,"game.update","game",gid,{card_style:cardStyle,image_fit:imageFit,image_ratio:imageRatio});
       return json({success:true});
     }
