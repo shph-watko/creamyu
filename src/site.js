@@ -214,7 +214,9 @@ img,video,iframe,canvas{max-width:100%}
 .post-comments-heading{font-size:16px;font-weight:700;margin:0 0 12px;color:var(--ink)}
 .post-reaction-picker{display:none;gap:5px;align-items:center;position:absolute;z-index:4;left:0;bottom:calc(100% + 7px);padding:7px 9px;background:#fff;border:1px solid #eadde6;border-radius:999px;box-shadow:0 8px 28px rgba(40,25,38,.16)}
 .post-reaction-picker button{border:0;background:transparent;padding:4px;font-size:21px;border-radius:50%}
-.post-reaction-picker button:hover{background:#f6edf2;transform:scale(1.15)}
+.post-reaction-picker button:hover,.post-reaction-picker button.is-selected{background:#f6edf2;transform:scale(1.28)}
+.post-reaction-picker button.is-selected{filter:drop-shadow(0 2px 4px rgba(181,111,149,.28))}
+.post-reaction-wrap .post-action-button{touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .post-reaction-summary{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:11px;margin:7px 0}
 .post-comments{margin-top:13px}
 .post-comment{display:flex;gap:9px;margin:12px 0;min-width:0}
@@ -1932,7 +1934,7 @@ const POST_REACTION_TYPES=[
  {id:"sad",symbol:"😢",label:"เศร้า"},
  {id:"angry",symbol:"😡",label:"โกรธ"}
 ];
-let postReactionPressTimer=null,postReactionLongPressTarget="",postReactionLongPressAt=0,postEditorState=null,postReturnUrl="";
+let postReactionPressTimer=null,postReactionLongPressTarget="",postReactionLongPressAt=0,postReactionGesture=null,postReactionSuppressClickTarget="",postReactionSuppressClickAt=0,postEditorState=null,postReturnUrl="";
 function postDate(value){
  if(!value)return "เมื่อสักครู่";
  const raw=String(value).trim();
@@ -1949,30 +1951,85 @@ function postImageGrid(images){
  return '<div class="post-image-grid '+(list.length===1?'single':'')+'">'+list.map(url=>'<img src="'+esc(url)+'" alt="รูปภาพในโพสต์" loading="lazy">').join('')+'</div>';
 }
 function postReactionPicker(kind,id,postId){
- return '<div class="post-reaction-picker" id="post-reaction-picker-'+kind+'-'+id+'">'+POST_REACTION_TYPES.map(r=>'<button type="button" title="'+r.label+'" aria-label="'+r.label+'" onclick="selectPostReaction(&quot;'+kind+'&quot;,&quot;'+esc(postId)+'&quot;,&quot;'+esc(id)+'&quot;,&quot;'+r.id+'&quot;)">'+r.symbol+'</button>').join('')+'</div>';
+ return '<div class="post-reaction-picker" id="post-reaction-picker-'+kind+'-'+id+'">'+POST_REACTION_TYPES.map(r=>'<button type="button" data-reaction="'+r.id+'" title="'+r.label+'" aria-label="'+r.label+'" onclick="selectPostReaction(&quot;'+kind+'&quot;,&quot;'+esc(postId)+'&quot;,&quot;'+esc(id)+'&quot;,&quot;'+r.id+'&quot;)">'+r.symbol+'</button>').join('')+'</div>';
 }
 function postReactionAction(kind,id,postId,current){
  const selected=POST_REACTION_TYPES.find(x=>x.id===current);
  const text=selected?selected.symbol+" "+selected.label:"ถูกใจ";
- return '<div class="post-reaction-wrap"><button type="button" class="post-action-button '+(current?'active':'')+'" onpointerdown="startPostReactionHold(&quot;'+kind+'&quot;,&quot;'+esc(id)+'&quot;,&quot;'+esc(postId)+'&quot;)" onpointerleave="cancelPostReactionHold()" onpointercancel="cancelPostReactionHold()" oncontextmenu="return false" onclick="clickPostReaction(&quot;'+kind+'&quot;,&quot;'+esc(id)+'&quot;,&quot;'+esc(postId)+'&quot;)"><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i><span>'+esc(text)+'</span></button>'+postReactionPicker(kind,id,postId)+'</div>';
+ const icon=selected?"":'<i class="fa-regular fa-thumbs-up" aria-hidden="true"></i>';
+ return '<div class="post-reaction-wrap"><button type="button" class="post-action-button '+(current?'active':'')+'" onpointerdown="startPostReactionHold(&quot;'+kind+'&quot;,&quot;'+esc(id)+'&quot;,&quot;'+esc(postId)+'&quot;,event)" oncontextmenu="return false" onclick="clickPostReaction(&quot;'+kind+'&quot;,&quot;'+esc(id)+'&quot;,&quot;'+esc(postId)+'&quot;)">'+icon+'<span>'+esc(text)+'</span></button>'+postReactionPicker(kind,id,postId)+'</div>';
 }
 function cancelPostReactionHold(){
  if(postReactionPressTimer){clearTimeout(postReactionPressTimer);postReactionPressTimer=null}
 }
 function closePostReactionPickers(){
- document.querySelectorAll(".post-reaction-picker").forEach(picker=>picker.style.display="none");
+ document.querySelectorAll(".post-reaction-picker").forEach(picker=>{
+  picker.style.display="none";
+  picker.querySelectorAll("button.is-selected").forEach(button=>button.classList.remove("is-selected"));
+ });
+}
+function reactionAtPointer(picker,event){
+ if(!picker)return null;
+ const buttons=Array.from(picker.querySelectorAll("button[data-reaction]"));
+ if(!buttons.length)return null;
+ const direct=document.elementFromPoint(event.clientX,event.clientY)?.closest?.(".post-reaction-picker button[data-reaction]");
+ if(direct&&picker.contains(direct))return direct.dataset.reaction||null;
+ const rect=picker.getBoundingClientRect();
+ const nearY=event.clientY>=rect.top-48&&event.clientY<=rect.bottom+76;
+ if(!nearY||event.clientX<rect.left-6||event.clientX>rect.right+6)return null;
+ const cell=(rect.width||1)/buttons.length;
+ const index=Math.max(0,Math.min(buttons.length-1,Math.floor((event.clientX-rect.left)/cell)));
+ return buttons[index]?.dataset.reaction||null;
 }
 function bindPostReactionDismiss(){
  if(window.__creamyuPostReactionDismissBound)return;
- document.addEventListener("pointerup",event=>{
-  if(event.target&&event.target.closest&&event.target.closest(".post-reaction-picker"))return;
-  cancelPostReactionHold();
+ document.addEventListener("pointerdown",event=>{
+  if(event.target?.closest?.(".post-reaction-wrap,.post-reaction-picker"))return;
   closePostReactionPickers();
-  const target=postReactionLongPressTarget;
-  if(target)setTimeout(()=>{if(postReactionLongPressTarget===target)postReactionLongPressTarget=""},350);
+  postReactionLongPressTarget="";
+  postReactionLongPressAt=0;
+ },true);
+ document.addEventListener("pointermove",event=>{
+  const gesture=postReactionGesture;
+  if(!gesture||gesture.pointerId!==event.pointerId)return;
+  if(!gesture.activated){
+   const dx=event.clientX-gesture.startX,dy=event.clientY-gesture.startY;
+   if(Math.hypot(dx,dy)>14)cancelPostReactionHold();
+   return;
+  }
+  event.preventDefault();
+  const picker=document.getElementById("post-reaction-picker-"+gesture.kind+"-"+gesture.id);
+  if(!picker)return;
+  const selected=reactionAtPointer(picker,event);
+  gesture.selected=selected;
+  picker.querySelectorAll("button[data-reaction]").forEach(button=>button.classList.toggle("is-selected",button.dataset.reaction===selected));
+ },{capture:true,passive:false});
+ document.addEventListener("pointerup",event=>{
+  const gesture=postReactionGesture;
+  if(gesture&&gesture.pointerId===event.pointerId){
+   cancelPostReactionHold();
+   postReactionGesture=null;
+   if(gesture.activated){
+    event.preventDefault();
+    event.stopPropagation();
+    postReactionSuppressClickTarget=gesture.kind+":"+gesture.id;
+    postReactionSuppressClickAt=Date.now();
+    const reaction=gesture.selected;
+    closePostReactionPickers();
+    postReactionLongPressTarget="";
+    postReactionLongPressAt=0;
+    if(reaction)selectPostReaction(gesture.kind,gesture.postId,gesture.id,reaction);
+    return;
+   }
+   postReactionLongPressTarget="";
+   postReactionLongPressAt=0;
+  }
+  if(event.target?.closest?.(".post-reaction-picker"))return;
+  closePostReactionPickers();
  },true);
  document.addEventListener("pointercancel",()=>{
   cancelPostReactionHold();
+  postReactionGesture=null;
   closePostReactionPickers();
   postReactionLongPressTarget="";
   postReactionLongPressAt=0;
@@ -1980,11 +2037,23 @@ function bindPostReactionDismiss(){
  window.__creamyuPostReactionDismissBound=true;
 }
 bindPostReactionDismiss();
-function startPostReactionHold(kind,id,postId){
+function startPostReactionHold(kind,id,postId,event){
  cancelPostReactionHold();
+ closePostReactionPickers();
  postReactionLongPressTarget="";
  postReactionLongPressAt=0;
+ postReactionGesture={
+  kind,id,postId,
+  pointerId:Number.isFinite(event?.pointerId)?event.pointerId:-1,
+  startX:Number(event?.clientX||0),
+  startY:Number(event?.clientY||0),
+  activated:false,
+  selected:null
+ };
  postReactionPressTimer=setTimeout(()=>{
+  const gesture=postReactionGesture;
+  if(!gesture||gesture.kind!==kind||gesture.id!==id)return;
+  gesture.activated=true;
   postReactionLongPressTarget=kind+":"+id;
   postReactionLongPressAt=Date.now();
   const picker=document.getElementById("post-reaction-picker-"+kind+"-"+id);
@@ -1992,7 +2061,12 @@ function startPostReactionHold(kind,id,postId){
  },480);
 }
 function clickPostReaction(kind,id,postId){
- if(postReactionLongPressTarget===kind+":"+id&&Date.now()-postReactionLongPressAt<1200){
+ const key=kind+":"+id;
+ if(postReactionSuppressClickTarget===key&&Date.now()-postReactionSuppressClickAt<1200){
+  postReactionSuppressClickTarget="";
+  return;
+ }
+ if(postReactionLongPressTarget===key&&Date.now()-postReactionLongPressAt<1200){
   postReactionLongPressTarget="";
   postReactionLongPressAt=0;
   return;
@@ -2008,7 +2082,10 @@ async function selectPostReaction(kind,postId,id,reaction){
  if(!state.user){notify("กรุณาเข้าสู่ระบบก่อนกดรีแอ็กชัน");go("signin");return}
  try{
   await api(kind==="post"?"/api/posts/"+encodeURIComponent(postId)+"/reactions":"/api/posts/"+encodeURIComponent(postId)+"/comments/"+encodeURIComponent(id)+"/reactions",{method:"POST",body:JSON.stringify({reaction_type:reaction})});
-  if(kind==="post"){await loadPublicPosts()}else await loadPostComments(postId);
+  if(kind==="post"){
+   if(document.getElementById("single-post-content"))await showPostPage(postId);
+   else await loadPublicPosts();
+  }else await loadPostComments(postId);
  }catch(error){notify(error.message||"ไม่สามารถบันทึกรีแอ็กชันได้")}
 }
 function postReactionSummary(counts){
