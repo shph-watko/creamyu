@@ -685,8 +685,8 @@ function satang(v) {
   if (!Number.isInteger(n) || n < 0 || n > 100000000) throw new HttpError("กรุณาตรวจสอบราคาสินค้า");
   return n;
 }
-async function issueRefund(env, orderId) {
-  const order=await env.DB.prepare("SELECT id,user_id,total_satang FROM orders WHERE id=? AND payment_status='approved' AND fulfillment_status='failed'").bind(orderId).first();
+async function issueRefund(env, orderId, ctx) {
+  const order=await env.DB.prepare("SELECT id,user_id,total_satang,order_no FROM orders WHERE id=? AND payment_status='approved' AND fulfillment_status='failed'").bind(orderId).first();
   if(!order) return {refunded:false,amount_satang:0};
   const reference="refund:"+orderId;
   const results=await env.DB.batch([
@@ -696,12 +696,11 @@ async function issueRefund(env, orderId) {
       .bind(reference,order.user_id)
   ]);
   if(results[0].meta.changes){
-    await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)")
-      .bind(randomId(),"order_refund","คืนเครดิตจากออเดอร์ที่เติมไม่สำเร็จ","เลขออเดอร์ "+orderId+" · คืน "+(order.total_satang/100).toFixed(2)+" บาท","order",orderId).run();
+    await createAdminAlert(env,ctx,{type:"order_refund",title:"คืนเครดิตจากออเดอร์ที่เติมไม่สำเร็จ",message:"เลขออเดอร์ "+order.order_no+" · คืน "+(order.total_satang/100).toFixed(2)+" บาท",entity_type:"order",entity_id:orderId,link_url:"/admin"});
   }
   return {refunded:!!results[0].meta.changes,amount_satang:results[0].meta.changes?order.total_satang:0};
 }
-async function submit24TermOrder(env, orderId) {
+async function submit24TermOrder(env, orderId, ctx) {
   if(!env["TERM24_API_KEY"]) return {submitted:false,reason:"not_configured"};
   const order=await env.DB.prepare("SELECT o.*,p.provider_product_code,p.provider_package_id FROM orders o JOIN packages p ON p.id=o.package_id WHERE o.id=?").bind(orderId).first();
   if(!order || order.payment_status!=="approved" || order.provider!=="24term") return {submitted:false};
@@ -729,13 +728,13 @@ async function submit24TermOrder(env, orderId) {
     const done=status==="success"||status==="completed",failed=status==="canceled"||status==="cancelled"||status==="failed";
     await env.DB.prepare("UPDATE orders SET provider_order_id=?,fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note='ตรวจพบเลขอ้างอิงเดิมจาก 24Term',updated_at=datetime('now') WHERE id=?")
       .bind(providerId?String(providerId):null,done?"completed":failed?"failed":"processing",done?"completed":failed?"failed":"processing",done?"completed":"",orderId).run();
-    const refund=failed?await issueRefund(env,orderId):null;
+    const refund=failed?await issueRefund(env,orderId,ctx):null;
     return {submitted:!failed,duplicate_reference:true,provider_order_id:providerId,refund:!!refund?.refunded};
   }
   const rejected=["TOPUP_REJECTED","PRODUCT_NOT_FOUND","PACKAGE_NOT_FOUND","VALIDATION_ERROR","PROVIDER_NOT_SUPPORTED","INSUFFICIENT_BALANCE","DEBIT_FAILED"];
   if(rejected.includes(String(result.code||""))){
     await env.DB.prepare("UPDATE orders SET fulfillment_status='failed',order_status='failed',admin_note=?,updated_at=datetime('now') WHERE id=?").bind("24Term rejected: "+String(result.code),orderId).run();
-    const refund=await issueRefund(env,orderId);
+    const refund=await issueRefund(env,orderId,ctx);
     return {submitted:false,reason:String(result.code),refund:!!refund.refunded};
   }
   await env.DB.prepare("UPDATE orders SET fulfillment_status='unknown',admin_note='24Term ตอบกลับไม่ชัดเจน กรุณาตรวจสอบก่อนส่งซ้ำ',updated_at=datetime('now') WHERE id=?").bind(orderId).run();
@@ -1149,6 +1148,50 @@ async function createUserNotification(env,userId,values,ctx,channels){
  if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(task);else await task;return id;
 }
 
+
+async function dispatchAdminAlert(env,alert){
+ const exclude=String(alert.exclude_user_id||"")||null;
+ const [adminRows,pushRows]=await Promise.all([
+  env.DB.prepare("SELECT id,email FROM users WHERE role='admin' AND email IS NOT NULL AND email<>'' AND email_verified_at IS NOT NULL AND (? IS NULL OR id<>?) ORDER BY is_owner DESC,id").bind(exclude,exclude).all(),
+  env.DB.prepare("SELECT ps.id,ps.endpoint,ps.p256dh,ps.auth FROM push_subscriptions ps JOIN users u ON u.id=ps.user_id WHERE u.role='admin' AND (? IS NULL OR u.id<>?) ORDER BY ps.updated_at DESC").bind(exclude,exclude).all()
+ ]);
+ const link=String(alert.link_url||"/admin"),body=String(alert.message||"").replace(/\s+/g," ").trim();
+ const payload={
+  title:String(alert.title||"แจ้งเตือนจาก CREAMYU"),
+  body:Array.from(body).slice(0,240).join(""),
+  icon:"https://creamyu.mywebapp.website/app-icons/creamyu-192.jpg?v=4",
+  badge:"https://creamyu.mywebapp.website/app-icons/creamyu-notification-badge.png?v=1",
+  tag:"creamyu-admin-"+String(alert.id||randomId()),
+  data:{url:link}
+ };
+ const subscriptions=pushRows.results||[];
+ for(let i=0;i<subscriptions.length;i+=8){
+  await Promise.all(subscriptions.slice(i,i+8).map(async sub=>{
+   try{
+    const response=await sendWebPush(sub,payload,env);
+    if(response.status===404||response.status===410)await env.DB.prepare("DELETE FROM push_subscriptions WHERE id=?").bind(sub.id).run();
+    else if(!response.ok)console.error("creamyu_admin_push_delivery_failed",response.status);
+   }catch(error){console.error("creamyu_admin_push_delivery_failed",error&&error.message?error.message:"unknown");}
+  }));
+ }
+ const recipients=adminRows.results||[],emailNotice={title:payload.title,message:String(alert.message||""),image_url:alert.image_url||null,link_url:link,category:"admin_alert"},html=emailHtml(emailNotice),textBody=payload.title+"\n\n"+String(alert.message||"")+"\n\nเปิดระบบหลังบ้าน CREAMYU: "+new URL(link,"https://creamyu.mywebapp.website").href;
+ for(let i=0;i<recipients.length;i+=5){
+  await Promise.all(recipients.slice(i,i+5).map(async admin=>{
+   try{await sendGmailHtml(env,admin.email,"CREAMYU: "+payload.title,html,textBody);}
+   catch(error){console.error("creamyu_admin_email_delivery_failed",error&&error.message?error.message:"unknown");}
+  }));
+ }
+}
+async function createAdminAlert(env,ctx,values){
+ const v=values||{},id=randomId(),title=String(v.title||"แจ้งเตือนจาก CREAMYU").slice(0,160),message=String(v.message||"").slice(0,3000);
+ await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)")
+  .bind(id,String(v.type||"system").slice(0,60),title,message,v.entity_type||null,v.entity_id||null).run();
+ const alert={id,title,message,link_url:v.link_url||"/admin",image_url:v.image_url||null,exclude_user_id:v.exclude_user_id||null};
+ const task=dispatchAdminAlert(env,alert).catch(error=>console.error("creamyu_admin_alert_dispatch_failed",error&&error.message?error.message:"unknown"));
+ if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(task);else await task;
+ return id;
+}
+
 const NOTIFICATION_BADGE_PNG_BASE64 = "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";
 const SW_SOURCE = "const CACHE_NAME=\"creamyu-shell-v6\";\nself.addEventListener(\"install\",event=>{self.skipWaiting();event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll([\"/\",\"/manifest.webmanifest\",\"/app-icons/creamyu-192.jpg?v=4\",\"/app-icons/creamyu-notification-badge.png?v=1\"]).catch(()=>{})));});\nself.addEventListener(\"activate\",event=>{event.waitUntil((async()=>{const keys=await caches.keys();await Promise.all(keys.filter(key=>key!==CACHE_NAME).map(key=>caches.delete(key)));await self.clients.claim();})());});\nself.addEventListener(\"fetch\",event=>{if(event.request.method!==\"GET\"||event.request.mode!==\"navigate\")return;event.respondWith(fetch(event.request).catch(async()=>await caches.match(\"/\")||Response.error()));});\nself.addEventListener(\"push\",event=>{let data={};try{data=event.data?event.data.json():{};}catch(error){data={body:event.data?event.data.text():\"\"};}const options={body:data.body||\"มีการแจ้งเตือนใหม่จาก CREAMYU\",icon:data.icon||\"/app-icons/creamyu-192.jpg?v=4\",badge:data.badge||\"/app-icons/creamyu-notification-badge.png?v=1\",image:data.image||undefined,tag:data.tag||\"creamyu-notification\",data:data.data||{url:\"/\"},renotify:false};event.waitUntil(self.registration.showNotification(data.title||\"CREAMYU\",options));});\nself.addEventListener(\"notificationclick\",event=>{event.notification.close();const path=event.notification.data&&event.notification.data.url||\"/\",target=new URL(path,self.location.origin).href;event.waitUntil(self.clients.matchAll({type:\"window\",includeUncontrolled:true}).then(clients=>{for(const client of clients){if(client.url.startsWith(self.location.origin)){client.navigate(target);return client.focus();}}return self.clients.openWindow(target);}));});";
 async function api(request, env, ctx) {
@@ -1271,7 +1314,7 @@ async function api(request, env, ctx) {
       if(String(error&&error.message||"").includes("UNIQUE"))throw new HttpError("บัญชีนี้ส่งคำร้องโต้แย้งไปแล้ว ไม่สามารถส่งซ้ำได้");
       throw error;
     }
-    await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)").bind(randomId(),"ban_appeal","มีคำร้องโต้แย้งปลดแบนบัญชีใหม่","ผู้ใช้ "+user.username+" ส่งคำร้องโต้แย้งปลดแบน","ban_appeal",id).run();
+    await createAdminAlert(env,ctx,{type:"ban_appeal",title:"มีคำร้องโต้แย้งปลดแบนบัญชีใหม่",message:"ผู้ใช้ "+user.username+" ส่งคำร้องโต้แย้งปลดแบน",entity_type:"ban_appeal",entity_id:id,link_url:"/admin"});
     await audit(env,user.id,"ban_appeal.submit","ban_appeal",id,{has_image:!!imageUrl});
     return json({success:true,appeal:{id,status:"pending"}},201);
   }
@@ -1532,6 +1575,7 @@ async function api(request, env, ctx) {
     const terms = await pageData(env,"terms"), privacy = await pageData(env,"privacy");
     try {
       const uid = await createUser(env,{username,email,password,termsVersion:terms ? terms.version : "1.0",privacyVersion:privacy ? privacy.version : "1.0"});
+      await createAdminAlert(env,ctx,{type:"member_registration",title:"มีสมาชิกใหม่สมัครใช้งาน",message:"สมาชิก "+username+" สมัครบัญชี CREAMYU ด้วยชื่อผู้ใช้และรหัสผ่าน",entity_type:"user",entity_id:uid,link_url:"/admin"});
       return json({success:true},201,{"set-cookie":await createSession(request,env,uid)});
     } catch(e) {
       if (String(e.message).includes("UNIQUE")) throw new HttpError("ชื่อผู้ใช้หรืออีเมลนี้ถูกใช้งานแล้ว");
@@ -1582,6 +1626,7 @@ async function api(request, env, ctx) {
         username = base + String(1000 + Math.floor(Math.random()*9000));
       }
       const uid = await createUser(env,{username,email,googleSub:t.sub,termsVersion:terms?.version||"1.0",privacyVersion:privacy?.version||"1.0"});
+      await createAdminAlert(env,ctx,{type:"member_registration",title:"มีสมาชิกใหม่สมัครผ่าน Google",message:"สมาชิก "+username+" สมัครบัญชี CREAMYU ผ่าน Google",entity_type:"user",entity_id:uid,link_url:"/admin"});
       u = await env.DB.prepare("SELECT id,username,email,email_verified_at,role,agent_status,agent_suspended_until,agent_suspension_reason,agent_suspension_image_url,agent_revoked_reason,agent_revoked_image_url,agent_action_at,account_status,suspended_until,restriction_reason,restriction_image_url,restricted_at,created_at FROM users WHERE id=?").bind(uid).first();
     }
     await env.DB.prepare("UPDATE users SET email_verified_at=COALESCE(email_verified_at,datetime('now')) WHERE id=? AND email IS NOT NULL").bind(u.id).run();
@@ -1839,8 +1884,7 @@ async function api(request, env, ctx) {
     const b = await readJson(request);
     const note = String(b.note||"").trim().slice(0,500);
     await env.DB.prepare("UPDATE users SET agent_status='pending',agent_suspended_until=NULL,agent_suspension_reason=NULL,agent_suspension_image_url=NULL,agent_revoked_reason=NULL,agent_revoked_image_url=NULL,agent_action_at=NULL,updated_at=datetime('now') WHERE id=?").bind(u.id).run();
-    await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)")
-      .bind(randomId(),"agent_application","มีคำขอสมัครตัวแทนใหม่","ผู้ใช้ "+u.username+(note?" · "+note:""),"user",u.id).run();
+    await createAdminAlert(env,ctx,{type:"agent_application",title:"มีคำขอสมัครตัวแทนใหม่",message:"ผู้ใช้ "+u.username+(note?" · "+note:""),entity_type:"user",entity_id:u.id,link_url:"/admin"});
     await audit(env,u.id,"agent.apply","user",u.id);
     await createUserNotification(env,u.id,{title:"ได้รับคำขอตัวแทนจำหน่ายแล้ว",message:"คำขอสมัครตัวแทนของคุณถูกส่งเรียบร้อยและกำลังรอแอดมินตรวจสอบ",link_url:"/agent",category:"agent"},ctx,{push:true,email:true});
     return json({success:true,status:"pending"});
@@ -1890,8 +1934,7 @@ async function api(request, env, ctx) {
       await env.ASSETS.put(key,bytes,{httpMetadata:{contentType:mime,cacheControl:"private, no-store"},customMetadata:{depositId,userId:u.id}});
       const result=await env.DB.prepare("UPDATE wallet_deposits SET slip_key=?,slip_sha256=? WHERE id=? AND user_id=? AND slip_key IS NULL AND status='pending_review'").bind(key,fileHash,depositId,u.id).run();
       if(!result.meta.changes){await env.ASSETS.delete(key);throw new HttpError("ไม่สามารถส่งสลิปสำหรับรายการนี้ได้")}
-      await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)")
-        .bind(randomId(),"wallet_deposit","มีรายการเติมเครดิตรอตรวจสอบ","จำนวน "+(deposit.amount_satang/100).toFixed(2)+" บาท","wallet_deposit",depositId).run();
+      await createAdminAlert(env,ctx,{type:"wallet_deposit",title:"มีรายการเติมเครดิตรอตรวจสอบ",message:"ผู้ใช้ "+u.username+" · จำนวน "+(deposit.amount_satang/100).toFixed(2)+" บาท",entity_type:"wallet_deposit",entity_id:depositId,link_url:"/admin"});
       await createUserNotification(env,u.id,{title:"ได้รับสลิปเติมเครดิตแล้ว",message:"รายการเติมเครดิต "+(deposit.amount_satang/100).toFixed(2)+" บาท ได้รับหลักฐานแล้วและกำลังรอการตรวจสอบ",link_url:"/wallet",category:"wallet"},ctx,{push:true,email:true});
       return json({success:true});
     }
@@ -1993,10 +2036,10 @@ async function api(request, env, ctx) {
     if (useWallet && (!results[0].meta.changes || !results[1].meta.changes || !results[2].meta.changes)) {
       throw new HttpError("เครดิตคงเหลือไม่เพียงพอ กรุณาเติมเครดิตก่อนสั่งซื้อ",409);
     }
-    await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)").bind(randomId(),useWallet?"wallet_order":"new_order",useWallet?"สั่งซื้อด้วยเครดิต":"มีคำสั่งซื้อใหม่","เลขออเดอร์ "+no+" · "+p.game_name+" · "+player,"order",oid).run();
+    await createAdminAlert(env,ctx,{type:useWallet?"wallet_order":"new_order",title:useWallet?"มีคำสั่งซื้อใหม่ (ชำระด้วยเครดิต)":"มีคำสั่งซื้อใหม่",message:"เลขออเดอร์ "+no+" · "+p.game_name+" · "+p.name+" · ลูกค้า "+u.username+" · "+(price/100).toFixed(2)+" บาท",entity_type:"order",entity_id:oid,link_url:"/admin"});
     await createUserNotification(env,u.id,{title:"ได้รับคำสั่งซื้อแล้ว",message:"คำสั่งซื้อ "+no+" · "+p.game_name+" · "+p.name+" · "+(price/100).toFixed(2)+" บาท",link_url:"/orders",category:"order"},ctx,{push:true,email:true});
     let fulfillment=null;
-    if(useWallet && p.provider==="24term") fulfillment=await submit24TermOrder(env,oid);
+    if(useWallet && p.provider==="24term") fulfillment=await submit24TermOrder(env,oid,ctx);
     return json({success:true,order:{id:oid,order_no:no,total_satang:price,payment_method:useWallet?"wallet":"promptpay",payment_status:paymentStatus,fulfillment:fulfillment?.submitted?"processing":fulfillment?.reason||null}},201);
   }
   const orderRoute = path.match(/^\/api\/orders\/([^/]+)(?:\/(qr|slip))?$/);
@@ -2039,8 +2082,7 @@ async function api(request, env, ctx) {
       if (!results[0].meta.changes || !results[1].meta.changes) {
         await env.ASSETS.delete(key); throw new HttpError("ไม่สามารถส่งสลิปสำหรับคำสั่งซื้อนี้ได้ กรุณารีเฟรชหน้าแล้วลองใหม่");
       }
-      await env.DB.prepare("INSERT INTO admin_notifications(id,type,title,message,entity_type,entity_id) VALUES(?,?,?,?,?,?)")
-        .bind(randomId(),"payment_slip","มีสลิปชำระเงินรอตรวจสอบ","เลขออเดอร์ "+o.order_no+" · "+o.game_name_snapshot,"order",oid).run();
+      await createAdminAlert(env,ctx,{type:"payment_slip",title:"มีสลิปชำระเงินรอตรวจสอบ",message:"เลขออเดอร์ "+o.order_no+" · "+o.game_name_snapshot+" · ลูกค้า "+u.username,entity_type:"order",entity_id:oid,link_url:"/admin"});
       await createUserNotification(env,u.id,{title:"ได้รับหลักฐานการชำระเงินแล้ว",message:"เราได้รับสลิปของคำสั่งซื้อ "+o.order_no+" แล้ว ขณะนี้กำลังรอแอดมินตรวจสอบ",link_url:"/orders",category:"payment"},ctx,{push:true,email:true});
       return json({success:true},201);
     }
@@ -2204,6 +2246,7 @@ async function api(request, env, ctx) {
     const id=randomId();
     await env.DB.prepare("INSERT INTO post_comments(id,post_id,parent_id,user_id,content,image_url,image_object_key,order_id) VALUES(?,?,?,?,?,?,?,?)").bind(id,pid,parentId||null,user.id,content,imageUrl||null,objectKey,orderId||null).run();
     await audit(env,user.id,"post.comment.create","post_comment",id,{post_id:pid,has_image:!!imageUrl,has_private_order:!!orderId,parent_id:parentId||null});
+    if(user.role!=="admin")await createAdminAlert(env,ctx,{type:"post_comment",title:parentId?"มีการตอบกลับความคิดเห็นใหม่":"มีความคิดเห็นใหม่ในโพสต์",message:"สมาชิก "+user.username+(parentId?" ตอบกลับความคิดเห็นในโพสต์ CREAMYU":" แสดงความคิดเห็นในโพสต์ CREAMYU"),entity_type:"post_comment",entity_id:id,link_url:"/post/"+encodeURIComponent(pid)});
     return json({success:true,id},201);
   }
   if(requestedPostId&&postParts.length===5&&postParts[4]==="reactions"&&["POST","DELETE"].includes(method)){
@@ -2215,11 +2258,12 @@ async function api(request, env, ctx) {
     const old=await env.DB.prepare("SELECT reaction_type FROM post_reactions WHERE post_id=? AND user_id=?").bind(pid,user.id).first();
     if(old?.reaction_type===type){await env.DB.prepare("DELETE FROM post_reactions WHERE post_id=? AND user_id=?").bind(pid,user.id).run();return json({success:true,reaction:null});}
     await env.DB.prepare("INSERT INTO post_reactions(post_id,user_id,reaction_type) VALUES(?,?,?) ON CONFLICT(post_id,user_id) DO UPDATE SET reaction_type=excluded.reaction_type,updated_at=datetime('now')").bind(pid,user.id,type).run();
+    if(!old&&user.role!=="admin")await createAdminAlert(env,ctx,{type:"post_reaction",title:"มีคนกดถูกใจโพสต์",message:"สมาชิก "+user.username+" กดรีแอ็กชันให้โพสต์ CREAMYU",entity_type:"post",entity_id:pid,link_url:"/post/"+encodeURIComponent(pid)});
     return json({success:true,reaction:type});
   }
   if(requestedPostId&&postParts.length===7&&postParts[4]==="comments"&&postParts[6]==="reactions"&&["POST","DELETE"].includes(method)){
     const user=await userRequired(request,env),pid=requestedPostId,cid=decodeURIComponent(postParts[5]);
-    const comment=await env.DB.prepare("SELECT id FROM post_comments WHERE id=? AND post_id=?").bind(cid,pid).first();
+    const comment=await env.DB.prepare("SELECT id,user_id FROM post_comments WHERE id=? AND post_id=?").bind(cid,pid).first();
     if(!comment)throw new HttpError("ไม่พบความคิดเห็นนี้",404);
     if(method==="DELETE"){await env.DB.prepare("DELETE FROM post_comment_reactions WHERE comment_id=? AND user_id=?").bind(cid,user.id).run();return json({success:true,reaction:null});}
     const b=await readJson(request),type=String(b.reaction_type||"like");
@@ -2227,6 +2271,7 @@ async function api(request, env, ctx) {
     const old=await env.DB.prepare("SELECT reaction_type FROM post_comment_reactions WHERE comment_id=? AND user_id=?").bind(cid,user.id).first();
     if(old?.reaction_type===type){await env.DB.prepare("DELETE FROM post_comment_reactions WHERE comment_id=? AND user_id=?").bind(cid,user.id).run();return json({success:true,reaction:null});}
     await env.DB.prepare("INSERT INTO post_comment_reactions(comment_id,user_id,reaction_type) VALUES(?,?,?) ON CONFLICT(comment_id,user_id) DO UPDATE SET reaction_type=excluded.reaction_type,updated_at=datetime('now')").bind(cid,user.id,type).run();
+    if(!old&&user.role!=="admin"&&comment.user_id!==user.id)await createAdminAlert(env,ctx,{type:"post_comment_reaction",title:"มีคนกดถูกใจความคิดเห็น",message:"สมาชิก "+user.username+" กดรีแอ็กชันให้ความคิดเห็นในโพสต์ CREAMYU",entity_type:"post_comment",entity_id:cid,link_url:"/post/"+encodeURIComponent(pid)});
     return json({success:true,reaction:type});
   }
 
@@ -2416,7 +2461,7 @@ if(path==="/api/admin/management"&&method==="GET"){
         .bind(b.status,b.status==="processing"?"processing":b.status,String(b.note||"").slice(0,500),b.status,oid).run();
       if (!result.meta.changes) throw new HttpError("ไม่สามารถเปลี่ยนสถานะออเดอร์นี้ได้",409);
       let refund=null;
-      if(b.status==="failed") refund=await issueRefund(env,oid);
+      if(b.status==="failed") refund=await issueRefund(env,oid,ctx);
       await audit(env,admin.id,"fulfillment."+b.status,"order",oid,{refund:!!refund?.refunded});
       const updatedOrder=await env.DB.prepare("SELECT user_id,order_no,game_name_snapshot FROM orders WHERE id=?").bind(oid).first();
       if(updatedOrder)await createUserNotification(env,updatedOrder.user_id,{title:b.status==="completed"?"เติมเกมสำเร็จแล้ว":b.status==="failed"?"การเติมเกมไม่สำเร็จ":"กำลังดำเนินการเติมเกม",message:"คำสั่งซื้อ "+updatedOrder.order_no+" · "+updatedOrder.game_name_snapshot+(b.status==="completed"?" ดำเนินการสำเร็จแล้ว":b.status==="failed"?" ไม่สามารถดำเนินการได้"+(refund?.refunded?" และระบบคืนเครดิตแล้ว":""):" อยู่ระหว่างดำเนินการ"),link_url:"/orders",category:"fulfillment"},ctx,{push:true,email:true});
@@ -2460,14 +2505,14 @@ if(path==="/api/admin/management"&&method==="GET"){
         const alreadyFailed=oldStatus==="canceled" || oldStatus==="cancelled" || oldStatus==="failed";
         await env.DB.prepare("UPDATE orders SET provider_order_id=?,fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note='พบเลขอ้างอิงเดิมจาก 24Term กำลังใช้สถานะเดิม',updated_at=datetime('now') WHERE id=?")
           .bind(providerId?String(providerId):null,alreadyDone?"completed":alreadyFailed?"failed":"processing",alreadyDone?"completed":alreadyFailed?"failed":"processing",alreadyDone?"completed":"",oid).run();
-        const refund=alreadyFailed?await issueRefund(env,oid):null;
+        const refund=alreadyFailed?await issueRefund(env,oid,ctx):null;
         return json({success:true,provider_order_id:providerId,provider_status:alreadyDone?"success":alreadyFailed?"canceled":oldStatus||"processing",duplicate_reference:true,refund:refund?.refunded?{amount_satang:refund.amount_satang}:null});
       }
       const rejectionCodes=["TOPUP_REJECTED","PRODUCT_NOT_FOUND","PACKAGE_NOT_FOUND","VALIDATION_ERROR","PROVIDER_NOT_SUPPORTED"];
       if(rejectionCodes.includes(String(result.code||"")) || (response.status===409 && String(info.status||"").toLowerCase()==="canceled")){
         await env.DB.prepare("UPDATE orders SET provider_order_id=?,fulfillment_status='failed',order_status='failed',admin_note=?,updated_at=datetime('now') WHERE id=?")
           .bind(providerId?String(providerId):null,"24Term rejected: "+String(result.code||info.status||"canceled"),oid).run();
-        const refund=await issueRefund(env,oid);
+        const refund=await issueRefund(env,oid,ctx);
         await audit(env,admin.id,"fulfillment.24term_rejected","order",oid,{code:result.code||null,refund:!!refund.refunded});
         return json({success:true,provider_status:"failed",refund:refund.refunded?{amount_satang:refund.amount_satang}:null});
       }
@@ -2488,7 +2533,7 @@ if(path==="/api/admin/management"&&method==="GET"){
       const done = status==="completed" || status==="success", failed = status==="failed" || status==="canceled" || status==="cancelled";
       await env.DB.prepare("UPDATE orders SET fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note=?,updated_at=datetime('now') WHERE id=?")
         .bind(done?"completed":failed?"failed":"processing",done?"completed":failed?"failed":"processing",done?"completed":"", "24Term status: "+(status||"unknown"),oid).run();
-      const refund=failed?await issueRefund(env,oid):null;
+      const refund=failed?await issueRefund(env,oid,ctx):null;
       return json({success:true,provider_status:status||"unknown",refund:refund?.refunded?{amount_satang:refund.amount_satang}:null});
     }
     if (path === "/api/admin/games" && method === "GET") {
@@ -3032,7 +3077,7 @@ if(path==="/api/admin/management"&&method==="GET"){
           if(!done&&!failed) return {id:order.id,status:status||"processing"};
           const result=await env.DB.prepare("UPDATE orders SET fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note=?,updated_at=datetime('now') WHERE id=? AND fulfillment_status='processing'")
             .bind(done?"completed":"failed",done?"completed":"failed",done?"completed":"", "24Term status: "+status,order.id).run();
-          const refund=failed && result.meta.changes ? await issueRefund(env,order.id) : null;
+          const refund=failed && result.meta.changes ? await issueRefund(env,order.id,ctx) : null;
           return {id:order.id,status:done?"completed":"failed",refunded:!!refund?.refunded};
         }catch(error){
           console.error("creamyu_24term_sync_failed",order.id);
@@ -3366,8 +3411,9 @@ export default {
             const changed=await env.DB.prepare("UPDATE orders SET fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note=?,updated_at=datetime('now') WHERE id=? AND fulfillment_status='processing'")
               .bind(done?"completed":"failed",done?"completed":"failed",done?"completed":"", "24Term status: "+status,order.id).run();
             if(changed.meta.changes){
-              let refund=null;if(failed)refund=await issueRefund(env,order.id);
+              let refund=null;if(failed)refund=await issueRefund(env,order.id,ctx);
               const customer=await env.DB.prepare("SELECT user_id,order_no,game_name_snapshot FROM orders WHERE id=?").bind(order.id).first();
+              if(done||(failed&&!refund?.refunded))await createAdminAlert(env,ctx,{type:done?"order_completed":"order_failed",title:done?"ออเดอร์เติมเกมสำเร็จแล้ว":"ออเดอร์เติมเกมไม่สำเร็จ",message:"เลขออเดอร์ "+(customer?.order_no||order.id)+" · "+(customer?.game_name_snapshot||"เกม")+" · "+(done?"ดำเนินการสำเร็จแล้ว":"ไม่สามารถดำเนินการได้"),entity_type:"order",entity_id:order.id,link_url:"/admin"});
               if(customer)createUserNotification(env,customer.user_id,{title:done?"เติมเกมสำเร็จแล้ว":"การเติมเกมไม่สำเร็จ",message:"คำสั่งซื้อ "+customer.order_no+" · "+customer.game_name_snapshot+(done?" ดำเนินการสำเร็จแล้ว":" ไม่สามารถดำเนินการได้"+(refund?.refunded?" และระบบคืนเครดิตแล้ว":"")),link_url:"/orders",category:"fulfillment"},ctx,{push:true,email:true});
             }
           }else{
