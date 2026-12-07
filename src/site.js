@@ -187,6 +187,10 @@ img,video,iframe,canvas{max-width:100%}
 @media(max-width:420px){.mfa-recovery-grid{grid-template-columns:1fr 1fr}.mfa-qr-code{width:220px;height:220px}}
 
 .brand-mark img{width:100%;height:100%;object-fit:contain;border-radius:inherit;display:block}
+/* Reuse the website brand image everywhere the default gamepad mark appears. */
+html.has-custom-brand-icon i.fa-gamepad{display:inline-block;width:1em;height:1em;vertical-align:middle;line-height:1;font-size:inherit}
+html.has-custom-brand-icon .brand-mark i.fa-gamepad{width:100%;height:100%}
+html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:block!important;width:100%;height:100%;background-image:var(--creamyu-brand-icon-url);background-repeat:no-repeat;background-position:center;background-size:contain}
 .hero-art.has-custom-hero-image{isolation:isolate}
 .hero-art-custom-image{position:relative;z-index:2;width:min(76%,420px);height:100%;max-height:245px;object-fit:contain;filter:drop-shadow(0 12px 25px rgba(100,66,83,.12))}
 .hero-art.has-custom-hero-image .orb,.hero-art.has-custom-hero-image .hero-console{display:none}
@@ -551,9 +555,10 @@ async function init(){
  updateNav();
  if(isHome)render('home');
 
- const [configResult,gamesResult]=await Promise.allSettled([
+ const [configResult,gamesResult,publicSettingsResult]=await Promise.allSettled([
   api('/api/config'),
-  api('/api/games')
+  api('/api/games'),
+  api('/api/public-settings')
  ]);
  if(configResult.status==='fulfilled'){
   state.config=configResult.value||{};
@@ -565,6 +570,11 @@ async function init(){
   state.games=gamesResult.value?.games||[];
  }else{
   state.games=[];
+ }
+ if(publicSettingsResult.status==='fulfilled'){
+  const publicWebsite=publicSettingsResult.value?.website||{};
+  state.config.website={...(state.config.website||{}),...publicWebsite};
+  applyBrandIcon(publicWebsite.brand_icon_url||'');
  }
  updateNav();
  initCookieConsent(state.config.cookie_consent||null);
@@ -672,6 +682,20 @@ function heroHexToRgba(hex,opacity=1){
  const value=match[1],r=parseInt(value.slice(0,2),16),g=parseInt(value.slice(2,4),16),b=parseInt(value.slice(4,6),16);
  return 'rgba('+r+','+g+','+b+','+Math.max(0,Math.min(1,Number(opacity)||0))+')';
 }
+function applyBrandIcon(url){
+ const value=String(url||'').trim();
+ const valid=/^\\/media\\/[0-9a-f-]{36}$/i.test(value);
+ const root=document.documentElement;
+ if(valid){
+  root.classList.add('has-custom-brand-icon');
+  root.style.setProperty('--creamyu-brand-icon-url','url("'+value+'")');
+ }else{
+  root.classList.remove('has-custom-brand-icon');
+  root.style.removeProperty('--creamyu-brand-icon-url');
+ }
+ const brand=document.getElementById('site-brand-mark');
+ if(brand)brand.innerHTML=valid?'<img src="'+esc(value)+'" alt="CREAMYU">':'<i class="fa-solid fa-gamepad"></i>';
+}
 async function loadPublicSettings(){
  const [settingsResult,bannersResult]=await Promise.allSettled([api('/api/public-settings'),api('/api/banners')]);
  const d=settingsResult.status==='fulfilled'?settingsResult.value||{}:{},banners=bannersResult.status==='fulfilled'?bannersResult.value||{}:{};
@@ -684,8 +708,8 @@ async function loadPublicSettings(){
  };
  setContactLink(document.getElementById('contact-btn'));
  setContactLink(document.getElementById('footer-contact-link'));
- const website=d.website||{},brand=document.getElementById('site-brand-mark');
- if(brand){if(website.brand_icon_url)brand.innerHTML='<img src="'+esc(website.brand_icon_url)+'" alt="CREAMYU">';else brand.innerHTML='<i class="fa-solid fa-gamepad"></i>'}
+ const website=d.website||{};
+ applyBrandIcon(website.brand_icon_url||'');
  const heroCard=document.querySelector('.hero-card');
  if(heroCard){
   const hasImage=!!website.hero_image_url;
