@@ -188,9 +188,9 @@ img,video,iframe,canvas{max-width:100%}
 
 .brand-mark img{width:100%;height:100%;object-fit:contain;border-radius:inherit;display:block}
 /* Reuse the website brand image everywhere the default gamepad mark appears. */
-html.has-custom-brand-icon i.fa-gamepad{display:inline-block;width:1em;height:1em;vertical-align:middle;line-height:1;font-size:inherit}
-html.has-custom-brand-icon .brand-mark i.fa-gamepad{width:100%;height:100%}
-html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:block!important;width:100%;height:100%;background-image:var(--creamyu-brand-icon-url);background-repeat:no-repeat;background-position:center;background-size:contain}
+html.has-custom-brand-icon i.fa-gamepad{display:inline-block;width:1em;height:1em;vertical-align:middle;line-height:1;font-size:inherit;border-radius:30%;overflow:hidden}
+html.has-custom-brand-icon .brand-mark i.fa-gamepad{width:100%;height:100%;border-radius:inherit;overflow:hidden}
+html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:block!important;width:100%;height:100%;border-radius:inherit;overflow:hidden;background-image:var(--creamyu-brand-icon-url);background-repeat:no-repeat;background-position:center;background-size:cover}
 .hero-art.has-custom-hero-image{isolation:isolate}
 .hero-art-custom-image{position:relative;z-index:2;width:min(76%,420px);height:100%;max-height:245px;object-fit:contain;filter:drop-shadow(0 12px 25px rgba(100,66,83,.12))}
 .hero-art.has-custom-hero-image .orb,.hero-art.has-custom-hero-image .hero-console{display:none}
