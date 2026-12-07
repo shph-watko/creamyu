@@ -1899,6 +1899,243 @@ async function import24ProductPackages(code){
  }catch(e){notify(e.message)}
 }
 function scrollToHow(){document.getElementById('how')?.scrollIntoView({behavior:'smooth'})}function scrollToContact(){document.getElementById('contact')?.scrollIntoView({behavior:'smooth'})}
+
+const POST_REACTION_TYPES=[
+ {id:"like",symbol:"👍",label:"ถูกใจ"},
+ {id:"love",symbol:"❤️",label:"รักเลย"},
+ {id:"haha",symbol:"😂",label:"ฮ่า ๆ"},
+ {id:"wow",symbol:"😮",label:"ว้าว"},
+ {id:"sad",symbol:"😢",label:"เศร้า"},
+ {id:"angry",symbol:"😡",label:"โกรธ"}
+];
+let postReactionPressTimer=null,postReactionLongPressTarget="",postEditorState=null;
+function postDate(value){
+ if(!value)return "เมื่อสักครู่";
+ const raw=String(value),date=new Date(raw.includes("T")?raw:raw.replace(" ","T"));
+ return Number.isFinite(date.getTime())?date.toLocaleString("th-TH",{timeZone:"Asia/Bangkok",dateStyle:"medium",timeStyle:"short"}):raw;
+}
+function postAvatar(url,name){
+ return url?'<span class="post-avatar"><img src="'+esc(url)+'" alt=""></span>':'<span class="post-avatar">'+esc(String(name||"C").slice(0,1).toUpperCase())+'</span>';
+}
+function postImageGrid(images){
+ const list=(images||[]).map(x=>x.url||x.image_url).filter(Boolean);
+ if(!list.length)return "";
+ return '<div class="post-image-grid '+(list.length===1?'single':'')+'">'+list.map(url=>'<img src="'+esc(url)+'" alt="รูปภาพในโพสต์" loading="lazy">').join('')+'</div>';
+}
+function postReactionPicker(kind,id,postId){
+ return '<div class="post-reaction-picker" id="post-reaction-picker-'+kind+'-'+id+'">'+POST_REACTION_TYPES.map(r=>'<button type="button" title="'+r.label+'" aria-label="'+r.label+'" onclick="selectPostReaction(&quot;'+kind+'&quot;,&quot;'+esc(postId)+'&quot;,&quot;'+esc(id)+'&quot;,&quot;'+r.id+'&quot;)">'+r.symbol+'</button>').join('')+'</div>';
+}
+function postReactionAction(kind,id,postId,current){
+ const selected=POST_REACTION_TYPES.find(x=>x.id===current);
+ const text=selected?selected.symbol+" "+selected.label:"ถูกใจ";
+ return '<div class="post-reaction-wrap"><button type="button" class="post-action-button '+(current?'active':'')+'" onpointerdown="startPostReactionHold(&quot;'+kind+'&quot;,&quot;'+esc(id)+'&quot;,&quot;'+esc(postId)+'&quot;)" onpointerup="endPostReactionHold()" onpointerleave="endPostReactionHold()" onpointercancel="endPostReactionHold()" oncontextmenu="return false" onclick="clickPostReaction(&quot;'+kind+'&quot;,&quot;'+esc(id)+'&quot;,&quot;'+esc(postId)+'&quot;)">'+text+'</button>'+postReactionPicker(kind,id,postId)+'</div>';
+}
+function startPostReactionHold(kind,id,postId){
+ endPostReactionHold();postReactionPressTimer=setTimeout(()=>{
+  postReactionLongPressTarget=kind+":"+id;
+  const picker=document.getElementById("post-reaction-picker-"+kind+"-"+id);
+  if(picker)picker.style.display="flex";
+ },480);
+}
+function endPostReactionHold(){if(postReactionPressTimer){clearTimeout(postReactionPressTimer);postReactionPressTimer=null}}
+function clickPostReaction(kind,id,postId){
+ if(postReactionLongPressTarget===kind+":"+id){postReactionLongPressTarget="";return}
+ selectPostReaction(kind,postId,id,"like");
+}
+async function selectPostReaction(kind,postId,id,reaction){
+ const picker=document.getElementById("post-reaction-picker-"+kind+"-"+id);if(picker)picker.style.display="none";
+ try{
+  await api(kind==="post"?"/api/posts/"+encodeURIComponent(postId)+"/reactions":"/api/posts/"+encodeURIComponent(postId)+"/comments/"+encodeURIComponent(id)+"/reactions",{method:"POST",body:JSON.stringify({reaction_type:reaction})});
+  if(kind==="post"){await loadPublicPosts()}else await loadPostComments(postId);
+ }catch(error){notify(error.message||"ไม่สามารถบันทึกรีแอ็กชันได้")}
+}
+function postReactionSummary(counts){
+ const total=Object.values(counts||{}).reduce((sum,n)=>sum+Number(n||0),0);
+ if(!total)return "";
+ const symbols=["like","love","haha","wow","sad","angry"].filter(k=>counts[k]).map(k=>POST_REACTION_TYPES.find(r=>r.id===k)?.symbol).filter(Boolean).join(" ");
+ return '<div class="post-reaction-summary"><span>'+symbols+'</span><span>'+total+' รีแอ็กชัน</span></div>';
+}
+function postCardMarkup(post,adminMode=false,standalone=false){
+ const id=String(post.id),images=post.images||[],reactions=post.reaction_counts||{};
+ const menu=adminMode?'<button type="button" class="post-menu-button" aria-label="เมนูโพสต์" onclick="showAdminPostMenu(&quot;'+esc(id)+'&quot;,'+(!!post.is_pinned)+','+(!!post.is_archived)+')">⋯</button>':'<button type="button" class="post-menu-button" aria-label="แชร์โพสต์" onclick="sharePost(&quot;'+esc(id)+'&quot;)"><i class="fa-solid fa-share-nodes"></i></button>';
+ const commentCount=Number(post.comments_count||0);
+ return '<article class="post-card" id="post-card-'+esc(id)+'"><div class="post-head">'+postAvatar(post.author_avatar_url,post.author_name_snapshot||"CREAMYU")+'<div class="post-author"><strong>'+esc(post.author_name_snapshot||"CREAMYU")+(post.author_role==="admin"?' <span class="status ok">ร้านค้า</span>':'')+'</strong><span class="post-meta">'+postDate(post.created_at)+(post.is_pinned?' · <span class="post-pinned-label"><i class="fa-solid fa-thumbtack"></i> ปักหมุด</span>':'')+'</span></div>'+menu+'</div><div class="post-content">'+esc(post.content||"").replace(/\n/g,"<br>")+'</div>'+postImageGrid(images)+postReactionSummary(reactions)+'<div class="post-actions">'+postReactionAction("post",id,id,post.viewer_reaction)+'<button type="button" class="post-action-button" onclick="togglePostComments(&quot;'+esc(id)+'&quot;)"><i class="fa-regular fa-comment"></i> แสดงความคิดเห็น '+(commentCount?'('+commentCount+')':'')+'</button><button type="button" class="post-action-button" onclick="sharePost(&quot;'+esc(id)+'&quot;)"><i class="fa-solid fa-share"></i> แชร์</button></div><div class="post-comments" id="post-comments-'+esc(id)+'" style="display:none"><div id="post-comments-list-'+esc(id)+'"><div class="help">กำลังโหลดความคิดเห็น...</div></div>'+(!state.user?'<div class="post-composer"><button class="btn btn-outline" onclick="go(&quot;signin&quot;)">เข้าสู่ระบบเพื่อแสดงความคิดเห็น</button></div>':'<div class="post-composer"><textarea id="post-comment-text-'+esc(id)+'" maxlength="3000" placeholder="เขียนความคิดเห็น..."></textarea><div class="post-composer-footer"><label class="btn btn-outline btn-small"><i class="fa-regular fa-image"></i> เพิ่มรูป<input id="post-comment-file-'+esc(id)+'" type="file" accept="image/jpeg,image/png,image/webp" hidden></label><select id="post-comment-order-'+esc(id)+'"><option value="">แนบคำสั่งซื้อ (ไม่บังคับ)</option></select><button type="button" class="btn btn-primary btn-small" onclick="submitPostComment(&quot;'+esc(id)+'&quot;)">ส่งความคิดเห็น</button></div></div>')+'</div></article>';
+}
+async function loadPublicPosts(){
+ const box=document.getElementById("public-posts-feed");if(!box)return;
+ try{
+  const d=await api("/api/posts");
+  box.innerHTML=d.posts?.length?d.posts.map(p=>postCardMarkup(p,false)).join(""):'<div class="empty">ยังไม่มีโพสต์จากร้านค้า</div>';
+ }catch(error){box.innerHTML='<div class="empty">ไม่สามารถโหลดโพสต์ได้ในขณะนี้</div>'}
+}
+function sharePost(id){
+ const link=location.origin+"/post/"+encodeURIComponent(id);
+ copyPaymentValue(link,"ลิงก์โพสต์");
+}
+function openPostPage(id){
+ history.pushState({page:"post",params:{id}}, "", "/post/"+encodeURIComponent(id));
+ render("post",{id});window.scrollTo({top:0,behavior:"smooth"});
+}
+async function showPostPage(id){
+ app.innerHTML='<div class="page-shell"><div class="wrap"><button class="btn btn-outline btn-small" onclick="go(&quot;home&quot;)"><i class="fa-solid fa-arrow-left"></i> กลับหน้าแรก</button><div id="single-post-content" style="max-width:760px;margin:18px auto"><div class="empty">กำลังโหลดโพสต์...</div></div></div></div>';
+ const box=document.getElementById("single-post-content");if(!box)return;
+ try{
+  const d=await api("/api/posts/"+encodeURIComponent(id));
+  box.innerHTML=postCardMarkup(d.post,false,true);
+  togglePostComments(id);
+ }catch(error){box.innerHTML='<div class="empty">ไม่พบโพสต์นี้ หรือโพสต์ถูกจัดเก็บแล้ว</div>'}
+}
+async function togglePostComments(postId){
+ const box=document.getElementById("post-comments-"+postId);if(!box)return;
+ const opening=box.style.display==="none"||!box.style.display;
+ box.style.display=opening?"block":"none";
+ if(opening){await loadPostComments(postId);await loadOwnPostOrders(postId)}
+}
+async function loadOwnPostOrders(postId){
+ const select=document.getElementById("post-comment-order-"+postId);if(!select||select.dataset.loaded==="1"||!state.user)return;
+ try{
+  const d=await api("/api/posts/my-orders");
+  select.innerHTML='<option value="">แนบคำสั่งซื้อ (ไม่บังคับ)</option>'+(d.orders||[]).map(o=>'<option value="'+esc(o.id)+'">'+esc(o.order_no)+' · '+esc(o.game_name_snapshot)+' · '+esc(o.package_name_snapshot)+'</option>').join("");
+  select.dataset.loaded="1";
+ }catch{}
+}
+function postCommentMarkup(comment,postId,childrenByParent,depth=0){
+ const id=String(comment.id),children=childrenByParent[id]||[];
+ const order=comment.order?'<div class="post-order-private"><strong><i class="fa-solid fa-lock"></i> คำสั่งซื้อส่วนตัว (เฉพาะผู้มีสิทธิ์)</strong><div>'+esc(comment.order.order_no)+' · '+esc(comment.order.game_name)+' · '+esc(comment.order.package_name)+'</div><button class="btn btn-outline btn-small" style="margin-top:6px" onclick="openLinkedPostOrder(&quot;'+esc(comment.order.id)+'&quot;)">เปิดดูคำสั่งซื้อ</button></div>':'';
+ return '<div class="post-comment">'+postAvatar(comment.avatar_url,comment.username)+'<div class="post-comment-body"><strong>'+esc(comment.username||"สมาชิก")+'</strong><span class="post-meta">'+postDate(comment.created_at)+'</span>'+(comment.content?'<p>'+esc(comment.content).replace(/\n/g,"<br>")+'</p>':'')+(comment.image_url?'<img class="post-comment-image" src="'+esc(comment.image_url)+'" alt="รูปภาพความคิดเห็น">':'')+order+'<div class="post-comment-tools">'+postReactionAction("comment",id,postId,comment.viewer_reaction)+'<button onclick="openPostReplyComposer(&quot;'+esc(postId)+'&quot;,&quot;'+esc(id)+'&quot;)">ตอบกลับ</button></div></div></div>'+(children.length?'<div class="post-reply-list">'+children.map(c=>postCommentMarkup(c,postId,childrenByParent,depth+1)).join("")+'</div>':'');
+}
+async function loadPostComments(postId){
+ const box=document.getElementById("post-comments-list-"+postId);if(!box)return;
+ try{
+  const d=await api("/api/posts/"+encodeURIComponent(postId)+"/comments");
+  const byParent={};for(const c of d.comments||[]){const key=c.parent_id||"";(byParent[key]||(byParent[key]=[])).push(c)}
+  const roots=byParent[""]||[];
+  box.innerHTML=roots.length?roots.map(c=>postCommentMarkup(c,postId,byParent)).join(""):'<div class="empty" style="padding:16px">ยังไม่มีความคิดเห็น เป็นคนแรกที่แสดงความคิดเห็นได้เลย</div>';
+ }catch(error){box.innerHTML='<div class="help">ไม่สามารถโหลดความคิดเห็นได้</div>'}
+}
+async function submitPostComment(postId,parentId=""){
+ const suffix=parentId||postId;
+ const textArea=document.getElementById("post-comment-text-"+suffix),fileInput=document.getElementById("post-comment-file-"+suffix),orderSelect=document.getElementById("post-comment-order-"+suffix);
+ const content=textArea?.value||"",file=fileInput?.files?.[0],orderId=orderSelect?.value||"";
+ if(!content.trim()&&!file&&!orderId){notify("กรุณาพิมพ์ข้อความ เพิ่มรูป หรือเลือกคำสั่งซื้อ");return}
+ try{
+  let image_url="";
+  if(file){const form=new FormData();form.append("file",file);const uploaded=await api("/api/posts/upload",{method:"POST",body:form});image_url=uploaded.url}
+  await api("/api/posts/"+encodeURIComponent(postId)+"/comments",{method:"POST",body:JSON.stringify({content,image_url,order_id:orderId,parent_id:parentId})});
+  if(textArea)textArea.value="";if(fileInput)fileInput.value="";if(orderSelect)orderSelect.value="";
+  if(parentId)closeModal();
+  await loadPostComments(postId);
+  notify("ส่งความคิดเห็นแล้ว");
+ }catch(error){notify(error.message||"ส่งความคิดเห็นไม่สำเร็จ")}
+}
+async function openPostReplyComposer(postId,parentId){
+ if(!state.user){notify("กรุณาเข้าสู่ระบบก่อนตอบกลับ");go("signin");return}
+ let orders=[];
+ try{orders=(await api("/api/posts/my-orders")).orders||[]}catch{}
+ showModal('<h2>ตอบกลับความคิดเห็น</h2><p class="modal-desc">เขียนข้อความ ตอบกลับพร้อมรูปภาพ หรือแนบคำสั่งซื้อของคุณแบบส่วนตัว</p><div class="post-composer"><textarea id="post-comment-text-'+esc(parentId)+'" maxlength="3000" placeholder="เขียนคำตอบ..."></textarea><label class="btn btn-outline btn-small"><i class="fa-regular fa-image"></i> เพิ่มรูปภาพ<input id="post-comment-file-'+esc(parentId)+'" type="file" accept="image/jpeg,image/png,image/webp" hidden></label><select id="post-comment-order-'+esc(parentId)+'"><option value="">แนบคำสั่งซื้อ (ไม่บังคับ)</option>'+orders.map(o=>'<option value="'+esc(o.id)+'">'+esc(o.order_no)+' · '+esc(o.game_name_snapshot)+' · '+esc(o.package_name_snapshot)+'</option>').join("")+'</select><button class="btn btn-primary" onclick="submitPostComment(&quot;'+esc(postId)+'&quot;,&quot;'+esc(parentId)+'&quot;)">ส่งคำตอบ</button></div>');
+}
+async function openLinkedPostOrder(orderId){
+ try{
+  const d=await api("/api/admin/posts/orders/"+encodeURIComponent(orderId)),o=d.order;
+  showModal('<h2>คำสั่งซื้อ '+esc(o.order_no)+'</h2><p class="modal-desc">'+esc(o.username||"สมาชิก")+'</p><div class="panel-card"><strong>'+esc(o.game_name_snapshot)+' · '+esc(o.package_name_snapshot)+'</strong><p>ยอดรวม: '+money(o.total_satang)+'</p><p>การชำระเงิน: '+esc(statusText(o.payment_status))+'</p><p>สถานะออเดอร์: '+esc(statusText(o.order_status))+'</p><p>การเติม: '+esc(statusText(o.fulfillment_status))+'</p><p class="help">'+postDate(o.created_at)+'</p></div><button class="btn btn-primary" style="width:100%;margin-top:12px" onclick="closeModal()">ปิด</button>');
+ }catch(error){notify(error.message||"เปิดคำสั่งซื้อไม่สำเร็จ")}
+}
+async function loadAdminPosts(){
+ const box=document.getElementById("admin-posts-list");if(!box)return;
+ try{
+  const d=await api("/api/admin/posts");
+  box.innerHTML=(d.posts||[]).length?(d.posts||[]).map(p=>{
+   const preview=(p.images||[]).slice(0,4).map(x=>'<img src="'+esc(x.url||x.image_url)+'" alt="">').join("");
+   return '<div class="post-admin-row"><div><strong>'+esc((p.content||"โพสต์รูปภาพ").slice(0,150))+'</strong><div class="help">'+postDate(p.created_at)+' · '+Number(p.comments_count||0)+' คอมเมนต์ '+(p.is_pinned?' · ปักหมุด':'')+(p.is_archived?' · จัดเก็บ':'')+'</div><div class="post-admin-preview-images">'+preview+'</div></div><button class="btn btn-outline btn-small" onclick="openAdminPostComments(&quot;'+esc(p.id)+'&quot;)"><i class="fa-regular fa-comment"></i> '+Number(p.comments_count||0)+'</button><button type="button" class="post-menu-button" aria-label="เมนูโพสต์" onclick="showAdminPostMenu(&quot;'+esc(p.id)+'&quot;,'+(!!p.is_pinned)+','+(!!p.is_archived)+')">⋯</button></div>';
+  }).join(""):'<div class="empty">ยังไม่มีโพสต์ กด “สร้างโพสต์” เพื่อเริ่มต้น</div>';
+ }catch(error){box.innerHTML='<div class="notice-box">'+esc(error.message||"ไม่สามารถโหลดโพสต์ได้")+'</div>'}
+}
+function showAdminPostMenu(id,isPinned,isArchived){
+ showModal('<h2>จัดการโพสต์</h2><p class="modal-desc">เลือกการทำงานกับโพสต์นี้</p><div style="display:grid;gap:8px"><button class="btn btn-outline" onclick="postEditor(&quot;'+esc(id)+'&quot;)"><i class="fa-solid fa-pen"></i> แก้ไขโพสต์</button><button class="btn btn-outline" onclick="changeAdminPostStatus(&quot;'+esc(id)+'&quot;,&quot;'+(isPinned?'unpin':'pin')+'&quot;)"><i class="fa-solid fa-thumbtack"></i> '+(isPinned?'ยกเลิกปักหมุด':'ปักหมุด')+'</button><button class="btn btn-outline" onclick="changeAdminPostStatus(&quot;'+esc(id)+'&quot;,&quot;'+(isArchived?'restore':'archive')+'&quot;)"><i class="fa-solid fa-box-archive"></i> '+(isArchived?'นำกลับมาเผยแพร่':'จัดเก็บ')+'</button><button class="btn btn-outline" onclick="openAdminPostComments(&quot;'+esc(id)+'&quot;)"><i class="fa-regular fa-comments"></i> ดูความคิดเห็น</button><button class="btn btn-danger" onclick="confirmDeleteAdminPost(&quot;'+esc(id)+'&quot;)"><i class="fa-solid fa-trash"></i> ลบโพสต์</button></div>');
+}
+async function changeAdminPostStatus(id,action){
+ try{await api("/api/admin/posts/"+encodeURIComponent(id)+"/status",{method:"PATCH",body:JSON.stringify({action})});closeModal();await loadAdminPosts();await loadPublicPosts();notify("อัปเดตโพสต์แล้ว")}
+ catch(error){notify(error.message||"อัปเดตโพสต์ไม่สำเร็จ")}
+}
+function confirmDeleteAdminPost(id){
+ showModal('<h2>ยืนยันลบโพสต์</h2><p class="modal-desc">โพสต์ รูปภาพ ความคิดเห็น และรีแอ็กชันของโพสต์นี้จะถูกลบถาวร</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-outline" onclick="closeModal()">ยกเลิก</button><button class="btn btn-danger" onclick="deleteAdminPost(&quot;'+esc(id)+'&quot;)">ยืนยันลบ</button></div>');
+}
+async function deleteAdminPost(id){
+ try{await api("/api/admin/posts/"+encodeURIComponent(id),{method:"DELETE"});closeModal();await loadAdminPosts();await loadPublicPosts();notify("ลบโพสต์แล้ว")}
+ catch(error){notify(error.message||"ลบโพสต์ไม่สำเร็จ")}
+}
+async function openAdminPostComments(id){
+ try{
+  const d=await api("/api/admin/posts/"+encodeURIComponent(id)+"/comments");
+  const html=(d.comments||[]).map(c=>'<div class="post-comment">'+postAvatar(c.avatar_url,c.username)+'<div class="post-comment-body"><strong>'+esc(c.username||"สมาชิก")+'</strong><span class="post-meta">'+postDate(c.created_at)+'</span>'+(c.content?'<p>'+esc(c.content).replace(/\n/g,"<br>")+'</p>':'')+(c.image_url?'<img class="post-comment-image" src="'+esc(c.image_url)+'" alt="">':'')+(c.order?'<div class="post-order-private"><strong><i class="fa-solid fa-lock"></i> คำสั่งซื้อส่วนตัวที่แนบ</strong><div>'+esc(c.order.order_no)+' · '+esc(c.order.game_name)+' · '+esc(c.order.package_name)+'</div><button class="btn btn-outline btn-small" style="margin-top:7px" onclick="openLinkedPostOrder(&quot;'+esc(c.order.id)+'&quot;)">เปิดดูคำสั่งซื้อ</button></div>':'')+'<div class="post-comment-tools">'+(canAdmin("posts.moderate")?'<button onclick="deleteAdminPostComment(&quot;'+esc(id)+'&quot;,&quot;'+esc(c.id)+'&quot;)">ลบความคิดเห็น</button>':'')+'</div></div></div>').join("");
+  showModal('<h2>ความคิดเห็นในโพสต์</h2><p class="modal-desc">ข้อมูลคำสั่งซื้อส่วนตัวจะแสดงเฉพาะเจ้าของร้านหรือแอดมินที่ได้รับสิทธิ์</p>'+(html||'<div class="empty">ยังไม่มีความคิดเห็น</div>'));
+ }catch(error){notify(error.message||"โหลดความคิดเห็นไม่สำเร็จ")}
+}
+async function deleteAdminPostComment(postId,commentId){
+ if(!canAdmin("posts.moderate")){notify("คุณไม่มีสิทธิ์ลบความคิดเห็น");return}
+ try{await api("/api/admin/posts/"+encodeURIComponent(postId)+"/comments/"+encodeURIComponent(commentId),{method:"DELETE"});await openAdminPostComments(postId);await loadAdminPosts();notify("ลบความคิดเห็นแล้ว")}
+ catch(error){notify(error.message||"ลบความคิดเห็นไม่สำเร็จ")}
+}
+let postEditorInitialSignature="";
+function postEditorSignature(){
+ if(!postEditorState)return "";
+ const content=document.getElementById("post-editor-content")?.value??postEditorState.content;
+ const images=postEditorState.images.map(x=>x.existing?x.url:"new:"+x.file.name+":"+x.file.size);
+ return JSON.stringify({content,images});
+}
+function updatePostEditorDirty(){
+ if(!postEditorState)return;
+ const save=document.getElementById("post-save-btn"),content=document.getElementById("post-editor-content")?.value||"";
+ const images=postEditorState.images.map(x=>x.existing?x.url:"new:"+x.file.name+":"+x.file.size);
+ const initial=JSON.stringify({content:postEditorState.initialContent,images:postEditorState.initialImages});
+ const dirty=JSON.stringify({content,images})!==initial;
+ if(save){save.disabled=!dirty;save.style.background=dirty?"#4b4650":"#e6e1e5";save.style.color=dirty?"#ffffff":"#a8a0a7"}
+ const preview=document.getElementById("post-editor-preview");
+ if(preview)preview.innerHTML='<div class="post-preview-card"><strong>พรีวิวโพสต์</strong><p>'+esc(content).replace(/\n/g,"<br>")+'</p><div class="post-image-grid '+(postEditorState.images.length===1?'single':'')+'">'+postEditorState.images.map(x=>'<img src="'+esc(x.existing?x.url:x.previewUrl)+'" alt="">').join("")+'</div></div>';
+ const grid=document.getElementById("post-editor-images");
+ if(grid)grid.innerHTML=postEditorState.images.map((x,index)=>'<div class="post-editor-image"><img src="'+esc(x.existing?x.url:x.previewUrl)+'" alt=""><button type="button" aria-label="ลบรูปภาพ" onclick="removePostEditorImage('+index+')"><i class="fa-solid fa-xmark"></i></button></div>').join("");
+}
+function removePostEditorImage(index){
+ const entry=postEditorState?.images[index];if(entry&&!entry.existing)URL.revokeObjectURL(entry.previewUrl);
+ postEditorState.images.splice(index,1);updatePostEditorDirty();
+}
+function addPostEditorImages(input){
+ if(!postEditorState||!input.files?.length)return;
+ const files=Array.from(input.files),available=Math.max(0,10-postEditorState.images.length);
+ for(const file of files.slice(0,available)){
+  if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>5*1024*1024){notify("รองรับ JPG, PNG หรือ WEBP ขนาดไม่เกิน 5 MB");continue}
+  postEditorState.images.push({existing:false,file,previewUrl:URL.createObjectURL(file)});
+ }
+ if(files.length>available)notify("โพสต์หนึ่งรายการเพิ่มรูปได้สูงสุด 10 รูป");
+ input.value="";updatePostEditorDirty();
+}
+async function postEditor(id=""){
+ let post=null;
+ if(id){try{post=(await api("/api/admin/posts/"+encodeURIComponent(id))).post}catch(error){notify(error.message);return}}
+ const images=(post?.images||[]).map(x=>({existing:true,url:x.image_url||x.url,key:x.object_key}));
+ postEditorState={id:id||"",content:post?.content||"",initialContent:post?.content||"",images,initialImages:images.map(x=>x.url)};
+ showModal('<h2>'+(id?'แก้ไขโพสต์':'สร้างโพสต์ใหม่')+'</h2><p class="modal-desc">เขียนข้อความและเพิ่มรูปภาพได้สูงสุด 10 รูป พร้อมดูตัวอย่างก่อนบันทึก</p><div class="field"><label>ข้อความโพสต์</label><textarea id="post-editor-content" maxlength="10000" rows="6" placeholder="เขียนข้อความโพสต์...">'+esc(postEditorState.content)+'</textarea></div><div class="field"><label>เพิ่มรูปภาพ</label><input type="file" accept="image/jpeg,image/png,image/webp" multiple onchange="addPostEditorImages(this)"><span class="help">JPG, PNG หรือ WEBP ไม่เกิน 5 MB ต่อรูป รวมไม่เกิน 10 รูป</span></div><div id="post-editor-images" class="post-editor-image-grid"></div><div id="post-editor-preview"></div><button id="post-save-btn" class="btn post-save-button" disabled onclick="savePostEditor()">'+(id?'บันทึกการแก้ไข':'เผยแพร่โพสต์')+'</button>');
+ document.getElementById("post-editor-content").addEventListener("input",updatePostEditorDirty);
+ updatePostEditorDirty();
+}
+async function savePostEditor(){
+ if(!postEditorState)return;
+ const button=document.getElementById("post-save-btn"),content=document.getElementById("post-editor-content")?.value||"";
+ if(!postEditorState.images.length&&!content.trim()){notify("โพสต์ต้องมีข้อความหรือรูปภาพ");return}
+ if(button){button.disabled=true;button.textContent="กำลังบันทึก..."}
+ try{
+  const urls=[];
+  for(const image of postEditorState.images){
+   if(image.existing)urls.push(image.url);
+   else{const uploaded=await uploadImageFile(image.file);urls.push(uploaded.url)}
+  }
+  const path="/api/admin/posts"+(postEditorState.id?"/"+encodeURIComponent(postEditorState.id):"");
+  await api(path,{method:postEditorState.id?"PUT":"POST",body:JSON.stringify({content,images:urls})});
+  postEditorState.images.filter(x=>!x.existing).forEach(x=>URL.revokeObjectURL(x.previewUrl));
+  postEditorState=null;closeModal();await loadAdminPosts();await loadPublicPosts();notify("บันทึกโพสต์แล้ว");
+ }catch(error){notify(error.message||"บันทึกโพสต์ไม่สำเร็จ");if(button){button.disabled=false;button.textContent="ลองบันทึกอีกครั้ง"}}
+}
+
 async function render(page){updateNav();const invite=location.pathname.match(/^\/admin\/invite\/([A-Za-z0-9_-]{43})\/?$/);if(invite){signUp(invite[1]);showAccountRestriction();return}if(page==='notifications')notificationsPage();else if(page==='home')home();else if(page==='signin')signIn();else if(page==='signup')signUp();else if(page==='terms'||page==='privacy')legal(page);else if(page==='orders')orders();else if(page==='account')account();else if(page==='wallet')walletPage();else if(page==='agent')agentPage();else if(page==='admin')admin();else if(page==='announcements')announcementsPage();else if(page==='ban-appeal')banAppealPage();else home();showAccountRestriction()}
 
 
