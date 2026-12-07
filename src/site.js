@@ -1944,6 +1944,7 @@ function clickPostReaction(kind,id,postId){
  selectPostReaction(kind,postId,id,"like");
 }
 async function selectPostReaction(kind,postId,id,reaction){
+ if(!state.user){notify("กรุณาเข้าสู่ระบบก่อนกดรีแอ็กชัน");go("signin");return}
  const picker=document.getElementById("post-reaction-picker-"+kind+"-"+id);if(picker)picker.style.display="none";
  try{
   await api(kind==="post"?"/api/posts/"+encodeURIComponent(postId)+"/reactions":"/api/posts/"+encodeURIComponent(postId)+"/comments/"+encodeURIComponent(id)+"/reactions",{method:"POST",body:JSON.stringify({reaction_type:reaction})});
@@ -2052,7 +2053,13 @@ async function loadAdminPosts(){
  }catch(error){box.innerHTML='<div class="notice-box">'+esc(error.message||"ไม่สามารถโหลดโพสต์ได้")+'</div>'}
 }
 function showAdminPostMenu(id,isPinned,isArchived){
- showModal('<h2>จัดการโพสต์</h2><p class="modal-desc">เลือกการทำงานกับโพสต์นี้</p><div style="display:grid;gap:8px"><button class="btn btn-outline" onclick="postEditor(&quot;'+esc(id)+'&quot;)"><i class="fa-solid fa-pen"></i> แก้ไขโพสต์</button><button class="btn btn-outline" onclick="changeAdminPostStatus(&quot;'+esc(id)+'&quot;,&quot;'+(isPinned?'unpin':'pin')+'&quot;)"><i class="fa-solid fa-thumbtack"></i> '+(isPinned?'ยกเลิกปักหมุด':'ปักหมุด')+'</button><button class="btn btn-outline" onclick="changeAdminPostStatus(&quot;'+esc(id)+'&quot;,&quot;'+(isArchived?'restore':'archive')+'&quot;)"><i class="fa-solid fa-box-archive"></i> '+(isArchived?'นำกลับมาเผยแพร่':'จัดเก็บ')+'</button><button class="btn btn-outline" onclick="openAdminPostComments(&quot;'+esc(id)+'&quot;)"><i class="fa-regular fa-comments"></i> ดูความคิดเห็น</button><button class="btn btn-danger" onclick="confirmDeleteAdminPost(&quot;'+esc(id)+'&quot;)"><i class="fa-solid fa-trash"></i> ลบโพสต์</button></div>');
+ const actions=[];
+ if(canAdmin("posts.manage"))actions.push('<button class="btn btn-outline" onclick="postEditor(&quot;'+esc(id)+'&quot;)"><i class="fa-solid fa-pen"></i> แก้ไขโพสต์</button>');
+ if(canAdmin("posts.manage"))actions.push('<button class="btn btn-outline" onclick="changeAdminPostStatus(&quot;'+esc(id)+'&quot;,&quot;'+(isPinned?'unpin':'pin')+'&quot;)"><i class="fa-solid fa-thumbtack"></i> '+(isPinned?'ยกเลิกปักหมุด':'ปักหมุด')+'</button>');
+ if(canAdmin("posts.manage"))actions.push('<button class="btn btn-outline" onclick="changeAdminPostStatus(&quot;'+esc(id)+'&quot;,&quot;'+(isArchived?'restore':'archive')+'&quot;)"><i class="fa-solid fa-box-archive"></i> '+(isArchived?'นำกลับมาเผยแพร่':'จัดเก็บ')+'</button>');
+ if(canAdmin("posts.view"))actions.push('<button class="btn btn-outline" onclick="openAdminPostComments(&quot;'+esc(id)+'&quot;)"><i class="fa-regular fa-comments"></i> ดูความคิดเห็น</button>');
+ if(canAdmin("posts.manage"))actions.push('<button class="btn btn-danger" onclick="confirmDeleteAdminPost(&quot;'+esc(id)+'&quot;)"><i class="fa-solid fa-trash"></i> ลบโพสต์</button>');
+ showModal('<h2>จัดการโพสต์</h2><p class="modal-desc">เลือกการทำงานกับโพสต์นี้</p><div style="display:grid;gap:8px">'+(actions.join("")||'<div class="empty">คุณมีสิทธิ์ดูโพสต์เท่านั้น</div>')+'</div>');
 }
 async function changeAdminPostStatus(id,action){
  try{await api("/api/admin/posts/"+encodeURIComponent(id)+"/status",{method:"PATCH",body:JSON.stringify({action})});closeModal();await loadAdminPosts();await loadPublicPosts();notify("อัปเดตโพสต์แล้ว")}
