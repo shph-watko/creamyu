@@ -202,7 +202,15 @@ img,video,iframe,canvas{max-width:100%}
 .post-actions{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:9px 0;margin-top:12px}
 .post-action-button{flex:1;min-width:0;border:0;background:transparent;color:#726873;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 5px;border-radius:10px;font:inherit;font-weight:600}
 .post-action-button:hover{background:#faf4f7}.post-action-button.active{color:#b56f95}
-.post-reaction-wrap{position:relative;flex:1;min-width:0}
+.post-actions .post-reaction-wrap{position:relative;flex:.95;min-width:0}
+.post-actions>.post-action-button.comment-action{flex:1.55;white-space:nowrap;flex-wrap:nowrap;gap:4px;font-size:12px;letter-spacing:-.2px}
+.post-actions>.post-action-button.comment-action .post-action-label,.post-actions>.post-action-button.comment-action .post-comment-count{white-space:nowrap;flex:none}
+.post-actions>.post-action-button:not(.comment-action){flex:.85}
+.post-page-topbar{display:flex;align-items:center;gap:12px;max-width:760px;margin:0 auto 14px;padding:8px 0}
+.post-page-topbar button{width:42px;height:42px;border:1px solid var(--line);border-radius:50%;background:#fff;color:var(--ink);font-size:16px}
+.post-page-topbar h1{font-size:18px;margin:0;font-weight:700}
+.post-card-standalone .post-comments{display:block;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.post-comments-heading{font-size:16px;font-weight:700;margin:0 0 12px;color:var(--ink)}
 .post-reaction-picker{display:none;gap:5px;align-items:center;position:absolute;z-index:4;left:0;bottom:calc(100% + 7px);padding:7px 9px;background:#fff;border:1px solid #eadde6;border-radius:999px;box-shadow:0 8px 28px rgba(40,25,38,.16)}
 .post-reaction-picker button{border:0;background:transparent;padding:4px;font-size:21px;border-radius:50%}
 .post-reaction-picker button:hover{background:#f6edf2;transform:scale(1.15)}
@@ -1923,7 +1931,7 @@ const POST_REACTION_TYPES=[
  {id:"sad",symbol:"😢",label:"เศร้า"},
  {id:"angry",symbol:"😡",label:"โกรธ"}
 ];
-let postReactionPressTimer=null,postReactionLongPressTarget="",postEditorState=null;
+let postReactionPressTimer=null,postReactionLongPressTarget="",postReactionLongPressAt=0,postEditorState=null,postReturnUrl="";
 function postDate(value){
  if(!value)return "เมื่อสักครู่";
  const raw=String(value).trim();
@@ -1945,22 +1953,57 @@ function postReactionPicker(kind,id,postId){
 function postReactionAction(kind,id,postId,current){
  const selected=POST_REACTION_TYPES.find(x=>x.id===current);
  const text=selected?selected.symbol+" "+selected.label:"ถูกใจ";
- return '<div class="post-reaction-wrap"><button type="button" class="post-action-button '+(current?'active':'')+'" onpointerdown="startPostReactionHold(&quot;'+kind+'&quot;,&quot;'+esc(id)+'&quot;,&quot;'+esc(postId)+'&quot;)" onpointerup="endPostReactionHold()" onpointerleave="endPostReactionHold()" onpointercancel="endPostReactionHold()" oncontextmenu="return false" onclick="clickPostReaction(&quot;'+kind+'&quot;,&quot;'+esc(id)+'&quot;,&quot;'+esc(postId)+'&quot;)">'+text+'</button>'+postReactionPicker(kind,id,postId)+'</div>';
+ return '<div class="post-reaction-wrap"><button type="button" class="post-action-button '+(current?'active':'')+'" onpointerdown="startPostReactionHold(&quot;'+kind+'&quot;,&quot;'+esc(id)+'&quot;,&quot;'+esc(postId)+'&quot;)" onpointerleave="cancelPostReactionHold()" onpointercancel="cancelPostReactionHold()" oncontextmenu="return false" onclick="clickPostReaction(&quot;'+kind+'&quot;,&quot;'+esc(id)+'&quot;,&quot;'+esc(postId)+'&quot;)"><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i><span>'+esc(text)+'</span></button>'+postReactionPicker(kind,id,postId)+'</div>';
 }
+function cancelPostReactionHold(){
+ if(postReactionPressTimer){clearTimeout(postReactionPressTimer);postReactionPressTimer=null}
+}
+function closePostReactionPickers(){
+ document.querySelectorAll(".post-reaction-picker").forEach(picker=>picker.style.display="none");
+}
+function bindPostReactionDismiss(){
+ if(window.__creamyuPostReactionDismissBound)return;
+ document.addEventListener("pointerup",event=>{
+  if(event.target&&event.target.closest&&event.target.closest(".post-reaction-picker"))return;
+  cancelPostReactionHold();
+  closePostReactionPickers();
+  const target=postReactionLongPressTarget;
+  if(target)setTimeout(()=>{if(postReactionLongPressTarget===target)postReactionLongPressTarget=""},350);
+ },true);
+ document.addEventListener("pointercancel",()=>{
+  cancelPostReactionHold();
+  closePostReactionPickers();
+  postReactionLongPressTarget="";
+  postReactionLongPressAt=0;
+ },true);
+ window.__creamyuPostReactionDismissBound=true;
+}
+bindPostReactionDismiss();
 function startPostReactionHold(kind,id,postId){
- endPostReactionHold();postReactionPressTimer=setTimeout(()=>{
+ cancelPostReactionHold();
+ postReactionLongPressTarget="";
+ postReactionLongPressAt=0;
+ postReactionPressTimer=setTimeout(()=>{
   postReactionLongPressTarget=kind+":"+id;
+  postReactionLongPressAt=Date.now();
   const picker=document.getElementById("post-reaction-picker-"+kind+"-"+id);
   if(picker)picker.style.display="flex";
  },480);
 }
-function endPostReactionHold(){if(postReactionPressTimer){clearTimeout(postReactionPressTimer);postReactionPressTimer=null}}
 function clickPostReaction(kind,id,postId){
- if(postReactionLongPressTarget===kind+":"+id){postReactionLongPressTarget="";return}
+ if(postReactionLongPressTarget===kind+":"+id&&Date.now()-postReactionLongPressAt<1200){
+  postReactionLongPressTarget="";
+  postReactionLongPressAt=0;
+  return;
+ }
+ postReactionLongPressTarget="";
+ postReactionLongPressAt=0;
  selectPostReaction(kind,postId,id,"like");
 }
 async function selectPostReaction(kind,postId,id,reaction){
  if(!state.user){notify("กรุณาเข้าสู่ระบบก่อนกดรีแอ็กชัน");go("signin");return}
+ postReactionLongPressTarget="";
+ postReactionLongPressAt=0;
  const picker=document.getElementById("post-reaction-picker-"+kind+"-"+id);if(picker)picker.style.display="none";
  try{
   await api(kind==="post"?"/api/posts/"+encodeURIComponent(postId)+"/reactions":"/api/posts/"+encodeURIComponent(postId)+"/comments/"+encodeURIComponent(id)+"/reactions",{method:"POST",body:JSON.stringify({reaction_type:reaction})});
@@ -1977,7 +2020,10 @@ function postCardMarkup(post,adminMode=false,standalone=false){
  const id=String(post.id),images=post.images||[],reactions=post.reaction_counts||{};
  const menu=adminMode?'<button type="button" class="post-menu-button" aria-label="เมนูโพสต์" onclick="showAdminPostMenu(&quot;'+esc(id)+'&quot;,'+(!!post.is_pinned)+','+(!!post.is_archived)+')">⋯</button>':'<button type="button" class="post-menu-button" aria-label="แชร์โพสต์" onclick="sharePost(&quot;'+esc(id)+'&quot;)"><i class="fa-solid fa-share-nodes"></i></button>';
  const commentCount=Number(post.comments_count||0);
- return '<article class="post-card" id="post-card-'+esc(id)+'"><div class="post-head">'+postAvatar(post.author_avatar_url,post.author_name_snapshot||"CREAMYU")+'<div class="post-author"><strong>'+esc(post.author_name_snapshot||"CREAMYU")+(post.author_role==="admin"?' <span class="status ok">ร้านค้า</span>':'')+'</strong><span class="post-meta">'+postDate(post.created_at)+(post.is_pinned?' · <span class="post-pinned-label"><i class="fa-solid fa-thumbtack"></i> ปักหมุด</span>':'')+'</span></div>'+menu+'</div><div class="post-content">'+esc(post.content||"").replace(/\n/g,"<br>")+'</div>'+postImageGrid(images)+postReactionSummary(reactions)+'<div class="post-actions">'+postReactionAction("post",id,id,post.viewer_reaction)+'<button type="button" class="post-action-button" onclick="togglePostComments(&quot;'+esc(id)+'&quot;)"><i class="fa-regular fa-comment"></i> แสดงความคิดเห็น '+(commentCount?'('+commentCount+')':'')+'</button><button type="button" class="post-action-button" onclick="sharePost(&quot;'+esc(id)+'&quot;)"><i class="fa-solid fa-share"></i> แชร์</button></div><div class="post-comments" id="post-comments-'+esc(id)+'" style="display:none"><div id="post-comments-list-'+esc(id)+'"><div class="help">กำลังโหลดความคิดเห็น...</div></div>'+(!state.user?'<div class="post-composer"><button class="btn btn-outline" onclick="go(&quot;signin&quot;)">เข้าสู่ระบบเพื่อแสดงความคิดเห็น</button></div>':'<div class="post-composer"><textarea id="post-comment-text-'+esc(id)+'" maxlength="3000" placeholder="เขียนความคิดเห็น..."></textarea><div class="post-composer-footer"><label class="btn btn-outline btn-small"><i class="fa-regular fa-image"></i> เพิ่มรูป<input id="post-comment-file-'+esc(id)+'" type="file" accept="image/jpeg,image/png,image/webp" hidden></label><select id="post-comment-order-'+esc(id)+'"><option value="">แนบคำสั่งซื้อ (ไม่บังคับ)</option></select><button type="button" class="btn btn-primary btn-small" onclick="submitPostComment(&quot;'+esc(id)+'&quot;)">ส่งความคิดเห็น</button></div></div>')+'</div></article>';
+ const commentAction=standalone
+  ?'<button type="button" class="post-action-button comment-action" onclick="scrollToPostComments(&quot;'+esc(id)+'&quot;)"><i class="fa-regular fa-comment"></i><span class="post-action-label">แสดงความคิดเห็น</span>'+(commentCount?'<span class="post-comment-count">('+commentCount+')</span>':'')+'</button>'
+  :'<button type="button" class="post-action-button comment-action" onclick="openPostPage(&quot;'+esc(id)+'&quot;)"><i class="fa-regular fa-comment"></i><span class="post-action-label">แสดงความคิดเห็น</span>'+(commentCount?'<span class="post-comment-count">('+commentCount+')</span>':'')+'</button>';
+ return '<article class="post-card '+(standalone?'post-card-standalone':'')+'" id="post-card-'+esc(id)+'"><div class="post-head">'+postAvatar(post.author_avatar_url,post.author_name_snapshot||"CREAMYU")+'<div class="post-author"><strong>'+esc(post.author_name_snapshot||"CREAMYU")+(post.author_role==="admin"?' <span class="status ok">ร้านค้า</span>':'')+'</strong><span class="post-meta">'+postDate(post.created_at)+(post.is_pinned?' · <span class="post-pinned-label"><i class="fa-solid fa-thumbtack"></i> ปักหมุด</span>':'')+'</span></div>'+menu+'</div><div class="post-content">'+esc(post.content||"").replace(/\n/g,"<br>")+'</div>'+postImageGrid(images)+postReactionSummary(reactions)+'<div class="post-actions">'+postReactionAction("post",id,id,post.viewer_reaction)+commentAction+'<button type="button" class="post-action-button" onclick="sharePost(&quot;'+esc(id)+'&quot;)"><i class="fa-solid fa-share"></i> แชร์</button></div><div class="post-comments" id="post-comments-'+esc(id)+'" style="display:'+(standalone?'block':'none')+'">'+(standalone?'<h3 class="post-comments-heading">ความคิดเห็น'+(commentCount?' ('+commentCount+')':'')+'</h3>':'')+'<div id="post-comments-list-'+esc(id)+'"><div class="help">กำลังโหลดความคิดเห็น...</div></div>'+(!state.user?'<div class="post-composer"><button class="btn btn-outline" onclick="go(&quot;signin&quot;)">เข้าสู่ระบบเพื่อแสดงความคิดเห็น</button></div>':'<div class="post-composer"><textarea id="post-comment-text-'+esc(id)+'" maxlength="3000" placeholder="เขียนความคิดเห็น..."></textarea><div class="post-composer-footer"><label class="btn btn-outline btn-small"><i class="fa-regular fa-image"></i> เพิ่มรูป<input id="post-comment-file-'+esc(id)+'" type="file" accept="image/jpeg,image/png,image/webp" hidden></label><select id="post-comment-order-'+esc(id)+'"><option value="">แนบคำสั่งซื้อ (ไม่บังคับ)</option></select><button type="button" class="btn btn-primary btn-small" onclick="submitPostComment(&quot;'+esc(id)+'&quot;)">ส่งความคิดเห็น</button></div></div>')+'</div></article>';
 }
 async function loadPublicPosts(){
  const box=document.getElementById("public-posts-feed");if(!box)return;
@@ -1991,16 +2037,32 @@ function sharePost(id){
  copyPaymentValue(link,"ลิงก์โพสต์");
 }
 function openPostPage(id){
+ postReturnUrl=location.pathname+location.search+location.hash;
  history.pushState({page:"post",params:{id}}, "", "/post/"+encodeURIComponent(id));
  render("post",{id});window.scrollTo({top:0,behavior:"smooth"});
 }
+function goBackFromPost(){
+ if(postReturnUrl){
+  postReturnUrl="";
+  history.back();
+  return;
+ }
+ go("home");
+}
+function scrollToPostComments(postId){
+ const box=document.getElementById("post-comments-"+postId);
+ if(!box)return;
+ box.style.display="block";
+ box.scrollIntoView({behavior:"smooth",block:"start"});
+ if(state.user)loadOwnPostOrders(postId);
+}
 async function showPostPage(id){
- app.innerHTML='<div class="page-shell"><div class="wrap"><button class="btn btn-outline btn-small" onclick="go(&quot;home&quot;)"><i class="fa-solid fa-arrow-left"></i> กลับหน้าแรก</button><div id="single-post-content" style="max-width:760px;margin:18px auto"><div class="empty">กำลังโหลดโพสต์...</div></div></div></div>';
+ app.innerHTML='<div class="page-shell"><div class="wrap"><div class="post-page-topbar"><button type="button" aria-label="ย้อนกลับ" onclick="goBackFromPost()"><i class="fa-solid fa-arrow-left"></i></button><h1>โพสต์</h1></div><div id="single-post-content" style="max-width:760px;margin:0 auto"><div class="empty">กำลังโหลดโพสต์...</div></div></div></div>';
  const box=document.getElementById("single-post-content");if(!box)return;
  try{
   const d=await api("/api/posts/"+encodeURIComponent(id));
   box.innerHTML=postCardMarkup(d.post,false,true);
-  togglePostComments(id);
+  await Promise.all([loadPostComments(id),loadOwnPostOrders(id)]);
  }catch(error){box.innerHTML='<div class="empty">ไม่พบโพสต์นี้ หรือโพสต์ถูกจัดเก็บแล้ว</div>'}
 }
 async function togglePostComments(postId){
