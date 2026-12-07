@@ -412,7 +412,7 @@ function cookieIllustrationSvg(){
 function cookiePolicyLink(settings){
  const href=String(settings.policy_url||'/privacy');
  if(/^https:\/\//i.test(href))return '<a class="cookie-consent-link" href="'+esc(href)+'" target="_blank" rel="noopener">อ่านนโยบายความเป็นส่วนตัว <i class="fa-solid fa-arrow-up-right-from-square"></i></a>';
- if(href==='/privacy')return '<a class="cookie-consent-link" href="/privacy" onclick="go(\\'privacy\\');return false">อ่านนโยบายความเป็นส่วนตัว <i class="fa-solid fa-arrow-right"></i></a>';
+ if(href==='/privacy')return '<a class="cookie-consent-link" href="/privacy" onclick="go(&quot;privacy&quot;);return false">อ่านนโยบายความเป็นส่วนตัว <i class="fa-solid fa-arrow-right"></i></a>';
  return '<a class="cookie-consent-link" href="'+esc(href)+'">อ่านนโยบายความเป็นส่วนตัว <i class="fa-solid fa-arrow-right"></i></a>';
 }
 function renderCookieConsent(settings,preview=false,view='intro'){
