@@ -1884,6 +1884,46 @@ function clearWebsiteImage(field){
  if(hidden)hidden.value='';if(preview)preview.innerHTML='<span class="help">ยังไม่ได้เลือกรูปภาพ</span>';if(status)status.textContent='ลบรูปที่เลือกแล้ว — กดบันทึกการตั้งค่าเพื่อยืนยัน';
  if(field==='hero_image_url')updateWebsiteHeroPreview();
 }
+function websiteHeroValue(key){return document.getElementById('website-'+key)?.value??''}
+function setWebsiteHeroPreset(mode){
+ const color=document.getElementById('website-hero_bg_overlay_color'),opacity=document.getElementById('website-hero_bg_overlay_opacity');
+ if(mode==='light'){if(color)color.value='#ffffff';if(opacity)opacity.value='68'}
+ else if(mode==='dark'){if(color)color.value='#17121d';if(opacity)opacity.value='58'}
+ updateWebsiteHeroPreview();
+}
+function updateWebsiteHeroPreview(){
+ const preview=document.getElementById('website-hero-live-preview');
+ if(!preview)return;
+ const read=key=>websiteHeroValue(key),image=read('hero_image_url');
+ preview.classList.toggle('has-custom-background',!!image);
+ if(image)preview.style.setProperty('--hero-bg-image','url('+JSON.stringify(image)+')');
+ else preview.style.removeProperty('--hero-bg-image');
+ const positions={center:'center center',top:'center top',bottom:'center bottom',left:'left center',right:'right center'};
+ preview.style.setProperty('--hero-bg-position',positions[read('hero_bg_position')]||'center center');
+ preview.style.setProperty('--hero-bg-zoom',String(Math.max(.8,Math.min(1.8,Number(read('hero_bg_zoom')||100)/100))));
+ preview.style.setProperty('--hero-overlay-color',read('hero_bg_overlay_color')||'#ffffff');
+ preview.style.setProperty('--hero-overlay-opacity',String(Math.max(0,Math.min(.95,Number(read('hero_bg_overlay_opacity')||0)/100))));
+ preview.style.setProperty('--hero-title-color',read('hero_title_color')||'#2d2334');
+ preview.style.setProperty('--hero-copy-color',read('hero_copy_color')||'#65596d');
+ preview.style.setProperty('--hero-title-size',(Math.max(28,Math.min(56,Number(read('hero_title_size'))||50)))+'px');
+ preview.style.setProperty('--hero-copy-size',(Math.max(13,Math.min(22,Number(read('hero_copy_size'))||15)))+'px');
+ preview.style.setProperty('--hero-button-scale',String(Math.max(.8,Math.min(1.3,Number(read('hero_button_scale')||100)/100))));
+ const primaryStyle=heroHexToRgba(read('primary_button_bg')||'#b97794',Number(read('primary_button_opacity')||100)/100);
+ const secondaryStyle=heroHexToRgba(read('secondary_button_bg')||'#ffffff',Number(read('secondary_button_opacity')||100)/100);
+ [document.getElementById('website-primary-preview'),document.getElementById('website-primary-preview-copy')].filter(Boolean).forEach(el=>{el.style.background=primaryStyle;el.style.color=read('primary_button_text')||'#ffffff'});
+ [document.getElementById('website-secondary-preview'),document.getElementById('website-secondary-preview-copy')].filter(Boolean).forEach(el=>{el.style.background=secondaryStyle;el.style.color=read('secondary_button_text')||'#675b69';el.style.borderColor=secondaryStyle});
+ document.querySelectorAll('[data-hero-range]').forEach(input=>{
+  const output=document.getElementById(input.id+'-value');
+  if(output)output.textContent=input.value+(input.dataset.suffix||'');
+ });
+}
+function updateWebsiteHeroControl(){updateWebsiteHeroPreview()}
+function websiteHeroColorControl(key,title,value,editable){
+ return '<div class="field"><label>'+title+'</label><div class="website-color-row"><input type="color" id="website-'+key+'" value="'+esc(value)+'" '+(editable?'':'disabled')+' oninput="updateWebsiteHeroPreview()"></div></div>';
+}
+function websiteHeroRange(key,title,value,min,max,step,suffix,editable){
+ return '<div class="field"><label for="website-'+key+'">'+title+' <strong id="website-'+key+'-value">'+value+(suffix||'')+'</strong></label><input data-hero-range data-suffix="'+(suffix||'')+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'" id="website-'+key+'" value="'+value+'" oninput="updateWebsiteHeroControl()" '+(editable?'':'disabled')+' style="width:100%"></div>';
+}
 async function loadAdminWebsiteSettings(){
  const box=document.getElementById('admin-website-settings-form');if(!box)return;
  try{
