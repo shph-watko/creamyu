@@ -2049,6 +2049,106 @@ async function api(request, env, ctx) {
     return json({success:true,id,name:safeName,size:file.size,type:mime},201);
   }
 
+
+  if(path==="/api/posts"&&method==="GET"){
+    const viewer=await currentUser(request,env);
+    const rows=await env.DB.prepare("SELECT p.id,p.content,p.author_name_snapshot,p.is_pinned,p.created_at,p.updated_at,u.role AS author_role,(SELECT ca.avatar_url FROM connected_accounts ca WHERE ca.user_id=u.id AND ca.avatar_url IS NOT NULL AND ca.avatar_url<>'' ORDER BY CASE WHEN ca.provider='google' THEN 0 ELSE 1 END,ca.updated_at DESC LIMIT 1) AS author_avatar_url,(SELECT COUNT(*) FROM post_comments c WHERE c.post_id=p.id) AS comments_count FROM posts p LEFT JOIN users u ON u.id=p.author_id WHERE p.is_archived=0 ORDER BY p.is_pinned DESC,p.created_at DESC LIMIT 50").all();
+    const posts=rows.results||[];
+    if(!posts.length)return json({success:true,posts:[]});
+    const ids=posts.map(p=>p.id),marks=ids.map(()=>"?").join(",");
+    const [media,reactions,mine]=await Promise.all([
+      env.DB.prepare("SELECT post_id,id,image_url,sort_order FROM post_media WHERE post_id IN ("+marks+") ORDER BY sort_order,id").bind(...ids).all(),
+      env.DB.prepare("SELECT post_id,reaction_type,COUNT(*) AS total FROM post_reactions WHERE post_id IN ("+marks+") GROUP BY post_id,reaction_type").bind(...ids).all(),
+      viewer?env.DB.prepare("SELECT post_id,reaction_type FROM post_reactions WHERE user_id=? AND post_id IN ("+marks+")").bind(viewer.id,...ids).all():Promise.resolve({results:[]})
+    ]);
+    const images={},counts={},mineByPost={};
+    for(const row of media.results||[])(images[row.post_id]||(images[row.post_id]=[])).push({id:row.id,url:row.image_url});
+    for(const row of reactions.results||[])(counts[row.post_id]||(counts[row.post_id]={}))[row.reaction_type]=Number(row.total||0);
+    for(const row of mine.results||[])mineByPost[row.post_id]=row.reaction_type;
+    return json({success:true,posts:posts.map(p=>({...p,is_pinned:!!p.is_pinned,images:images[p.id]||[],reaction_counts:counts[p.id]||{},viewer_reaction:mineByPost[p.id]||null}))});
+  }
+  if(path==="/api/posts/my-orders"&&method==="GET"){
+    const user=await userRequired(request,env);
+    const rows=await env.DB.prepare("SELECT id,order_no,game_name_snapshot,package_name_snapshot,order_status,payment_status,created_at FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 30").bind(user.id).all();
+    return json({success:true,orders:rows.results||[]});
+  }
+  if(path==="/api/posts/upload"&&method==="POST"){
+    const user=await userRequired(request,env),form=await request.formData(),file=form.get("file");
+    if(!(file instanceof File)||file.size<1||file.size>MAX_SLIP_BYTES)throw new HttpError("กรุณาเลือกรูปภาพขนาดไม่เกิน 5 MB");
+    const bytes=new Uint8Array(await file.arrayBuffer()),mime=await slipMime(bytes);
+    if(!mime)throw new HttpError("รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP");
+    const id=randomId(),ext=mime==="image/png"?"png":mime==="image/webp"?"webp":"jpg",key="images/"+id+"."+ext;
+    await env.ASSETS.put(key,bytes,{httpMetadata:{contentType:mime,cacheControl:"public, max-age=31536000, immutable"},customMetadata:{uploadedBy:user.id,kind:"post"}});
+    await audit(env,user.id,"post.image.upload","image",id,{size:bytes.length,mime_type:mime});
+    return json({success:true,url:"/media/"+id},201);
+  }
+  const postParts=path.split("/");
+  const requestedPostId=postParts[1]===""&&postParts[2]==="api"&&postParts[3]==="posts"?decodeURIComponent(postParts[4]||""):"";
+  if(requestedPostId&&postParts.length===5&&postParts[4]==="comments"&&method==="GET"){
+    const viewer=await currentUser(request,env),pid=requestedPostId;
+    const post=await env.DB.prepare("SELECT id FROM posts WHERE id=? AND is_archived=0").bind(pid).first();
+    if(!post)throw new HttpError("ไม่พบโพสต์นี้",404);
+    const canSeePrivate=!!(viewer&&(isStoreOwner(viewer)||(viewer.role==="admin"&&hasAdminPermission(viewer,"posts.orders.view"))));
+    const orderFields=canSeePrivate?",o.id AS linked_order_id,o.order_no AS linked_order_no,o.game_name_snapshot AS linked_game_name,o.package_name_snapshot AS linked_package_name,o.order_status AS linked_order_status,o.payment_status AS linked_payment_status,o.total_satang AS linked_total_satang":"";
+    const rows=await env.DB.prepare("SELECT c.id,c.parent_id,c.content,c.image_url,c.created_at,c.updated_at,u.id AS user_id,u.username,u.role AS user_role,(SELECT ca.avatar_url FROM connected_accounts ca WHERE ca.user_id=u.id AND ca.avatar_url IS NOT NULL AND ca.avatar_url<>'' ORDER BY CASE WHEN ca.provider='google' THEN 0 ELSE 1 END,ca.updated_at DESC LIMIT 1) AS avatar_url"+orderFields+" FROM post_comments c LEFT JOIN users u ON u.id=c.user_id LEFT JOIN orders o ON o.id=c.order_id WHERE c.post_id=? "+(canSeePrivate?"":"AND (c.content<>'' OR c.image_url IS NOT NULL)")+" ORDER BY c.created_at,c.id LIMIT 300").bind(pid).all();
+    const comments=rows.results||[];
+    if(!comments.length)return json({success:true,comments:[],can_see_private_orders:canSeePrivate});
+    const ids=comments.map(c=>c.id),marks=ids.map(()=>"?").join(",");
+    const [reactionRows,mineRows]=await Promise.all([
+      env.DB.prepare("SELECT comment_id,reaction_type,COUNT(*) AS total FROM post_comment_reactions WHERE comment_id IN ("+marks+") GROUP BY comment_id,reaction_type").bind(...ids).all(),
+      viewer?env.DB.prepare("SELECT comment_id,reaction_type FROM post_comment_reactions WHERE user_id=? AND comment_id IN ("+marks+")").bind(viewer.id,...ids).all():Promise.resolve({results:[]})
+    ]);
+    const counts={},mine={};
+    for(const r of reactionRows.results||[])(counts[r.comment_id]||(counts[r.comment_id]={}))[r.reaction_type]=Number(r.total||0);
+    for(const r of mineRows.results||[])mine[r.comment_id]=r.reaction_type;
+    return json({success:true,can_see_private_orders:canSeePrivate,comments:comments.map(c=>{
+      const item={id:c.id,parent_id:c.parent_id,content:c.content,image_url:c.image_url,created_at:c.created_at,updated_at:c.updated_at,username:c.username||"สมาชิกที่ลบไปแล้ว",user_id:c.user_id,user_role:c.user_role,avatar_url:c.avatar_url||null,reaction_counts:counts[c.id]||{},viewer_reaction:mine[c.id]||null};
+      if(canSeePrivate&&c.linked_order_id)item.order={id:c.linked_order_id,order_no:c.linked_order_no,game_name:c.linked_game_name,package_name:c.linked_package_name,order_status:c.linked_order_status,payment_status:c.linked_payment_status,total_satang:c.linked_total_satang};
+      return item;
+    })});
+  }
+  if(requestedPostId&&postParts.length===5&&postParts[4]==="comments"&&method==="POST"){
+    const user=await userRequired(request,env),pid=requestedPostId,b=await readJson(request);
+    const content=String(b.content||"").slice(0,3000),imageUrl=String(b.image_url||"").trim(),orderId=String(b.order_id||"").trim(),parentId=String(b.parent_id||"").trim();
+    if(!content.trim()&&!imageUrl&&!orderId)throw new HttpError("กรุณาพิมพ์ความคิดเห็น เลือกรูปภาพ หรือแนบคำสั่งซื้อ");
+    if(imageUrl&&!imageUrl.startsWith("/media/"))throw new HttpError("รูปภาพความคิดเห็นไม่ถูกต้อง");
+    const mediaId=imageUrl?imageUrl.slice(7):"";
+    if(mediaId&&!/^[0-9a-f-]{36}$/i.test(mediaId))throw new HttpError("รูปภาพความคิดเห็นไม่ถูกต้อง");
+    const post=await env.DB.prepare("SELECT id FROM posts WHERE id=? AND is_archived=0").bind(pid).first();
+    if(!post)throw new HttpError("ไม่พบโพสต์นี้",404);
+    let objectKey="";
+    if(mediaId){const found=await env.ASSETS.list({prefix:"images/"+mediaId+".",limit:1});if(!found.objects?.length)throw new HttpError("ไม่พบไฟล์รูปภาพที่แนบ",404);objectKey=found.objects[0].key;}
+    if(orderId){const order=await env.DB.prepare("SELECT id FROM orders WHERE id=? AND user_id=?").bind(orderId,user.id).first();if(!order)throw new HttpError("เลือกได้เฉพาะคำสั่งซื้อของบัญชีคุณ",403);}
+    if(parentId){const parent=await env.DB.prepare("SELECT id FROM post_comments WHERE id=? AND post_id=?").bind(parentId,pid).first();if(!parent)throw new HttpError("ไม่พบความคิดเห็นที่ต้องการตอบกลับ",404);}
+    const id=randomId();
+    await env.DB.prepare("INSERT INTO post_comments(id,post_id,parent_id,user_id,content,image_url,image_object_key,order_id) VALUES(?,?,?,?,?,?,?,?)").bind(id,pid,parentId||null,user.id,content,imageUrl||null,objectKey,orderId||null).run();
+    await audit(env,user.id,"post.comment.create","post_comment",id,{post_id:pid,has_image:!!imageUrl,has_private_order:!!orderId,parent_id:parentId||null});
+    return json({success:true,id},201);
+  }
+  if(requestedPostId&&postParts.length===5&&postParts[4]==="reactions"&&["POST","DELETE"].includes(method)){
+    const user=await userRequired(request,env),pid=requestedPostId,post=await env.DB.prepare("SELECT id FROM posts WHERE id=? AND is_archived=0").bind(pid).first();
+    if(!post)throw new HttpError("ไม่พบโพสต์นี้",404);
+    if(method==="DELETE"){await env.DB.prepare("DELETE FROM post_reactions WHERE post_id=? AND user_id=?").bind(pid,user.id).run();return json({success:true,reaction:null});}
+    const b=await readJson(request),type=String(b.reaction_type||"like");
+    if(!["like","love","haha","wow","sad","angry"].includes(type))throw new HttpError("ประเภทรีแอ็กชันไม่ถูกต้อง");
+    const old=await env.DB.prepare("SELECT reaction_type FROM post_reactions WHERE post_id=? AND user_id=?").bind(pid,user.id).first();
+    if(old?.reaction_type===type){await env.DB.prepare("DELETE FROM post_reactions WHERE post_id=? AND user_id=?").bind(pid,user.id).run();return json({success:true,reaction:null});}
+    await env.DB.prepare("INSERT INTO post_reactions(post_id,user_id,reaction_type) VALUES(?,?,?) ON CONFLICT(post_id,user_id) DO UPDATE SET reaction_type=excluded.reaction_type,updated_at=datetime('now')").bind(pid,user.id,type).run();
+    return json({success:true,reaction:type});
+  }
+  if(requestedPostId&&postParts.length===7&&postParts[4]==="comments"&&postParts[6]==="reactions"&&["POST","DELETE"].includes(method)){
+    const user=await userRequired(request,env),pid=requestedPostId,cid=decodeURIComponent(postParts[5]);
+    const comment=await env.DB.prepare("SELECT id FROM post_comments WHERE id=? AND post_id=?").bind(cid,pid).first();
+    if(!comment)throw new HttpError("ไม่พบความคิดเห็นนี้",404);
+    if(method==="DELETE"){await env.DB.prepare("DELETE FROM post_comment_reactions WHERE comment_id=? AND user_id=?").bind(cid,user.id).run();return json({success:true,reaction:null});}
+    const b=await readJson(request),type=String(b.reaction_type||"like");
+    if(!["like","love","haha","wow","sad","angry"].includes(type))throw new HttpError("ประเภทรีแอ็กชันไม่ถูกต้อง");
+    const old=await env.DB.prepare("SELECT reaction_type FROM post_comment_reactions WHERE comment_id=? AND user_id=?").bind(cid,user.id).first();
+    if(old?.reaction_type===type){await env.DB.prepare("DELETE FROM post_comment_reactions WHERE comment_id=? AND user_id=?").bind(cid,user.id).run();return json({success:true,reaction:null});}
+    await env.DB.prepare("INSERT INTO post_comment_reactions(comment_id,user_id,reaction_type) VALUES(?,?,?) ON CONFLICT(comment_id,user_id) DO UPDATE SET reaction_type=excluded.reaction_type,updated_at=datetime('now')").bind(cid,user.id,type).run();
+    return json({success:true,reaction:type});
+  }
+
   if (path.startsWith("/api/admin/")) {
     const admin = await adminRequired(request,env);
     if(path==="/api/admin/access"&&method==="GET"){
