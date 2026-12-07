@@ -402,7 +402,7 @@ function initCookieConsent(settings){
  if(cookieConsentSettings.enabled===false)return;
  try{
   const saved=JSON.parse(localStorage.getItem('creamyu_cookie_consent')||'null');
-  if(saved&&saved.accepted===true&&Number(saved.version)===Number(cookieConsentSettings.version))return;
+  if(saved&&saved.accepted===true&&Number(saved.version)===Number(cookieConsentSettings.version)){window.CREAMYU_COOKIE_CONSENT=saved;return;}
  }catch{}
  renderCookieConsent(cookieConsentSettings,false,'intro');
 }
@@ -412,7 +412,8 @@ function cookieIllustrationSvg(){
 function cookiePolicyLink(settings){
  const href=String(settings.policy_url||'/privacy');
  if(/^https:\/\//i.test(href))return '<a class="cookie-consent-link" href="'+esc(href)+'" target="_blank" rel="noopener">อ่านนโยบายความเป็นส่วนตัว <i class="fa-solid fa-arrow-up-right-from-square"></i></a>';
- return '<a class="cookie-consent-link" href="/privacy" onclick="go(\'privacy\');return false">อ่านนโยบายความเป็นส่วนตัว <i class="fa-solid fa-arrow-right"></i></a>';
+ if(href==='/privacy')return '<a class="cookie-consent-link" href="/privacy" onclick="go(\\'privacy\\');return false">อ่านนโยบายความเป็นส่วนตัว <i class="fa-solid fa-arrow-right"></i></a>';
+ return '<a class="cookie-consent-link" href="'+esc(href)+'">อ่านนโยบายความเป็นส่วนตัว <i class="fa-solid fa-arrow-right"></i></a>';
 }
 function renderCookieConsent(settings,preview=false,view='intro'){
  cookieConsentSettings={...COOKIE_CONSENT_CLIENT_DEFAULTS,...(settings||{})};
@@ -465,6 +466,9 @@ function acceptAllCookies(){storeCookieConsent({preferences:cookieConsentSetting
 function saveCookieConsentChoices(){storeCookieConsent({preferences:cookieConsentSettings.preferences_enabled!==false&&cookieConsentDraft.preferences,analytics:cookieConsentSettings.analytics_enabled!==false&&cookieConsentDraft.analytics,marketing:cookieConsentSettings.marketing_enabled!==false&&cookieConsentDraft.marketing});}
 function rejectOptionalCookies(){storeCookieConsent({preferences:false,analytics:false,marketing:false});}
 function openCookieSettings(){renderCookieConsent(cookieConsentSettings,false,'settings');}
+function getCookieConsent(){try{return JSON.parse(localStorage.getItem('creamyu_cookie_consent')||'null')}catch{return null}}
+function hasCookieConsent(category){if(category==='necessary')return true;const consent=window.CREAMYU_COOKIE_CONSENT||getCookieConsent();return !!(consent&&consent.accepted&&consent.categories&&consent.categories[category]===true)}
+window.CREAMYU_HAS_COOKIE_CONSENT=hasCookieConsent;
 function cookieAdminField(key,title,value,type='text',help=''){
  return '<div class="field"><label for="cookie-'+key+'">'+title+'</label><input id="cookie-'+key+'" type="'+type+'" value="'+esc(value??'')+'" '+(type==='url'?'maxlength="400"':'maxlength="700"')+'>'+ (help?'<span class="help">'+help+'</span>':'')+'</div>';
 }
