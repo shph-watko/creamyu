@@ -70,7 +70,18 @@ function adminApiPermission(path,method) {
   if(path==="/api/admin/pages"&&method==="GET")return "pages.view";
   if(/^\/api\/admin\/pages\/(terms|privacy)$/.test(path)&&method==="PUT")return "pages.edit";
   if(path==="/api/admin/settings"&&method==="GET")return "settings.view";
+
   if(path==="/api/admin/settings"&&method==="PUT")return "settings.edit";
+  if(path==="/api/admin/website-settings"&&method==="GET")return "website.settings.view";
+  if(path==="/api/admin/website-settings"&&method==="PUT")return "website.settings.edit";
+  if(path==="/api/admin/posts"&&method==="GET")return "posts.view";
+  if(path==="/api/admin/posts"&&method==="POST")return "posts.manage";
+  if(path.startsWith("/api/admin/posts/orders/")&&method==="GET")return "posts.orders.view";
+  if(path.startsWith("/api/admin/posts/")&&path.endsWith("/comments")&&method==="GET")return "posts.view";
+  if(path.startsWith("/api/admin/posts/")&&path.includes("/comments/")&&method==="DELETE")return "posts.moderate";
+  if(path.startsWith("/api/admin/posts/")&&path.endsWith("/status")&&method==="PATCH")return "posts.manage";
+  if(path.startsWith("/api/admin/posts/")&&method==="GET")return "posts.view";
+  if(path.startsWith("/api/admin/posts/")&&["PUT","DELETE"].includes(method))return "posts.manage";
   if(path==="/api/admin/users"&&method==="GET")return "members.view";
   if(/^\/api\/admin\/users\/[^/]+\/restriction$/.test(path)&&method==="POST")return "members.restrict";
   if(/^\/api\/admin\/users\/[^/]+\/credit$/.test(path)&&method==="POST")return "members.credit";
