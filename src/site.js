@@ -202,7 +202,8 @@ img,video,iframe,canvas{max-width:100%}
 .post-actions{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:9px 0;margin-top:12px}
 .post-action-button{flex:1;min-width:0;border:0;background:transparent;color:#726873;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 5px;border-radius:10px;font:inherit;font-weight:600}
 .post-action-button:hover{background:#faf4f7}.post-action-button.active{color:#b56f95}
-.post-actions .post-reaction-wrap{position:relative;flex:.95;min-width:0}
+.post-reaction-wrap{position:relative;flex:1;min-width:0}
+.post-actions .post-reaction-wrap{flex:.95;min-width:0}
 .post-actions>.post-action-button.comment-action{flex:1.55;white-space:nowrap;flex-wrap:nowrap;gap:4px;font-size:12px;letter-spacing:-.2px}
 .post-actions>.post-action-button.comment-action .post-action-label,.post-actions>.post-action-button.comment-action .post-comment-count{white-space:nowrap;flex:none}
 .post-actions>.post-action-button:not(.comment-action){flex:.85}
