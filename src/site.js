@@ -1824,7 +1824,7 @@ async function loadAdminWebsiteSettings(){
    colorCard('primary_button_bg','สีพื้นหลังปุ่มเลือกเกม',v.primary_button_bg||'#b97794','all')+
    colorCard('primary_button_text','สีข้อความปุ่มเลือกเกม',v.primary_button_text||'#ffffff','all')+
    colorCard('secondary_button_bg','สีพื้นหลังปุ่มตรวจสอบออเดอร์',v.secondary_button_bg||'#ffffff','all')+
-   colorCard('secondary_button_text','สีข้อความปุ่มตรวจสอบออเดอร์',v.secondary_button_text||'#675b69','neutral')+
+   colorCard('secondary_button_text','สีข้อความปุ่มตรวจสอบออเดอร์',v.secondary_button_text||'#675b69','all')+
    '<div class="panel-card" style="background:#faf7f9;padding:13px;margin-top:12px"><strong>ตัวอย่างปุ่ม</strong><div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:12px"><button type="button" id="website-primary-preview" class="btn btn-primary">เลือกเกมที่ต้องการ <i class="fa-solid fa-arrow-right"></i></button><button type="button" id="website-secondary-preview" class="btn btn-outline">ตรวจสอบออเดอร์</button></div></div></div>'+
    '<button class="btn btn-primary" style="width:100%" '+(editable?'':'disabled')+'>บันทึกการตั้งค่าเว็บไซต์</button></form>';
   ['primary_button_bg','primary_button_text','secondary_button_bg','secondary_button_text'].forEach(key=>{
