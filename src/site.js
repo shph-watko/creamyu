@@ -271,12 +271,13 @@ function hideToast(){document.getElementById('toast').classList.remove('show')}
 function closeModal(){document.getElementById('modal-root').classList.remove('show')}
 function showModal(html){document.getElementById('modal-content').innerHTML=html;document.getElementById('modal-root').classList.add('show');if(typeof applyAdminPermissionControls==='function')applyAdminPermissionControls()}
 function go(page,params={}){history.pushState({page,params},'',page==='post'?'/post/'+encodeURIComponent(params.id||''):page==='home'?'/':page==='signin'?'/signin':page==='signup'?'/signup':page==='terms'?'/terms':page==='privacy'?'/privacy':page==='orders'?'/orders':page==='admin'?'/admin':page==='account'?'/account':page==='wallet'?'/wallet':page==='agent'?'/agent':page==='announcements'?'/announcements':page==='notifications'?'/notifications':page==='ban-appeal'?'/ban-appeal':'/');render(page,params);window.scrollTo({top:0,behavior:'smooth'})}
-window.onpopstate=()=>{const p=location.pathname,postMatch=p.match(/^\\/post\\/([^/]+)\\/?$/);render(postMatch?'post':p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':p==='/ban-appeal'?'ban-appeal':'home')};
+window.onpopstate=()=>{const p=location.pathname,postMatch=p.match(/^\/post\/([^/]+)\/?$/);render(postMatch?'post':p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':p==='/ban-appeal'?'ban-appeal':'home')};
 async function init(){
  document.getElementById('year').textContent=new Date().getFullYear();
  const p=location.pathname;
  const isHome=p==='/'||p==='';
- const postMatch=p.match(/^\\/post\\/([^/]+)\\/?$/);\n const page=postMatch?'post':p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':p==='/ban-appeal'?'ban-appeal':'home';
+ const postMatch=p.match(/^\/post\/([^/]+)\/?$/);
+ const page=postMatch?'post':p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':p==='/ban-appeal'?'ban-appeal':'home';
 
  // Render the public homepage immediately; API requests must never hold the entire page hostage.
  updateNav();
@@ -2136,7 +2137,7 @@ async function savePostEditor(){
  }catch(error){notify(error.message||"บันทึกโพสต์ไม่สำเร็จ");if(button){button.disabled=false;button.textContent="ลองบันทึกอีกครั้ง"}}
 }
 
-async function render(page,params={}){updateNav();const invite=location.pathname.match(/^\/admin\/invite\/([A-Za-z0-9_-]{43})\/?$/);if(invite){signUp(invite[1]);showAccountRestriction();return}if(page==='notifications')notificationsPage();else if(page==='home')home();else if(page==='signin')signIn();else if(page==='signup')signUp();else if(page==='terms'||page==='privacy')legal(page);else if(page==='orders')orders();else if(page==='account')account();else if(page==='wallet')walletPage();else if(page==='agent')agentPage();else if(page==='admin')admin();else if(page==='announcements')announcementsPage();else if(page==='ban-appeal')banAppealPage();else if(page==='post'){const match=location.pathname.match(/^\\/post\\/([^/]+)\\/?$/);showPostPage(params.id|| (match?decodeURIComponent(match[1]):''))}else home();showAccountRestriction()}
+async function render(page,params={}){updateNav();const invite=location.pathname.match(/^\/admin\/invite\/([A-Za-z0-9_-]{43})\/?$/);if(invite){signUp(invite[1]);showAccountRestriction();return}if(page==='notifications')notificationsPage();else if(page==='home')home();else if(page==='signin')signIn();else if(page==='signup')signUp();else if(page==='terms'||page==='privacy')legal(page);else if(page==='orders')orders();else if(page==='account')account();else if(page==='wallet')walletPage();else if(page==='agent')agentPage();else if(page==='admin')admin();else if(page==='announcements')announcementsPage();else if(page==='ban-appeal')banAppealPage();else if(page==='post'){const match=location.pathname.match(/^\/post\/([^/]+)\/?$/));showPostPage(params.id|| (match?decodeURIComponent(match[1]):''))}else home();showAccountRestriction()}
 
 
 let facebookSdkPromise=null;
