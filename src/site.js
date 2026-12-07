@@ -460,7 +460,7 @@ async function loadPublicSettings(){
   secondary.style.color=website.secondary_button_text||'#675b69';
   secondary.style.borderColor=heroHexToRgba(website.secondary_button_bg||'#ffffff',opacity);
  }
- const holder=document.getElementById('dynamic-banners'); const holder=document.getElementById('dynamic-banners');
+ const holder=document.getElementById('dynamic-banners');
  if(holder&&banners.banners?.length){
   holder.innerHTML=banners.banners.map(x=>'<a class="promo" href="'+(x.link_url?esc(x.link_url):'#')+'" '+(x.link_url?'target="_blank" rel="noopener"':'')+' style="min-height:125px;position:relative;overflow:hidden;'+(x.image_url?'color:white;':'')+'">'+(x.image_url?'<img src="'+esc(x.image_url)+'" alt="" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.42">':'')+'<div style="position:relative;z-index:1"><h3>'+esc(x.title)+'</h3><p style="'+(x.image_url?'color:white;':'')+'">'+esc(x.subtitle||'โปรโมชั่นพิเศษจาก CREAMYU')+'</p></div><i class="fa-solid fa-arrow-up-right-from-square" style="position:relative;z-index:1"></i></a>').join('');
  }
