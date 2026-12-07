@@ -300,7 +300,8 @@ async function init(){
  }
  updateNav();
 
- if(isHome){\n  loadPublicPosts();
+ if(isHome){
+  loadPublicPosts();
   const grid=document.getElementById('game-grid');
   if(grid){
    if(gamesResult.status==='fulfilled')filterHomeGames();
