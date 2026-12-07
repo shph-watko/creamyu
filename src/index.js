@@ -2121,7 +2121,7 @@ async function api(request, env, ctx) {
   }
   if(requestedPostId&&postParts.length===5&&postParts[4]==="comments"&&method==="POST"){
     const user=await userRequired(request,env),pid=requestedPostId,b=await readJson(request);
-    const content=String(b.content||"").slice(0,3000),imageUrl=String(b.image_url||"").trim(),orderId=String(b.order_id||"").trim(),parentId=String(b.parent_id||"").trim();
+    const content=String(b.content||"").slice(0,3000).trim(),imageUrl=String(b.image_url||"").trim(),orderId=String(b.order_id||"").trim(),parentId=String(b.parent_id||"").trim();
     if(!content.trim()&&!imageUrl&&!orderId)throw new HttpError("กรุณาพิมพ์ความคิดเห็น เลือกรูปภาพ หรือแนบคำสั่งซื้อ");
     if(imageUrl&&!imageUrl.startsWith("/media/"))throw new HttpError("รูปภาพความคิดเห็นไม่ถูกต้อง");
     const mediaId=imageUrl?imageUrl.slice(7):"";
