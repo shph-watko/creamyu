@@ -2064,7 +2064,7 @@ async function api(request, env, ctx) {
 
   if (path === "/api/orders" && method === "GET") {
     const u = await userRequired(request,env);
-    const rows = await env.DB.prepare("SELECT id,order_no,game_name_snapshot,package_name_snapshot,player_id,total_satang,payment_status,order_status,fulfillment_status,created_at FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(u.id).all();
+    const rows = await env.DB.prepare("SELECT o.id,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.player_id,o.total_satang,o.payment_status,o.order_status,o.fulfillment_status,o.provider,o.provider_order_id,o.created_at,CASE WHEN EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='purchase:'||o.order_no AND wt.type='purchase') THEN 'wallet' ELSE 'promptpay' END AS payment_method,(SELECT rr.status FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_request_status,(SELECT rr.request_type FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_request_type,(SELECT rr.admin_note FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_admin_note FROM orders o WHERE o.user_id=? ORDER BY o.created_at DESC LIMIT 100").bind(u.id).all();
     return json({success:true,orders:rows.results || []});
   }
   if (path === "/api/orders" && method === "POST") {
@@ -2137,6 +2137,42 @@ async function api(request, env, ctx) {
     if(useWallet && p.provider==="24term") fulfillment=await submit24TermOrder(env,oid,ctx);
     return json({success:true,order:{id:oid,order_no:no,total_satang:price,payment_method:useWallet?"wallet":"promptpay",payment_status:paymentStatus,fulfillment:fulfillment?.submitted?"processing":fulfillment?.reason||null}},201);
   }
+  const customerRefundRoute=path.match(/^\/api\/orders\/([^/]+)\/refund-request$/);
+  if(customerRefundRoute&&method==="POST"){
+    const u=await userRequired(request,env),oid=decodeURIComponent(customerRefundRoute[1]),body=await readJson(request);
+    const action=String(body.action||""),reason=String(body.reason||"").trim().slice(0,500);
+    if(!["cancel","refund"].includes(action))throw new HttpError("ประเภทคำขอไม่ถูกต้อง");
+    if(!reason)throw new HttpError("กรุณาระบุเหตุผลก่อนส่งคำขอ");
+    const order=await env.DB.prepare("SELECT id,order_no,user_id,total_satang,payment_status,order_status,fulfillment_status,provider_order_id,game_name_snapshot FROM orders WHERE id=? AND user_id=?").bind(oid,u.id).first();
+    if(!order)throw new HttpError("ไม่พบคำสั่งซื้อ",404);
+    if(order.order_status==="cancelled")throw new HttpError("คำสั่งซื้อนี้ถูกยกเลิกแล้ว",409);
+    const latest=await env.DB.prepare("SELECT id,status FROM order_refund_requests WHERE order_id=? ORDER BY created_at DESC LIMIT 1").bind(oid).first();
+    if(latest&&["pending","approved","refunded"].includes(latest.status))throw new HttpError("คำสั่งซื้อนี้มีคำขอที่กำลังดำเนินการหรือดำเนินการเสร็จแล้ว",409);
+    if(action==="cancel"){
+      if(order.payment_status==="approved")throw new HttpError("คำสั่งซื้อนี้ชำระเงินแล้ว กรุณาเลือกขอคืนเงินแทนการยกเลิก",409);
+      if(order.fulfillment_status!=="not_started"||order.provider_order_id)throw new HttpError("คำสั่งซื้อนี้เริ่มดำเนินการแล้ว กรุณาติดต่อแอดมิน",409);
+      const id=randomId();
+      const result=await env.DB.batch([
+        env.DB.prepare("UPDATE payments SET status='rejected',review_note='ลูกค้ายกเลิกคำสั่งซื้อ',reviewed_at=datetime('now') WHERE order_id=? AND status='pending_review'").bind(oid),
+        env.DB.prepare("UPDATE orders SET payment_status=CASE WHEN payment_status='pending_review' THEN 'rejected' ELSE payment_status END,order_status='cancelled',updated_at=datetime('now') WHERE id=? AND user_id=? AND payment_status<>'approved' AND fulfillment_status='not_started' AND provider_order_id IS NULL").bind(oid,u.id),
+        env.DB.prepare("INSERT INTO order_refund_requests(id,order_id,user_id,request_type,reason,status,reviewed_at,updated_at) VALUES(?,?,?,'cancel',?,'cancelled',datetime('now'),datetime('now'))").bind(id,oid,u.id,reason)
+      ]);
+      if(!result[1].meta.changes)throw new HttpError("สถานะคำสั่งซื้อเปลี่ยนไปแล้ว กรุณารีเฟรชหน้า",409);
+      await audit(env,u.id,"order.cancel.customer","order",oid,{request_id:id,reason});
+      await createAdminAlert(env,ctx,{type:"order_cancelled_customer",title:"ลูกค้ายกเลิกคำสั่งซื้อ",message:"เลขออเดอร์ "+order.order_no+" · ลูกค้า "+u.username+" · "+reason,entity_type:"order",entity_id:oid,link_url:"/admin"});
+      await createUserNotification(env,u.id,{title:"ยกเลิกคำสั่งซื้อแล้ว",message:"คำสั่งซื้อ "+order.order_no+" ถูกยกเลิกเรียบร้อยแล้ว",link_url:"/orders",category:"order"},ctx,{push:true,email:true});
+      return json({success:true,status:"cancelled"});
+    }
+    if(order.payment_status!=="approved")throw new HttpError("คำสั่งซื้อนี้ยังไม่ได้รับการชำระเงิน จึงไม่สามารถขอคืนเงินได้ กรุณาเลือกยกเลิกออเดอร์",409);
+    if(order.fulfillment_status==="failed"&&await env.DB.prepare("SELECT id FROM wallet_transactions WHERE reference=? AND type='refund'").bind("refund:"+oid).first())throw new HttpError("ออเดอร์นี้ได้รับเครดิตคืนแล้ว",409);
+    const id=randomId();
+    await env.DB.prepare("INSERT INTO order_refund_requests(id,order_id,user_id,request_type,reason,status) VALUES(?,?,?,'refund',?,'pending')").bind(id,oid,u.id,reason).run();
+    await audit(env,u.id,"order.refund.request","order",oid,{request_id:id,reason});
+    await createAdminAlert(env,ctx,{type:"order_refund_request",title:"มีคำขอคืนเงินใหม่",message:"เลขออเดอร์ "+order.order_no+" · ลูกค้า "+u.username+" · "+(order.total_satang/100).toFixed(2)+" บาท · "+reason,entity_type:"order",entity_id:oid,link_url:"/admin"});
+    await createUserNotification(env,u.id,{title:"ส่งคำขอคืนเงินแล้ว",message:"คำขอคืนเงินของคำสั่งซื้อ "+order.order_no+" ถูกส่งให้แอดมินตรวจสอบแล้ว",link_url:"/orders",category:"refund"},ctx,{push:true,email:true});
+    return json({success:true,status:"pending"});
+  }
+
   const orderRoute = path.match(/^\/api\/orders\/([^/]+)(?:\/(qr|slip))?$/);
   if (orderRoute) {
     const u = await userRequired(request,env), oid = decodeURIComponent(orderRoute[1]);
