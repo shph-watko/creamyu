@@ -1192,6 +1192,99 @@ async function createAdminAlert(env,ctx,values){
  return id;
 }
 
+
+const BACKUP_R2_PREFIX="backups/";
+const BACKUP_PAGE_SIZE=40;
+const RESTORE_KEEP_TABLES=new Set(["sessions","auth_challenges","auth_rate_limits","oauth_transactions","mfa_trusted_devices","line_liff_token_uses"]);
+function backupSqlIdent(name){
+ const value=String(name||"");
+ if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(value))throw new Error("invalid_sql_identifier");
+ return '"'+value.replace(/"/g,'""')+'"';
+}
+function backupJobView(job){
+ return {
+  id:job.id,kind:job.kind,source_backup_id:job.source_backup_id||null,safety_backup_id:job.safety_backup_id||null,
+  status:job.status,phase:job.phase,progress:Number(job.progress||0),
+  total_tables:Number(job.total_tables||0),processed_tables:Number(job.processed_tables||0),
+  total_rows:Number(job.total_rows||0),processed_rows:Number(job.processed_rows||0),
+  total_objects:Number(job.total_objects||0),processed_objects:Number(job.processed_objects||0),
+  total_bytes:Number(job.total_bytes||0),processed_bytes:Number(job.processed_bytes||0),
+  created_at:job.created_at,completed_at:job.completed_at||null,error_message:job.error_message||null
+ };
+}
+async function backupGetManifest(bucket,id){
+ const object=await bucket.get(BACKUP_R2_PREFIX+id+"/manifest.json");
+ if(!object)throw new HttpError("ไม่พบไฟล์สำรองข้อมูลนี้",404);
+ try{return JSON.parse(await object.text());}
+ catch{throw new HttpError("ไฟล์สำรองข้อมูลเสียหายหรืออ่านไม่ได้",500);}
+}
+async function backupListLiveObjects(bucket){
+ let cursor=null,totalObjects=0,totalBytes=0;
+ do{
+  const page=await bucket.list({limit:1000,...(cursor?{cursor}:{})});
+  for(const item of page.objects||[]){
+   if(String(item.key||"").startsWith(BACKUP_R2_PREFIX))continue;
+   totalObjects++;totalBytes+=Number(item.size||0);
+  }
+  cursor=page.truncated?page.cursor:null;
+ }while(cursor);
+ return {totalObjects,totalBytes};
+}
+async function backupReadCurrentTables(db){
+ const tableRows=await db.prepare("SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('_cf_KV','backup_jobs') ORDER BY name").all();
+ const tables=[];
+ for(const table of tableRows.results||[]){
+  const name=String(table.name||"");
+  if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name))continue;
+  const ident=backupSqlIdent(name);
+  const [count,columns,foreignKeys]=await Promise.all([
+   db.prepare("SELECT COUNT(*) AS total FROM "+ident).first(),
+   db.prepare("PRAGMA table_info("+ident+")").all(),
+   db.prepare("PRAGMA foreign_key_list("+ident+")").all()
+  ]);
+  tables.push({
+   name,sql:table.sql||"",row_count:Number(count?.total||0),
+   columns:(columns.results||[]).map(x=>({name:x.name,type:x.type,notnull:Number(x.notnull||0),default_value:x.dflt_value,primary_key:Number(x.pk||0),hidden:Number(x.hidden||0)})),
+   foreign_keys:(foreignKeys.results||[]).map(x=>({table:x.table,from:x.from,to:x.to}))
+  });
+ }
+ return tables;
+}
+function backupDependencyOrder(tables){
+ const byName=new Map((tables||[]).map(x=>[x.name,x]));
+ const visited=new Set(),visiting=new Set(),result=[];
+ const visit=name=>{
+  if(visited.has(name)||visiting.has(name))return;
+  visiting.add(name);
+  const table=byName.get(name);
+  for(const fk of table?.foreign_keys||[])if(byName.has(fk.table))visit(fk.table);
+  visiting.delete(name);visited.add(name);result.push(name);
+ };
+ for(const name of [...byName.keys()].sort())visit(name);
+ return result;
+}
+async function backupSetJob(env,id,values){
+ const fields=Object.assign({},values||{});
+ const allowed=["kind","source_backup_id","safety_backup_id","status","phase","progress","total_tables","processed_tables","total_rows","processed_rows","total_objects","processed_objects","total_bytes","processed_bytes","state_json","completed_at","error_message"];
+ const entries=Object.entries(fields).filter(([key])=>allowed.includes(key));
+ if(!entries.length)return;
+ const sql="UPDATE backup_jobs SET "+entries.map(([key])=>key+"=?").join(",")+" WHERE id=?";
+ await env.DB.prepare(sql).bind(...entries.map(([,value])=>value),id).run();
+}
+async function backupCopyAsset(bucket,sourceKey,targetKey){
+ const source=await bucket.get(sourceKey);
+ if(!source)throw new Error("backup_source_object_missing:"+sourceKey);
+ const httpMetadata=source.httpMetadata||{};
+ const customMetadata=source.customMetadata||{};
+ await bucket.put(targetKey,source.body,{
+  httpMetadata,customMetadata
+ });
+ return {
+  original_key:sourceKey,backup_key:targetKey,size:Number(source.size||0),
+  http_metadata:httpMetadata,custom_metadata:customMetadata
+ };
+}
+
 const NOTIFICATION_BADGE_PNG_BASE64 = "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";
 const SW_SOURCE = "const CACHE_NAME=\"creamyu-shell-v6\";\nself.addEventListener(\"install\",event=>{self.skipWaiting();event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll([\"/\",\"/manifest.webmanifest\",\"/app-icons/creamyu-192.jpg?v=4\",\"/app-icons/creamyu-notification-badge.png?v=1\"]).catch(()=>{})));});\nself.addEventListener(\"activate\",event=>{event.waitUntil((async()=>{const keys=await caches.keys();await Promise.all(keys.filter(key=>key!==CACHE_NAME).map(key=>caches.delete(key)));await self.clients.claim();})());});\nself.addEventListener(\"fetch\",event=>{if(event.request.method!==\"GET\"||event.request.mode!==\"navigate\")return;event.respondWith(fetch(event.request).catch(async()=>await caches.match(\"/\")||Response.error()));});\nself.addEventListener(\"push\",event=>{let data={};try{data=event.data?event.data.json():{};}catch(error){data={body:event.data?event.data.text():\"\"};}const options={body:data.body||\"มีการแจ้งเตือนใหม่จาก CREAMYU\",icon:data.icon||\"/app-icons/creamyu-192.jpg?v=4\",badge:data.badge||\"/app-icons/creamyu-notification-badge.png?v=1\",image:data.image||undefined,tag:data.tag||\"creamyu-notification\",data:data.data||{url:\"/\"},renotify:false};event.waitUntil(self.registration.showNotification(data.title||\"CREAMYU\",options));});\nself.addEventListener(\"notificationclick\",event=>{event.notification.close();const path=event.notification.data&&event.notification.data.url||\"/\",target=new URL(path,self.location.origin).href;event.waitUntil(self.clients.matchAll({type:\"window\",includeUncontrolled:true}).then(clients=>{for(const client of clients){if(client.url.startsWith(self.location.origin)){client.navigate(target);return client.focus();}}return self.clients.openWindow(target);}));});";
 async function api(request, env, ctx) {
