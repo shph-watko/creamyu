@@ -2176,9 +2176,9 @@ async function api(request, env, ctx) {
   const orderRoute = path.match(/^\/api\/orders\/([^/]+)(?:\/(qr|slip))?$/);
   if (orderRoute) {
     const u = await userRequired(request,env), oid = decodeURIComponent(orderRoute[1]);
-    const o = await env.DB.prepare("SELECT * FROM orders WHERE id=? AND user_id=?").bind(oid,u.id).first();
+    const o = await env.DB.prepare("SELECT o.*,(SELECT rr.status FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_request_status,(SELECT rr.request_type FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_request_type,(SELECT rr.admin_note FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_admin_note FROM orders o WHERE o.id=? AND o.user_id=?").bind(oid,u.id).first();
     if (!o) throw new HttpError("ไม่พบคำสั่งซื้อ",404);
-    if (!orderRoute[2] && method === "GET") return json({success:true,order:{id:o.id,order_no:o.order_no,game_name_snapshot:o.game_name_snapshot,package_name_snapshot:o.package_name_snapshot,player_id:o.player_id,player_note:o.player_note,total_satang:o.total_satang,payment_status:o.payment_status,order_status:o.order_status,fulfillment_status:o.fulfillment_status,created_at:o.created_at,updated_at:o.updated_at}});
+    if (!orderRoute[2] && method === "GET") return json({success:true,order:{id:o.id,order_no:o.order_no,game_name_snapshot:o.game_name_snapshot,package_name_snapshot:o.package_name_snapshot,player_id:o.player_id,player_note:o.player_note,total_satang:o.total_satang,payment_status:o.payment_status,order_status:o.order_status,fulfillment_status:o.fulfillment_status,refund_request_status:o.refund_request_status,refund_request_type:o.refund_request_type,refund_admin_note:o.refund_admin_note,created_at:o.created_at,updated_at:o.updated_at}});
     if (orderRoute[2] === "qr" && method === "POST") {
       const pp = String(await setting(env,"promptpay_id")).replace(/\D/g,"");
       if (!env.THUNDER_API_KEY || !pp) throw new HttpError("ระบบ QR พร้อมเพย์ยังไม่ได้ตั้งค่า กรุณาติดต่อแอดมิน",503);
