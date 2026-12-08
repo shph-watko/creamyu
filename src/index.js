@@ -2413,6 +2413,334 @@ async function api(request, env, ctx) {
     }
     if(path.startsWith("/api/admin/management/")||path==="/api/admin/management")requireStoreOwner(admin);
     else enforceAdminApiPermission(admin,path,method);
+
+    if(path==="/api/admin/order-refunds"&&method==="GET"){
+      const rows=await env.DB.prepare("SELECT rr.id,rr.order_id,rr.user_id,rr.request_type,rr.reason,rr.status,rr.admin_note,rr.reviewed_at,rr.refunded_at,rr.created_at,rr.updated_at,u.username,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.total_satang,o.payment_status,o.order_status,o.fulfillment_status,CASE WHEN EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='purchase:'||o.order_no AND wt.type='purchase') THEN 'wallet' ELSE 'promptpay' END AS payment_method FROM order_refund_requests rr JOIN users u ON u.id=rr.user_id JOIN orders o ON o.id=rr.order_id ORDER BY CASE rr.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,rr.created_at DESC LIMIT 200").all();
+      return json({success:true,requests:rows.results||[]});
+    }
+    const adminRefundRoute=path.match(/^\/api\/admin\/order-refunds\/([^/]+)$/);
+    if(adminRefundRoute&&method==="PATCH"){
+      const id=decodeURIComponent(adminRefundRoute[1]),body=await readJson(request),action=String(body.action||""),note=String(body.note||"").trim().slice(0,500);
+      if(!["approve","reject","complete"].includes(action))throw new HttpError("คำสั่งจัดการคำขอไม่ถูกต้อง");
+      const requestRow=await env.DB.prepare("SELECT rr.*,o.order_no,o.total_satang,o.payment_status,o.order_status,o.fulfillment_status,o.user_id AS order_user_id,u.username FROM order_refund_requests rr JOIN orders o ON o.id=rr.order_id JOIN users u ON u.id=rr.user_id WHERE rr.id=?").bind(id).first();
+      if(!requestRow)throw new HttpError("ไม่พบคำขอยกเลิกหรือคืนเงิน",404);
+      if(action==="reject"){
+        if(requestRow.status!=="pending")throw new HttpError("คำขอนี้ถูกดำเนินการไปแล้ว",409);
+        const changed=await env.DB.prepare("UPDATE order_refund_requests SET status='rejected',admin_note=?,reviewed_by=?,reviewed_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND status='pending'").bind(note,admin.id,id).run();
+        if(!changed.meta.changes)throw new HttpError("คำขอเปลี่ยนสถานะแล้ว กรุณารีเฟรช",409);
+        await audit(env,admin.id,"order.refund.reject","order_refund_request",id,{order_id:requestRow.order_id});
+        await createUserNotification(env,requestRow.user_id,{title:"คำขอคืนเงินไม่ได้รับการอนุมัติ",message:"คำขอสำหรับออเดอร์ "+requestRow.order_no+" ไม่ได้รับการอนุมัติ"+(note?" · "+note:""),link_url:"/orders",category:"refund"},ctx,{push:true,email:true});
+        return json({success:true,status:"rejected"});
+      }
+      if(action==="complete"){
+        if(requestRow.status!=="approved"||requestRow.payment_status!=="approved")throw new HttpError("คำขอนี้ยังไม่อยู่ในสถานะรอยืนยันการคืนเงิน",409);
+        const isWallet=!!(await env.DB.prepare("SELECT id FROM wallet_transactions WHERE reference=? AND type='purchase' LIMIT 1").bind("purchase:"+requestRow.order_no).first());
+        if(isWallet)throw new HttpError("คำสั่งซื้อนี้คืนเครดิตเข้ากระเป๋าโดยระบบแล้ว ไม่ต้องยืนยันการโอนคืนซ้ำ",409);
+        const changed=await env.DB.prepare("UPDATE order_refund_requests SET status='refunded',admin_note=CASE WHEN ?<>'' THEN ? ELSE admin_note END,reviewed_by=?,reviewed_at=COALESCE(reviewed_at,datetime('now')),refunded_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND status='approved'").bind(note,note,admin.id,id).run();
+        if(!changed.meta.changes)throw new HttpError("คำขอเปลี่ยนสถานะแล้ว กรุณารีเฟรช",409);
+        await env.DB.prepare("UPDATE orders SET order_status='cancelled',updated_at=datetime('now') WHERE id=? AND order_status<>'cancelled'").bind(requestRow.order_id).run();
+        await audit(env,admin.id,"order.refund.complete","order_refund_request",id,{order_id:requestRow.order_id,method:"manual"});
+        await createUserNotification(env,requestRow.user_id,{title:"คืนเงินเรียบร้อยแล้ว",message:"คำขอคืนเงินของออเดอร์ "+requestRow.order_no+" ได้รับการยืนยันว่าคืนเงินแล้ว",link_url:"/orders",category:"refund"},ctx,{push:true,email:true});
+        return json({success:true,status:"refunded"});
+      }
+      if(requestRow.status!=="pending"||requestRow.request_type!=="refund")throw new HttpError("คำขอนี้ไม่อยู่ในสถานะรอพิจารณาคืนเงิน",409);
+      if(requestRow.payment_status!=="approved")throw new HttpError("ออเดอร์นี้ไม่ได้อยู่ในสถานะชำระเงินแล้ว",409);
+      const purchase=await env.DB.prepare("SELECT id FROM wallet_transactions WHERE reference=? AND type='purchase' LIMIT 1").bind("purchase:"+requestRow.order_no).first();
+      let walletRefunded=false;
+      if(purchase){
+        if(["sending","processing","completed"].includes(requestRow.fulfillment_status))throw new HttpError("ออเดอร์เริ่มส่งเติมหรือเติมสำเร็จแล้ว กรุณาตรวจสอบกับผู้ให้บริการก่อนดำเนินการคืนเครดิต",409);
+        const existingRefund=await env.DB.prepare("SELECT id FROM wallet_transactions WHERE reference=? AND type='refund' LIMIT 1").bind("refund:"+requestRow.order_id).first();
+        if(existingRefund)throw new HttpError("ออเดอร์นี้มีรายการคืนเครดิตแล้ว ป้องกันการคืนซ้ำ",409);
+        const changes=await env.DB.batch([
+          env.DB.prepare("INSERT OR IGNORE INTO wallet_transactions(id,user_id,type,amount_satang,status,reference,description) SELECT ?,user_id,'refund',total_satang,'completed',?,'คืนเครดิตจากคำขอคืนเงินออเดอร์' FROM orders WHERE id=? AND payment_status='approved'").bind(randomId(),"refund:"+requestRow.order_id,requestRow.order_id),
+          env.DB.prepare("UPDATE wallets SET balance_satang=balance_satang+(SELECT amount_satang FROM wallet_transactions WHERE reference=? AND type='refund'),updated_at=datetime('now') WHERE user_id=? AND changes()=1").bind("refund:"+requestRow.order_id,requestRow.user_id),
+          env.DB.prepare("UPDATE orders SET order_status='cancelled',updated_at=datetime('now') WHERE id=? AND payment_status='approved'").bind(requestRow.order_id),
+          env.DB.prepare("UPDATE order_refund_requests SET status='refunded',admin_note=?,reviewed_by=?,reviewed_at=datetime('now'),refunded_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND status='pending'").bind(note,admin.id,id)
+        ]);
+        if(!changes[0].meta.changes||!changes[1].meta.changes||!changes[3].meta.changes)throw new HttpError("ไม่สามารถคืนเครดิตได้ อาจมีการดำเนินการกับออเดอร์นี้ไปแล้ว",409);
+        walletRefunded=true;
+      }else{
+        const changed=await env.DB.prepare("UPDATE order_refund_requests SET status='approved',admin_note=?,reviewed_by=?,reviewed_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND status='pending'").bind(note,admin.id,id).run();
+        if(!changed.meta.changes)throw new HttpError("คำขอเปลี่ยนสถานะแล้ว กรุณารีเฟรช",409);
+        await env.DB.prepare("UPDATE orders SET order_status='cancelled',updated_at=datetime('now') WHERE id=? AND order_status NOT IN ('completed','cancelled')").bind(requestRow.order_id).run();
+      }
+      await audit(env,admin.id,"order.refund.approve","order_refund_request",id,{order_id:requestRow.order_id,wallet_refunded:walletRefunded});
+      await createUserNotification(env,requestRow.user_id,{title:walletRefunded?"คืนเครดิตเรียบร้อยแล้ว":"อนุมัติคำขอคืนเงินแล้ว",message:walletRefunded?"คืนเครดิต "+(requestRow.total_satang/100).toFixed(2)+" บาทเข้ากระเป๋าของคุณแล้ว":"คำขอคืนเงินออเดอร์ "+requestRow.order_no+" ได้รับการอนุมัติแล้ว ทีมงานกำลังคืนเงินผ่านช่องทางชำระเดิม",link_url:"/orders",category:"refund"},ctx,{push:true,email:true});
+      return json({success:true,status:walletRefunded?"refunded":"approved",wallet_refunded:walletRefunded});
+    }
+
+    if(path==="/api/admin/backups"&&method==="GET"){
+      requireStoreOwner(admin);
+      const rows=await env.DB.prepare("SELECT id,kind,source_backup_id,safety_backup_id,status,phase,progress,total_tables,processed_tables,total_rows,processed_rows,total_objects,processed_objects,total_bytes,processed_bytes,created_at,completed_at,error_message FROM backup_jobs WHERE kind='backup' ORDER BY created_at DESC LIMIT 100").all();
+      return json({success:true,backups:(rows.results||[]).map(backupJobView)});
+    }
+    if(path==="/api/admin/backups"&&method==="POST"){
+      requireStoreOwner(admin);
+      const tables=await backupReadCurrentTables(env.DB);
+      const totalRows=tables.reduce((sum,table)=>sum+table.row_count,0);
+      const assets=await backupListLiveObjects(env.ASSETS);
+      const id=randomId();
+      const state={phase:"database",tables:tables.map(table=>({...table,row_offset:0,chunk_keys:[]})),table_index:0,asset_cursor:null,asset_page:0,asset_index_keys:[]};
+      await env.DB.prepare("INSERT INTO backup_jobs(id,kind,status,phase,progress,total_tables,total_rows,total_objects,total_bytes,state_json,created_by) VALUES(?,'backup','running','database',0,?,?,?,?,?,?)").bind(id,tables.length,totalRows,assets.totalObjects,assets.totalBytes,JSON.stringify(state),admin.id).run();
+      const job=await env.DB.prepare("SELECT * FROM backup_jobs WHERE id=?").bind(id).first();
+      await audit(env,admin.id,"backup.start","backup",id,{tables:tables.length,total_rows:totalRows,total_objects:assets.totalObjects,total_bytes:assets.totalBytes});
+      return json({success:true,job:backupJobView(job)},201);
+    }
+    const backupRestoreStep=path.match(/^\/api\/admin\/backups\/([^/]+)\/restore-step$/);
+    if(backupRestoreStep&&method==="POST"){
+      requireStoreOwner(admin);
+      const id=decodeURIComponent(backupRestoreStep[1]);
+      const job=await env.DB.prepare("SELECT * FROM backup_jobs WHERE id=? AND kind='restore'").bind(id).first();
+      if(!job)throw new HttpError("ไม่พบงานกู้คืนข้อมูล",404);
+      if(job.status!=="running")return json({success:true,job:backupJobView(job)});
+      try{
+        const state=JSON.parse(job.state_json||"{}"),manifest=await backupGetManifest(env.ASSETS,job.source_backup_id);
+        let phase=state.phase||"clear",processedRows=Number(job.processed_rows||0),processedObjects=Number(job.processed_objects||0),processedTables=Number(job.processed_tables||0);
+        if(phase==="clear"){
+          const tableName=state.delete_order[state.delete_index]||null;
+          if(!tableName){state.phase="insert";phase="insert";state.insert_index=0;state.insert_chunk_index=0;}
+          else{
+            const result=await env.DB.prepare("DELETE FROM "+backupSqlIdent(tableName)).run();
+            processedRows+=Number(result.meta?.changes||0);processedTables++;
+            state.delete_index++;
+            if(state.delete_index>=(state.delete_order||[]).length){state.phase="insert";state.insert_index=0;state.insert_chunk_index=0;phase="insert";}
+          }
+        }
+        if(phase==="insert"){
+          const tableName=state.insert_order[state.insert_index]||null;
+          if(!tableName){
+            if(state.current_session){
+              const session=state.current_session;
+              await env.DB.prepare("INSERT OR REPLACE INTO sessions(id,user_id,token_hash,expires_at,created_at) VALUES(?,?,?,?,?)").bind(session.id,session.user_id,session.token_hash,session.expires_at,session.created_at).run();
+            }
+            state.phase="delete_assets";state.asset_delete_cursor=null;phase="delete_assets";
+          }else{
+            const currentTable=(state.current_tables||[]).find(table=>table.name===tableName);
+            const sourceTable=(manifest.database.tables||[]).find(table=>table.name===tableName);
+            if(!currentTable||!sourceTable||(RESTORE_KEEP_TABLES.has(tableName))){
+              state.insert_index++;state.insert_chunk_index=0;
+            }else{
+              const chunkKeys=sourceTable.chunk_keys||[];
+              const chunkKey=chunkKeys[state.insert_chunk_index];
+              if(!chunkKey){
+                state.insert_index++;state.insert_chunk_index=0;processedTables++;
+              }else{
+                const object=await env.ASSETS.get(chunkKey);
+                if(!object)throw new Error("backup_chunk_missing:"+chunkKey);
+                const rows=JSON.parse(await object.text()),currentCols=(currentTable.columns||[]).filter(column=>Number(column.hidden||0)===0).map(column=>column.name);
+                const sourceCols=new Set((sourceTable.columns||[]).map(column=>column.name));
+                const commonCols=currentCols.filter(name=>sourceCols.has(name));
+                if(rows.length&&commonCols.length){
+                  const columnsSql=commonCols.map(backupSqlIdent).join(",");
+                  const placeholders=commonCols.map(()=>"?").join(",");
+                  const sql="INSERT INTO "+backupSqlIdent(tableName)+"("+columnsSql+") VALUES("+placeholders+")";
+                  for(let offset=0;offset<rows.length;offset+=25){
+                    const statements=rows.slice(offset,offset+25).map(row=>env.DB.prepare(sql).bind(...commonCols.map(name=>row[name]===undefined?null:row[name])));
+                    await env.DB.batch(statements);
+                  }
+                }
+                processedRows+=rows.length;state.insert_chunk_index++;
+              }
+            }
+          }
+        }
+        if(state.phase==="delete_assets"){
+          const page=await env.ASSETS.list({limit:25,...(state.asset_delete_cursor?{cursor:state.asset_delete_cursor}:{})});
+          const keys=(page.objects||[]).map(object=>object.key).filter(key=>!String(key).startsWith(BACKUP_R2_PREFIX));
+          for(const key of keys)await env.ASSETS.delete(key);
+          processedObjects+=keys.length;
+          state.asset_delete_cursor=page.truncated?page.cursor:null;
+          if(!state.asset_delete_cursor){state.phase="restore_assets";state.asset_index_file_index=0;state.asset_entry_index=0;}
+        }
+        if(state.phase==="restore_assets"){
+          const indexKeys=manifest.assets?.index_keys||[];
+          if(state.asset_index_file_index>=indexKeys.length){
+            state.phase="completed";
+          }else{
+            const indexObject=await env.ASSETS.get(indexKeys[state.asset_index_file_index]);
+            if(!indexObject)throw new Error("backup_asset_index_missing");
+            const entries=JSON.parse(await indexObject.text()),offset=Number(state.asset_entry_index||0),batch=entries.slice(offset,offset+5);
+            for(const entry of batch){
+              const source=await env.ASSETS.get(entry.backup_key);
+              if(!source)throw new Error("backup_asset_missing:"+entry.backup_key);
+              await env.ASSETS.put(entry.original_key,source.body,{httpMetadata:entry.http_metadata||{},customMetadata:entry.custom_metadata||{}});
+              processedObjects++;
+            }
+            state.asset_entry_index=offset+batch.length;
+            if(state.asset_entry_index>=entries.length){state.asset_index_file_index++;state.asset_entry_index=0;}
+            if(!entries.length&&state.asset_index_file_index<indexKeys.length)state.asset_index_file_index++;
+          }
+        }
+        let progress=0;
+        if(state.phase==="clear"||state.phase==="insert")progress=job.total_rows?Math.floor(75*processedRows/Number(job.total_rows)):75;
+        else progress=75+(job.total_objects?Math.floor(25*processedObjects/Number(job.total_objects)):25);
+        if(state.phase==="completed"){
+          progress=100;
+          await audit(env,admin.id,"backup.restore.complete","backup",job.source_backup_id,{restore_job_id:id,safety_backup_id:job.safety_backup_id});
+        }
+        await backupSetJob(env,id,{
+          status:state.phase==="completed"?"completed":"running",phase:state.phase,progress:Math.max(0,Math.min(100,progress)),
+          processed_rows:processedRows,processed_objects:processedObjects,processed_tables:processedTables,
+          state_json:JSON.stringify(state),completed_at:state.phase==="completed"?new Date().toISOString().replace("T"," ").replace("Z",""):null
+        });
+      }catch(error){
+        await backupSetJob(env,id,{status:"failed",phase:"failed",error_message:String(error&&error.message||"restore_failed").slice(0,500)});
+        console.error("creamyu_backup_restore_failed",error&&error.message?error.message:"unknown");
+      }
+      const refreshed=await env.DB.prepare("SELECT * FROM backup_jobs WHERE id=?").bind(id).first();
+      return json({success:true,job:backupJobView(refreshed)});
+    }
+
+    const backupRestoreStart=path.match(/^\/api\/admin\/backups\/([^/]+)\/restore$/);
+    if(backupRestoreStart&&method==="POST"){
+      requireStoreOwner(admin);
+      const sourceId=decodeURIComponent(backupRestoreStart[1]),body=await readJson(request),safetyId=String(body.safety_backup_id||"");
+      const [source,safety]=await Promise.all([
+        env.DB.prepare("SELECT id,status,kind FROM backup_jobs WHERE id=?").bind(sourceId).first(),
+        env.DB.prepare("SELECT id,status,kind FROM backup_jobs WHERE id=?").bind(safetyId).first()
+      ]);
+      if(!source||source.kind!=="backup"||source.status!=="completed")throw new HttpError("เลือกได้เฉพาะข้อมูลสำรองที่เสร็จสมบูรณ์",409);
+      if(!safety||safety.kind!=="backup"||safety.status!=="completed")throw new HttpError("ต้องสำรองข้อมูลปัจจุบันให้เสร็จก่อนเริ่มกู้คืน",409);
+      const manifest=await backupGetManifest(env.ASSETS,sourceId),usersTable=(manifest.database.tables||[]).find(table=>table.name==="users");
+      if(!usersTable)throw new HttpError("ข้อมูลสำรองนี้ไม่มีข้อมูลบัญชีผู้ดูแล จึงไม่สามารถกู้คืนอย่างปลอดภัยได้",409);
+      let ownerFound=false;
+      for(const key of usersTable.chunk_keys||[]){
+        const object=await env.ASSETS.get(key);if(!object)throw new HttpError("ไฟล์ข้อมูลผู้ใช้ในชุดสำรองสูญหาย",409);
+        const rows=JSON.parse(await object.text());
+        if(rows.some(row=>row.id===admin.id&&row.role==="admin"&&Number(row.is_owner)===1)){ownerFound=true;break;}
+      }
+      if(!ownerFound)throw new HttpError("ไม่สามารถกู้คืนได้ เพราะชุดสำรองนี้ไม่มีบัญชี Owner ปัจจุบัน หรือไม่มีสิทธิ์ Owner แล้ว",409);
+      const currentTables=await backupReadCurrentTables(env.DB),sourceMap=new Map((manifest.database.tables||[]).map(table=>[table.name,table]));
+      for(const table of currentTables){
+        const saved=sourceMap.get(table.name);
+        if(!saved)continue;
+        const savedNames=new Set((saved.columns||[]).map(column=>column.name));
+        const requiredMissing=(table.columns||[]).find(column=>!savedNames.has(column.name)&&Number(column.notnull)===1&&column.default_value===null&&Number(column.primary_key)===0&&!RESTORE_KEEP_TABLES.has(table.name));
+        if(requiredMissing)throw new HttpError("ชุดสำรองเก่ากว่าโครงสร้างปัจจุบันและไม่มีข้อมูลคอลัมน์ "+table.name+"."+requiredMissing.name+" จึงป้องกันการกู้คืนที่อาจทำให้ข้อมูลเสียหาย",409);
+      }
+      const order=backupDependencyOrder(currentTables),deleteOrder=order.slice().reverse().filter(name=>!RESTORE_KEEP_TABLES.has(name)),insertOrder=order.filter(name=>!RESTORE_KEEP_TABLES.has(name));
+      let currentRows=0;
+      for(const table of currentTables)if(!RESTORE_KEEP_TABLES.has(table.name))currentRows+=table.row_count;
+      const restoreRows=(manifest.database.tables||[]).filter(table=>!RESTORE_KEEP_TABLES.has(table.name)&&currentTables.some(current=>current.name===table.name)).reduce((sum,table)=>sum+Number(table.row_count||0),0);
+      const currentAssets=await backupListLiveObjects(env.ASSETS),sourceAssets=Number(manifest.assets?.total_objects||0),id=randomId();
+      const token=getCookie(request,SESSION_COOKIE),tokenHash=token?await digest(token):null;
+      const currentSession=tokenHash?await env.DB.prepare("SELECT id,user_id,token_hash,expires_at,created_at FROM sessions WHERE token_hash=? AND user_id=?").bind(tokenHash,admin.id).first():null;
+      const state={phase:"clear",delete_order:deleteOrder,delete_index:0,insert_order:insertOrder,insert_index:0,insert_chunk_index:0,current_tables:currentTables,current_session:currentSession||null,asset_delete_cursor:null,asset_index_file_index:0,asset_entry_index:0};
+      await env.DB.prepare("INSERT INTO backup_jobs(id,kind,source_backup_id,safety_backup_id,status,phase,progress,total_tables,total_rows,total_objects,total_bytes,state_json,created_by) VALUES(?,'restore',?,?,'running','clear',0,?,?,?,?,?,?,?)").bind(id,sourceId,safetyId,deleteOrder.length+insertOrder.length,currentRows+restoreRows,currentAssets.totalObjects+sourceAssets,(currentAssets.totalBytes+Number(manifest.assets?.total_bytes||0))*2,JSON.stringify(state),admin.id).run();
+      await audit(env,admin.id,"backup.restore.start","backup",sourceId,{restore_job_id:id,safety_backup_id:safetyId});
+      const job=await env.DB.prepare("SELECT * FROM backup_jobs WHERE id=?").bind(id).first();
+      return json({success:true,job:backupJobView(job)},201);
+    }
+
+    const backupStepRoute=path.match(/^\/api\/admin\/backups\/([^/]+)\/step$/);
+    if(backupStepRoute&&method==="POST"){
+      requireStoreOwner(admin);
+      const id=decodeURIComponent(backupStepRoute[1]),job=await env.DB.prepare("SELECT * FROM backup_jobs WHERE id=? AND kind='backup'").bind(id).first();
+      if(!job)throw new HttpError("ไม่พบงานสำรองข้อมูล",404);
+      if(job.status!=="running")return json({success:true,job:backupJobView(job)});
+      try{
+        const state=JSON.parse(job.state_json||"{}");
+        let phase=state.phase||"database",processedRows=Number(job.processed_rows||0),processedTables=Number(job.processed_tables||0),processedObjects=Number(job.processed_objects||0),processedBytes=Number(job.processed_bytes||0);
+        if(phase==="database"){
+          let table=state.tables[state.table_index];
+          while(table&&Number(table.row_offset||0)>=Number(table.row_count||0)){
+            processedTables++;state.table_index++;state.row_offset=0;table=state.tables[state.table_index];
+          }
+          if(!table){
+            state.phase="assets";phase="assets";
+          }else{
+            const offset=Number(state.row_offset||0),rowsResult=await env.DB.prepare("SELECT * FROM "+backupSqlIdent(table.name)+" ORDER BY rowid LIMIT ? OFFSET ?").bind(BACKUP_PAGE_SIZE,offset).all();
+            const rows=rowsResult.results||[];
+            if(rows.length){
+              const chunkIndex=table.chunk_keys.length,key=BACKUP_R2_PREFIX+id+"/database/"+table.name+"/"+String(chunkIndex).padStart(6,"0")+".json";
+              await env.ASSETS.put(key,JSON.stringify(rows),{httpMetadata:{contentType:"application/json",cacheControl:"private, no-store"}});
+              table.chunk_keys.push(key);state.row_offset=offset+rows.length;table.row_offset=state.row_offset;processedRows+=rows.length;
+            }else{
+              processedTables++;state.table_index++;state.row_offset=0;
+            }
+            if(state.row_offset>=Number(table.row_count||0)){processedTables++;state.table_index++;state.row_offset=0;}
+          }
+        }
+        if(state.phase==="assets"){
+          const page=await env.ASSETS.list({limit:5,...(state.asset_cursor?{cursor:state.asset_cursor}:{})}),entries=[];
+          for(const item of page.objects||[]){
+            if(String(item.key||"").startsWith(BACKUP_R2_PREFIX))continue;
+            const target=BACKUP_R2_PREFIX+id+"/assets/"+item.key;
+            const entry=await backupCopyAsset(env.ASSETS,item.key,target);
+            entries.push(entry);processedObjects++;processedBytes+=Number(entry.size||0);
+          }
+          if(entries.length){
+            const indexKey=BACKUP_R2_PREFIX+id+"/assets/index-"+String(state.asset_page).padStart(6,"0")+".json";
+            await env.ASSETS.put(indexKey,JSON.stringify(entries),{httpMetadata:{contentType:"application/json",cacheControl:"private, no-store"}});
+            state.asset_index_keys.push(indexKey);state.asset_page++;
+          }
+          state.asset_cursor=page.truncated?page.cursor:null;
+          if(!state.asset_cursor)state.phase="manifest";
+        }
+        let progress=0;
+        if(state.phase==="database")progress=job.total_rows?Math.floor(70*processedRows/Number(job.total_rows)):70;
+        else if(state.phase==="assets")progress=70+(job.total_bytes?Math.floor(25*processedBytes/Number(job.total_bytes)):25*(job.total_objects?processedObjects/Number(job.total_objects):1));
+        else progress=98;
+        if(state.phase==="manifest"){
+          const manifest={
+            format:"CREAMYU_FULL_BACKUP",version:1,backup_id:id,created_at:job.created_at,
+            database:{table_count:state.tables.length,total_rows:Number(job.total_rows||0),tables:state.tables.map(table=>({name:table.name,sql:table.sql,row_count:table.row_count,columns:table.columns,foreign_keys:table.foreign_keys,chunk_keys:table.chunk_keys}))},
+            assets:{total_objects:Number(job.total_objects||0),total_bytes:Number(job.total_bytes||0),index_keys:state.asset_index_keys},
+            restore_excluded_tables:Array.from(RESTORE_KEEP_TABLES)
+          };
+          await env.ASSETS.put(BACKUP_R2_PREFIX+id+"/manifest.json",JSON.stringify(manifest),{httpMetadata:{contentType:"application/json",cacheControl:"private, no-store"}});
+          state.phase="completed";progress=100;
+          await audit(env,admin.id,"backup.complete","backup",id,{tables:state.tables.length,rows:processedRows,objects:processedObjects,bytes:processedBytes});
+        }
+        await backupSetJob(env,id,{
+          status:state.phase==="completed"?"completed":"running",phase:state.phase,progress:Math.max(0,Math.min(100,progress)),
+          processed_tables:processedTables,processed_rows:processedRows,processed_objects:processedObjects,processed_bytes:processedBytes,
+          state_json:JSON.stringify(state),completed_at:state.phase==="completed"?new Date().toISOString().replace("T"," ").replace("Z",""):null
+        });
+      }catch(error){
+        await backupSetJob(env,id,{status:"failed",phase:"failed",error_message:String(error&&error.message||"backup_failed").slice(0,500)});
+        console.error("creamyu_backup_step_failed",error&&error.message?error.message:"unknown");
+      }
+      const refreshed=await env.DB.prepare("SELECT * FROM backup_jobs WHERE id=?").bind(id).first();
+      return json({success:true,job:backupJobView(refreshed)});
+    }
+
+    const backupDetailRoute=path.match(/^\/api\/admin\/backups\/([^/]+)$/);
+    if(backupDetailRoute&&method==="GET"){
+      requireStoreOwner(admin);
+      const id=decodeURIComponent(backupDetailRoute[1]),job=await env.DB.prepare("SELECT * FROM backup_jobs WHERE id=? AND kind='backup'").bind(id).first();
+      if(!job)throw new HttpError("ไม่พบข้อมูลสำรอง",404);
+      let detail=null;
+      if(job.status==="completed"){
+        const manifest=await backupGetManifest(env.ASSETS,id);
+        detail={
+          format:manifest.format,version:manifest.version,created_at:manifest.created_at,
+          database:{table_count:manifest.database.table_count,total_rows:manifest.database.total_rows,tables:(manifest.database.tables||[]).map(table=>({name:table.name,row_count:table.row_count,chunk_count:(table.chunk_keys||[]).length}))},
+          assets:{total_objects:manifest.assets.total_objects,total_bytes:manifest.assets.total_bytes,index_files:(manifest.assets.index_keys||[]).length}
+        };
+      }
+      return json({success:true,job:backupJobView(job),detail});
+    }
+    if(backupDetailRoute&&method==="DELETE"){
+      requireStoreOwner(admin);
+      const id=decodeURIComponent(backupDetailRoute[1]),job=await env.DB.prepare("SELECT id,status,kind FROM backup_jobs WHERE id=?").bind(id).first();
+      if(!job||job.kind!=="backup")throw new HttpError("ไม่พบข้อมูลสำรอง",404);
+      if(job.status==="running")throw new HttpError("ไม่สามารถลบข้อมูลสำรองที่กำลังทำงาน",409);
+      const active=await env.DB.prepare("SELECT id FROM backup_jobs WHERE kind='restore' AND source_backup_id=? AND status='running' LIMIT 1").bind(id).first();
+      if(active)throw new HttpError("ไม่สามารถลบข้อมูลสำรองระหว่างกู้คืน",409);
+      let cursor=null;
+      do{
+        const page=await env.ASSETS.list({prefix:BACKUP_R2_PREFIX+id+"/",limit:1000,...(cursor?{cursor}:{})});
+        for(const object of page.objects||[])await env.ASSETS.delete(object.key);
+        cursor=page.truncated?page.cursor:null;
+      }while(cursor);
+      await env.DB.prepare("DELETE FROM backup_jobs WHERE id=?").bind(id).run();
+      await audit(env,admin.id,"backup.delete","backup",id);
+      return json({success:true});
+    }
+
+    if(path.startsWith("/api/admin/management/")||path==="/api/admin/management")requireStoreOwner(admin);
+    else enforceAdminApiPermission(admin,path,method);
 if(path==="/api/admin/management"&&method==="GET"){
       const [admins,invites]=await Promise.all([
         env.DB.prepare("SELECT id,username,email,created_at,is_owner,admin_permissions_json FROM users WHERE role='admin' ORDER BY is_owner DESC,created_at,id").all(),
@@ -2535,7 +2863,7 @@ if(path==="/api/admin/management"&&method==="GET"){
       return json({success:true,stats:{total_orders:Number(c.total_orders||0),pending_review:Number(c.pending_review||0),revenue_satang:Number(r.revenue_satang||0),cost_satang:Number(r.cost_satang||0),profit_satang:Number(r.profit_satang||0),unread_notifications:Number(n.unread||0),pending_deposits:Number(d.pending||0),pending_agents:Number(a.pending||0)}});
     }
     if (path === "/api/admin/orders" && method === "GET") {
-      const rows = await env.DB.prepare("SELECT o.*,u.username,(SELECT p.id FROM payments p WHERE p.order_id=o.id ORDER BY p.created_at DESC LIMIT 1) AS payment_id FROM orders o JOIN users u ON u.id=o.user_id ORDER BY o.created_at DESC LIMIT 200").all();
+      const rows = await env.DB.prepare("SELECT o.*,u.username,(SELECT p.id FROM payments p WHERE p.order_id=o.id ORDER BY p.created_at DESC LIMIT 1) AS payment_id,CASE WHEN EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='purchase:'||o.order_no AND wt.type='purchase') THEN 'wallet' ELSE 'promptpay' END AS payment_method,(SELECT rr.status FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_request_status,(SELECT rr.request_type FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_request_type FROM orders o JOIN users u ON u.id=o.user_id ORDER BY o.created_at DESC LIMIT 200").all();
       return json({success:true,orders:rows.results || []});
     }
     const adminOrderDeleteRoute = path.match(/^\/api\/admin\/orders\/([^/]+)$/);
