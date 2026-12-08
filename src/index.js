@@ -57,7 +57,7 @@ async function getCookieConsentSettings(env){
   }
   return output;
 }
-const ADMIN_PERMISSION_KEYS = new Set(["dashboard.view","orders.view","orders.view_sensitive","orders.review_payment","orders.fulfill","orders.fulfill_24term","orders.delete","orders.refund","orders.sync_24term","games.view","games.create","games.edit","games.delete","games.packages.view","games.packages.manage","games.fields.view","games.fields.manage","games.import_24term","pages.view","pages.edit","settings.view","settings.edit","settings.brand","website.settings.view","website.settings.edit","posts.view","posts.manage","posts.moderate","posts.orders.view","members.view","members.restrict","members.credit","appeals.view","appeals.review","wallet.view","wallet.review","wallet.delete","agents.view","agents.manage","banners.view","banners.create","banners.edit","banners.delete","announcements.view","announcements.create","announcements.edit","announcements.delete","announcements.attachments","assets.upload","notifications.view","notifications.send","notifications.campaigns","notifications.campaigns_delete","reports.view"]);
+const ADMIN_PERMISSION_KEYS = new Set(["dashboard.view","orders.view","orders.view_sensitive","orders.review_payment","orders.fulfill","orders.fulfill_24term","orders.delete","orders.refund","orders.refunds.view","orders.refunds.review","orders.sync_24term","games.view","games.create","games.edit","games.delete","games.packages.view","games.packages.manage","games.fields.view","games.fields.manage","games.import_24term","pages.view","pages.edit","settings.view","settings.edit","settings.brand","website.settings.view","website.settings.edit","posts.view","posts.manage","posts.moderate","posts.orders.view","members.view","members.restrict","members.credit","appeals.view","appeals.review","wallet.view","wallet.review","wallet.delete","agents.view","agents.manage","banners.view","banners.create","banners.edit","banners.delete","announcements.view","announcements.create","announcements.edit","announcements.delete","announcements.attachments","assets.upload","notifications.view","notifications.send","notifications.campaigns","notifications.campaigns_delete","reports.view"]);
 function parseAdminPermissions(value) {
   try {
     const parsed=Array.isArray(value)?value:JSON.parse(String(value||"[]"));
@@ -69,7 +69,7 @@ function validateAdminPermissions(value) {
   const selected=new Set(value.map(x=>String(x||"")).filter(x=>ADMIN_PERMISSION_KEYS.has(x)));
   if(!selected.size) throw new HttpError("กรุณาเลือกสิทธิ์อย่างน้อย 1 รายการ");
   const dependencies={
-    "orders.view_sensitive":["orders.view"],"orders.review_payment":["orders.view"],"orders.fulfill":["orders.view"],"orders.fulfill_24term":["orders.view"],"orders.delete":["orders.view"],"orders.refund":["orders.view"],"orders.sync_24term":["orders.view"],
+    "orders.view_sensitive":["orders.view"],"orders.review_payment":["orders.view"],"orders.fulfill":["orders.view"],"orders.fulfill_24term":["orders.view"],"orders.delete":["orders.view"],"orders.refund":["orders.view"],"orders.refunds.view":["orders.view"],"orders.refunds.review":["orders.refunds.view"],"orders.sync_24term":["orders.view"],
     "games.create":["games.view","assets.upload"],"games.edit":["games.view","assets.upload"],"games.delete":["games.view"],"games.packages.view":["games.view"],"games.packages.manage":["games.view"],"games.fields.view":["games.view"],"games.fields.manage":["games.view"],"games.import_24term":["games.view"],
     "pages.edit":["pages.view"],"settings.edit":["settings.view","assets.upload"],"settings.brand":["settings.view"],"website.settings.edit":["website.settings.view","assets.upload"],"posts.manage":["posts.view","assets.upload"],"posts.moderate":["posts.view"],"posts.orders.view":["posts.view"],
     "members.restrict":["members.view","assets.upload"],"members.credit":["members.view"],"appeals.review":["appeals.view"],
@@ -100,6 +100,8 @@ function adminApiPermission(path,method) {
   if(/^\/api\/admin\/orders\/[^/]+\/24term(?:\/status)?$/.test(path)&&method==="POST")return "orders.fulfill_24term";
   if(/^\/api\/admin\/orders\/[^/]+\/player-data$/.test(path)&&method==="GET")return "orders.view_sensitive";
   if(/^\/api\/admin\/orders\/[^/]+\/refund$/.test(path)&&method==="POST")return "orders.refund";
+  if(path==="/api/admin/order-refunds"&&method==="GET")return "orders.refunds.view";
+  if(/^\/api\/admin\/order-refunds\/[^/]+$/.test(path)&&method==="PATCH")return "orders.refunds.review";
   if(path==="/api/admin/24term/sync"&&method==="POST")return "orders.sync_24term";
   if(path==="/api/admin/games"&&method==="GET")return "games.view";
   if(path==="/api/admin/games"&&method==="POST")return "games.create";
