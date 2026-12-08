@@ -2075,12 +2075,12 @@ async function createAdminBackup(){
   const job=await driveBackupSteps(start.job.id,'backup','กำลังสำรองข้อมูล','');
   if(job?.status!=='completed')throw new Error(job?.error_message||'การสำรองข้อมูลไม่สำเร็จ');
   setBackupProgressStatus(job,'backup','สำรองข้อมูลเสร็จสมบูรณ์','เสร็จสมบูรณ์');
-  notify('สำรองข้อมูล D1 และ R2 เรียบร้อยแล้ว','สำรองข้อมูลสำเร็จ');
+  if(!document.getElementById('modal-root')?.classList.contains('show'))notify('สำรองข้อมูล D1 และ R2 เรียบร้อยแล้ว','สำรองข้อมูลสำเร็จ');
  }catch(error){
   const failed={status:'failed',phase:'failed',progress:0,error_message:error.message};
   setBackupProgressStatus(failed,'backup','สำรองข้อมูลไม่สำเร็จ','เกิดข้อผิดพลาด');
   if(!document.getElementById('modal-root')?.classList.contains('show'))showBackupProgressModal(failed,'backup','สำรองข้อมูลไม่สำเร็จ','เกิดข้อผิดพลาด');
-  notify(error.message,'สำรองข้อมูลไม่สำเร็จ');
+  if(!document.getElementById('modal-root')?.classList.contains('show'))notify(error.message,'สำรองข้อมูลไม่สำเร็จ');
  }finally{backupRunnerActive=false;await loadAdminBackups()}
 }
 async function continueAdminBackup(id){
@@ -2092,16 +2092,16 @@ async function continueAdminBackup(id){
   const job=await driveBackupSteps(id,'backup','กำลังสำรองข้อมูล','กำลังดำเนินการต่อ');
   if(job?.status==='completed'){
    setBackupProgressStatus(job,'backup','สำรองข้อมูลเสร็จสมบูรณ์','เสร็จสมบูรณ์');
-   notify('สำรองข้อมูลเรียบร้อยแล้ว','สำรองข้อมูลสำเร็จ');
+   if(!document.getElementById('modal-root')?.classList.contains('show'))notify('สำรองข้อมูลเรียบร้อยแล้ว','สำรองข้อมูลสำเร็จ');
   }else{
    const failed=job||{status:'failed',phase:'failed',error_message:'ไม่สามารถทำงานต่อได้'};
    setBackupProgressStatus(failed,'backup','สำรองข้อมูลไม่สำเร็จ','เกิดข้อผิดพลาด');
-   notify(failed.error_message||'การสำรองข้อมูลไม่สำเร็จ');
+   if(!document.getElementById('modal-root')?.classList.contains('show'))notify(failed.error_message||'การสำรองข้อมูลไม่สำเร็จ');
   }
  }catch(error){
   const failed={status:'failed',phase:'failed',error_message:error.message};
   setBackupProgressStatus(failed,'backup','สำรองข้อมูลไม่สำเร็จ','เกิดข้อผิดพลาด');
-  notify(error.message);
+  if(!document.getElementById('modal-root')?.classList.contains('show'))notify(error.message);
  }finally{backupRunnerActive=false;await loadAdminBackups()}
 }
 function confirmRestoreBackup(id){
@@ -2124,12 +2124,14 @@ async function beginBackupRestore(sourceId){
   const restored=await driveBackupSteps(restoreStart.job.id,'restore','กำลังกู้คืนข้อมูลจากชุดสำรอง','ขั้นตอนที่ 2 จาก 2');
   if(restored?.status!=='completed')throw new Error(restored?.error_message||'การกู้คืนข้อมูลไม่สำเร็จ');
   setBackupProgressStatus(restored,'restore','กู้คืนข้อมูลเสร็จสมบูรณ์','เสร็จสมบูรณ์');
-  notify('กู้คืนข้อมูลสำเร็จ กรุณาเข้าสู่ระบบใหม่อีกครั้ง','กู้คืนข้อมูลสำเร็จ');
+  if(!document.getElementById('modal-root')?.classList.contains('show'))notify('กู้คืนข้อมูลสำเร็จ กรุณาเข้าสู่ระบบใหม่อีกครั้ง','กู้คืนข้อมูลสำเร็จ');
  }catch(error){
   const failed={status:'failed',phase:'failed',error_message:error.message};
   setBackupProgressStatus(failed,'restore','กู้คืนข้อมูลไม่สำเร็จ','เกิดข้อผิดพลาด');
-  if(!document.getElementById('modal-root')?.classList.contains('show'))showBackupProgressModal(failed,'restore','กู้คืนข้อมูลไม่สำเร็จ','เกิดข้อผิดพลาด');
-  notify(error.message,'กู้คืนข้อมูลไม่สำเร็จ');
+  if(!document.getElementById('modal-root')?.classList.contains('show')){
+   showBackupProgressModal(failed,'restore','กู้คืนข้อมูลไม่สำเร็จ','เกิดข้อผิดพลาด');
+   notify(error.message,'กู้คืนข้อมูลไม่สำเร็จ');
+  }
  }finally{backupRunnerActive=false;await loadAdminBackups()}
 }
 function confirmDeleteBackup(id){
