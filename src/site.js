@@ -346,6 +346,107 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
  .cookie-consent-actions{flex-direction:column}
  .cookie-consent-button{width:100%}
 }
+
+/* CREAMYU backup / restore progress dialog */
+.modal.backup-progress-modal{
+ width:min(620px,100%);
+ max-height:min(92vh,900px);
+ overflow:auto;
+ padding:26px 30px 30px;
+ border:1px solid rgba(226,205,235,.88);
+ border-radius:32px;
+ background:
+  radial-gradient(ellipse at 8% 0%,rgba(232,210,255,.72),transparent 34%),
+  radial-gradient(ellipse at 100% 100%,rgba(248,211,235,.72),transparent 32%),
+  linear-gradient(135deg,#fffafd 0%,#faf5ff 50%,#fff7fc 100%);
+ box-shadow:0 30px 100px rgba(76,49,92,.28),inset 0 1px 0 rgba(255,255,255,.95);
+}
+.backup-progress-close{
+ position:absolute;right:19px;top:17px;z-index:2;
+ width:42px;height:42px;border:1px solid rgba(218,199,229,.58);
+ border-radius:50%;background:rgba(247,239,252,.92);
+ color:#765c8f;font-size:18px;display:grid;place-items:center;
+ box-shadow:0 5px 16px rgba(103,75,130,.08);
+}
+.backup-progress-close:hover{background:#f1e7fb;transform:translateY(-1px)}
+.backup-progress-inner{position:relative;text-align:center;padding:2px 4px 0}
+.backup-progress-art{
+ width:min(100%,330px);height:190px;margin:0 auto 4px;
+ display:flex;align-items:center;justify-content:center;
+}
+.backup-progress-art svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 12px 20px rgba(139,104,178,.11))}
+.backup-progress-eyebrow{
+ display:inline-flex;align-items:center;gap:7px;padding:5px 11px;
+ border:1px solid rgba(220,199,231,.7);border-radius:99px;
+ background:rgba(255,255,255,.72);color:#a17ba9;
+ font:700 10px/1.4 'Outfit','Prompt',sans-serif;letter-spacing:1.1px;
+}
+.backup-progress-dot{width:6px;height:6px;border-radius:50%;background:#bc83b4;box-shadow:0 0 0 4px rgba(188,131,180,.13)}
+.backup-progress-title{margin:10px 0 5px;color:#382b48;font-size:clamp(23px,4.3vw,29px);font-weight:700;line-height:1.3;letter-spacing:-.45px}
+.backup-progress-description{max-width:470px;margin:0 auto;color:#82768e;font-size:13px;line-height:1.8}
+.backup-progress-stage{min-height:23px;margin-top:5px;color:#a18ca9;font-size:11px;font-weight:600}
+.backup-progress-track{
+ position:relative;height:20px;overflow:hidden;margin:20px 0 15px;
+ border:1px solid rgba(218,204,232,.8);border-radius:99px;
+ background:linear-gradient(90deg,#eee8f7,#e9e4f3);
+ box-shadow:inset 0 2px 5px rgba(91,67,115,.08),0 4px 12px rgba(155,126,180,.07);
+}
+.backup-progress-fill{
+ position:relative;height:100%;width:0%;overflow:hidden;border-radius:99px;
+ background:linear-gradient(105deg,#d99ac0 0%,#bd8bd0 48%,#9275d5 100%);
+ box-shadow:0 2px 10px rgba(158,112,194,.26);
+ transition:width .32s ease;
+}
+.backup-progress-fill::after{
+ content:"";position:absolute;inset:-30% -60%;
+ background:repeating-linear-gradient(115deg,rgba(255,255,255,0) 0 18px,rgba(255,255,255,.24) 18px 30px,rgba(255,255,255,0) 30px 48px);
+ animation:backupStripeFlow 1.5s linear infinite;
+}
+.backup-progress-percent{
+ position:absolute;right:12px;top:50%;transform:translateY(-50%);
+ z-index:1;color:#fff;font:700 14px/1 'Outfit','Prompt',sans-serif;
+ text-shadow:0 1px 3px rgba(82,52,115,.2);
+}
+.backup-progress-status{
+ display:flex;align-items:center;gap:12px;min-height:58px;
+ padding:11px 15px;border:1px solid rgba(226,211,239,.76);
+ border-radius:18px;text-align:left;
+ background:linear-gradient(100deg,rgba(239,230,250,.9),rgba(251,237,248,.92));
+ box-shadow:0 6px 18px rgba(135,104,161,.06);
+}
+.backup-progress-status-icon{
+ width:38px;height:38px;flex:0 0 38px;display:grid;place-items:center;
+ border-radius:13px;color:#9876be;background:rgba(255,255,255,.72);
+ border:1px solid rgba(220,207,235,.7);font-size:17px;
+}
+.backup-progress-status-copy{min-width:0;flex:1}
+.backup-progress-status-label{color:#51445e;font-size:13px;font-weight:600;line-height:1.5}
+.backup-progress-status-detail{margin-top:1px;color:#95879f;font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+.backup-progress-spinner{
+ width:24px;height:24px;flex:0 0 24px;border:3px solid rgba(151,121,185,.2);
+ border-top-color:#9877c1;border-right-color:#c18eb8;border-radius:50%;
+ animation:backupSpinner .85s linear infinite;
+}
+.backup-progress-complete{
+ width:28px;height:28px;flex:0 0 28px;border-radius:50%;display:grid;place-items:center;
+ background:#e6f6ec;color:#4c9a6a;font-size:14px;
+}
+.backup-progress-error{margin-top:12px;padding:11px 13px;border-radius:13px;background:#fff0f2;color:#ad586c;font-size:11px;text-align:left;overflow-wrap:anywhere}
+.backup-progress-footer{margin-top:16px;display:flex;justify-content:center}
+.backup-progress-footer .btn{min-width:140px}
+@keyframes backupSpinner{to{transform:rotate(360deg)}}
+@keyframes backupStripeFlow{to{transform:translateX(48px)}}
+@media(max-width:600px){
+ .modal.backup-progress-modal{width:min(100%,560px);max-height:90vh;padding:22px 17px 21px;border-radius:27px}
+ .backup-progress-close{right:12px;top:11px;width:37px;height:37px}
+ .backup-progress-art{height:156px;width:min(100%,280px);margin-bottom:2px}
+ .backup-progress-title{font-size:23px;padding:0 22px}
+ .backup-progress-description{font-size:12px;line-height:1.75}
+ .backup-progress-track{height:18px;margin:17px 0 13px}
+ .backup-progress-status{padding:10px 11px;border-radius:15px;gap:9px}
+ .backup-progress-status-label{font-size:12px}
+}
+
 </style>
 </head>
 <body>
@@ -1863,6 +1964,79 @@ function backupProgressHtml(job){
  const p=Math.max(0,Math.min(100,Number(job.progress||0)));
  return '<div style="height:8px;border-radius:99px;background:#eee8f2;overflow:hidden;margin:8px 0"><div style="height:100%;width:'+p+'%;background:linear-gradient(90deg,#d88fb9,#a88bd7);border-radius:99px;transition:width .2s"></div></div><div class="help">'+p+'% · '+esc(backupPhaseLabel(job.phase))+'</div>';
 }
+function backupIllustrationHtml(){
+ return '<div class="backup-progress-art" aria-hidden="true"><svg viewBox="0 0 520 300" xmlns="http://www.w3.org/2000/svg" role="img"><defs><linearGradient id="backupCloud" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e2c5ff"/><stop offset=".52" stop-color="#b58be6"/><stop offset="1" stop-color="#8f73d1"/></linearGradient><linearGradient id="backupCloudSide" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c79be9"/><stop offset="1" stop-color="#9475d3"/></linearGradient><linearGradient id="backupPaper" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#eadcfb"/></linearGradient><linearGradient id="backupServer" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#c9b6ed"/></linearGradient><linearGradient id="backupOrbit" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e6a9d4"/><stop offset=".55" stop-color="#d7b6f3"/><stop offset="1" stop-color="#a68ce0"/></linearGradient><filter id="backupShadow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="8"/></filter></defs><ellipse cx="260" cy="255" rx="170" ry="18" fill="#b99ad7" opacity=".18" filter="url(#backupShadow)"/><circle cx="257" cy="142" r="116" fill="#f0ddff" opacity=".48"/><path d="M64 189c57-78 150-112 235-91 62 15 112 51 153 87" fill="none" stroke="url(#backupOrbit)" stroke-width="13" stroke-linecap="round" opacity=".42"/><path d="M72 192c57 39 140 60 222 43 46-10 83-29 111-54" fill="none" stroke="#e7b6df" stroke-width="8" stroke-linecap="round" opacity=".55"/><path d="m113 73 107-29q11-3 14 8l17 84-117 35-24-87q-3-9 3-11Z" fill="#b9a0ec" opacity=".88"/><path d="m128 60 110-26q10-2 13 8l18 91-119 30-25-91q-3-9 3-12Z" fill="#d3bff4"/><path d="m145 49 111-21q10-2 12 8l18 93-120 27-24-93q-2-10 3-14Z" fill="url(#backupPaper)" stroke="#c9b4ec" stroke-width="3"/><path d="M162 68h73M168 84h65M174 100h45" stroke="#d8c8ec" stroke-width="7" stroke-linecap="round"/><path d="M151 177c-24-2-38-20-35-42 3-19 18-31 37-32 6-36 36-60 73-55 23 3 43 19 51 41 8-5 18-8 29-7 25 2 44 21 45 46 24 3 42 20 42 43 0 25-20 45-48 46H163c-27 0-48-17-48-40 0-1 0-1 0-2Z" fill="url(#backupCloud)" stroke="#ad8add" stroke-width="4"/><path d="M150 165c5-16 20-25 36-23 4-26 25-44 51-43" fill="none" stroke="#f4eaff" stroke-width="7" stroke-linecap="round" opacity=".72"/><path d="M201 130a44 44 0 0 1 68-20l9 8" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/><path d="m274 99 7 21-22-3" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M281 160a44 44 0 0 1-68 20l-9-8" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/><path d="m208 191-7-21 22 3" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><g transform="translate(357 116)"><path d="m0 12 55-22 62 23-58 25Z" fill="#e9defb" stroke="#b9a2e5" stroke-width="3"/><path d="m1 13 0 32 57 22 0-30Z" fill="#c6b3eb" stroke="#b49cde" stroke-width="3"/><path d="m58 37 56-24 2 32-58 25Z" fill="url(#backupServer)" stroke="#b49cde" stroke-width="3"/><path d="m1 52 57 22 0 31L1 84Z" fill="#bca7e4" stroke="#a88bd5" stroke-width="3"/><path d="m58 74 58-25 0 32-58 25Z" fill="#d8caf2" stroke="#a88bd5" stroke-width="3"/><path d="m1 91 57 22 0 31L1 122Z" fill="#b29add" stroke="#a88bd5" stroke-width="3"/><path d="m58 113 58-25 0 32-58 25Z" fill="#d6c9f0" stroke="#a88bd5" stroke-width="3"/><g fill="#c07db3"><circle cx="100" cy="29" r="4"/><circle cx="100" cy="67" r="4"/><circle cx="100" cy="106" r="4"/></g><g stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".72"><path d="m20 25 24 9M20 64l24 9M20 103l24 9"/></g></g><path d="m415 49 7-16 7 16 16 7-16 7-7 16-7-16-16-7Z" fill="#d78bc7"/><path d="m91 125 5-11 5 11 11 5-11 5-5 11-5-11-11-5Z" fill="#dcb5ed"/><path d="m450 204 4-9 4 9 9 4-9 4-4 9-4-9-9-4Z" fill="#c39ce7"/><circle cx="398" cy="87" r="5" fill="#edc7e4"/><circle cx="99" cy="77" r="4" fill="#c4a2e9"/><circle cx="319" cy="45" r="4" fill="#e6b2d8"/></svg></div>';
+}
+function backupPhaseDetail(job,mode){
+ const phase=String(job?.phase||'preparing');
+ if(job?.status==='completed')return 'ข้อมูลของคุณถูกบันทึกเรียบร้อยแล้ว';
+ if(job?.status==='failed')return job.error_message||'เกิดข้อผิดพลาดระหว่างดำเนินการ';
+ if(phase==='database')return 'กำลังอ่านและบันทึกข้อมูลจากฐานข้อมูล D1';
+ if(phase==='assets')return 'กำลังคัดลอกไฟล์ รูปภาพ และเอกสารใน R2';
+ if(phase==='manifest')return 'กำลังตรวจสอบและจัดเก็บดัชนีชุดสำรอง';
+ if(phase==='clear')return 'กำลังเตรียมพื้นที่สำหรับข้อมูลที่ต้องกู้คืน';
+ if(phase==='insert')return 'กำลังนำข้อมูลกลับเข้าสู่ฐานข้อมูล D1';
+ if(phase==='preparing')return mode==='restore'?'กำลังเตรียมข้อมูลสำหรับกู้คืน':'กำลังเตรียมรายการข้อมูลสำรอง';
+ return 'ระบบกำลังประมวลผลข้อมูลของคุณ';
+}
+function backupProgressMarkup(job,mode,label,stage){
+ const p=Math.max(0,Math.min(100,Number(job?.progress||0)));
+ const done=job?.status==='completed',failed=job?.status==='failed';
+ const title=done?(mode==='restore'?'กู้คืนข้อมูลสำเร็จ':'สำรองข้อมูลสำเร็จ'):failed?'ดำเนินการไม่สำเร็จ':(mode==='restore'?'กำลังดำเนินการกู้คืน':'กำลังสำรองข้อมูล');
+ const description=done?'ระบบบันทึกข้อมูลเรียบร้อยแล้ว คุณสามารถปิดหน้าต่างนี้ได้':failed?'ไม่สามารถดำเนินการต่อได้ กรุณาตรวจสอบรายละเอียดด้านล่าง':'ระบบกำลังบันทึกและจัดเก็บข้อมูลของคุณ กรุณาอย่าปิดหน้าเว็บไซต์จนกว่าจะเสร็จ';
+ const stageText=stage||((mode==='restore')?'กำลังกู้คืนข้อมูล':'กำลังสำรองข้อมูล');
+ const statusIcon=job?.phase==='assets'?'fa-images':job?.phase==='manifest'?'fa-box-archive':mode==='restore'?'fa-rotate':'fa-database';
+ const indicator=done?'<span class="backup-progress-complete"><i class="fa-solid fa-check"></i></span>':failed?'<span class="backup-progress-complete" style="background:#fff0f2;color:#b85d73"><i class="fa-solid fa-xmark"></i></span>':'<span class="backup-progress-spinner" aria-hidden="true"></span>';
+ const error=failed?'<div class="backup-progress-error">'+esc(job.error_message||'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ')+'</div>':'';
+ const footer=done||failed?'<div class="backup-progress-footer"><button class="btn btn-primary" onclick="closeModal()">ปิดหน้าต่าง</button></div>':'';
+ return '<div class="backup-progress-inner" data-backup-progress="1"><button type="button" class="backup-progress-close" aria-label="ปิดหน้าต่าง" onclick="closeModal()"><i class="fa-solid fa-xmark"></i></button>'+backupIllustrationHtml()+'<div class="backup-progress-eyebrow"><span class="backup-progress-dot"></span> CREAMYU · DATA CARE</div><h2 class="backup-progress-title">'+esc(title)+'</h2><p class="backup-progress-description">'+esc(description)+'</p><div class="backup-progress-stage">'+esc(stageText)+'</div><div class="backup-progress-track"><div class="backup-progress-fill" style="width:'+p+'%"></div><span class="backup-progress-percent">'+p+'%</span></div><div class="backup-progress-status"><span class="backup-progress-status-icon"><i class="fa-solid '+statusIcon+'"></i></span><div class="backup-progress-status-copy"><div class="backup-progress-status-label">'+esc(label||backupPhaseLabel(job?.phase))+' · ('+p+'%)</div><div class="backup-progress-status-detail">'+esc(backupPhaseDetail(job,mode))+'</div></div>'+indicator+'</div>'+error+footer+'</div>';
+}
+function showBackupProgressModal(job,mode,label,stage){
+ showModal(backupProgressMarkup(job,mode,label,stage));
+ const modal=document.querySelector('#modal-root .modal');
+ if(modal)modal.classList.add('backup-progress-modal');
+}
+function updateBackupProgressModal(job,mode,label,stage){
+ const root=document.getElementById('modal-root');
+ const content=document.getElementById('modal-content');
+ if(!root?.classList.contains('show')||!content?.querySelector('[data-backup-progress="1"]'))return;
+ const p=Math.max(0,Math.min(100,Number(job?.progress||0)));
+ const done=job?.status==='completed',failed=job?.status==='failed';
+ const title=content.querySelector('.backup-progress-title');
+ const description=content.querySelector('.backup-progress-description');
+ const stageNode=content.querySelector('.backup-progress-stage');
+ const fill=content.querySelector('.backup-progress-fill');
+ const percent=content.querySelector('.backup-progress-percent');
+ const statusLabel=content.querySelector('.backup-progress-status-label');
+ const detail=content.querySelector('.backup-progress-status-detail');
+ const indicator=content.querySelector('.backup-progress-status .backup-progress-spinner,.backup-progress-status .backup-progress-complete');
+ if(title)title.textContent=done?(mode==='restore'?'กู้คืนข้อมูลสำเร็จ':'สำรองข้อมูลสำเร็จ'):failed?'ดำเนินการไม่สำเร็จ':(mode==='restore'?'กำลังดำเนินการกู้คืน':'กำลังสำรองข้อมูล');
+ if(description)description.textContent=done?'ระบบบันทึกข้อมูลเรียบร้อยแล้ว คุณสามารถปิดหน้าต่างนี้ได้':failed?'ไม่สามารถดำเนินการต่อได้ กรุณาตรวจสอบรายละเอียดด้านล่าง':'ระบบกำลังบันทึกและจัดเก็บข้อมูลของคุณ กรุณาอย่าปิดหน้าเว็บไซต์จนกว่าจะเสร็จ';
+ if(stageNode)stageNode.textContent=stage||((mode==='restore')?'กำลังกู้คืนข้อมูล':'กำลังสำรองข้อมูล');
+ if(fill)fill.style.width=p+'%';
+ if(percent)percent.textContent=p+'%';
+ if(statusLabel)statusLabel.textContent=(label||backupPhaseLabel(job?.phase))+' · ('+p+'%)';
+ if(detail)detail.textContent=backupPhaseDetail(job,mode);
+ const statusIcon=content.querySelector('.backup-progress-status-icon i');
+ if(statusIcon)statusIcon.className='fa-solid '+(job?.phase==='assets'?'fa-images':job?.phase==='manifest'?'fa-box-archive':mode==='restore'?'fa-rotate':'fa-database');
+ if(indicator&&done)indicator.outerHTML='<span class="backup-progress-complete"><i class="fa-solid fa-check"></i></span>';
+ else if(indicator&&failed)indicator.outerHTML='<span class="backup-progress-complete" style="background:#fff0f2;color:#b85d73"><i class="fa-solid fa-xmark"></i></span>';
+ if(failed&&!content.querySelector('.backup-progress-error')){
+  const el=document.createElement('div');el.className='backup-progress-error';el.textContent=job.error_message||'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ';content.querySelector('[data-backup-progress="1"]')?.appendChild(el);
+ }
+ if((done||failed)&&!content.querySelector('.backup-progress-footer')){
+  const el=document.createElement('div');el.className='backup-progress-footer';el.innerHTML='<button class="btn btn-primary" onclick="closeModal()">ปิดหน้าต่าง</button>';content.querySelector('[data-backup-progress="1"]')?.appendChild(el);
+ }
+}
+function setBackupProgressStatus(job,mode,label,stage){
+ const node=document.getElementById('backup-runner-status');
+ if(node){
+  const p=Math.max(0,Math.min(100,Number(job?.progress||0)));
+  node.innerHTML='<div style="font-weight:600">'+esc(mode==='restore'?'กำลังกู้คืนข้อมูล':'กำลังสำรองข้อมูล')+' · '+p+'%</div>'+backupProgressHtml(job)+'<div class="help">'+esc(stage||backupPhaseLabel(job?.phase))+' · '+Number(job?.processed_rows||0)+' / '+Number(job?.total_rows||0)+' แถว · '+Number(job?.processed_objects||0)+' / '+Number(job?.total_objects||0)+' ไฟล์</div>';
+ }
+ updateBackupProgressModal(job,mode,label,stage);
+}
+
 async function loadAdminBackups(){
  const box=document.getElementById('admin-backups-list');if(!box)return;
  box.innerHTML='<div class="empty">กำลังโหลดข้อมูลสำรอง...</div>';
@@ -1878,41 +2052,57 @@ async function loadAdminBackups(){
 function confirmCreateBackup(){
  showModal('<h2>สำรองข้อมูล CREAMYU</h2><p class="modal-desc">ระบบจะคัดลอกข้อมูลทุกตารางใน D1 และไฟล์ทั้งหมดใน R2 ไปเก็บเป็นชุดสำรองใหม่ โดยไม่เปลี่ยนข้อมูลหน้าร้าน</p><div class="notice-box">ควรเก็บชุดสำรองไว้ก่อนปรับระบบหรือก่อนกู้คืนข้อมูล</div><div style="display:flex;gap:8px;margin-top:16px"><button class="btn btn-outline" style="flex:1" onclick="closeModal()">ยกเลิก</button><button class="btn btn-primary" style="flex:1" onclick="createAdminBackup()">เริ่มสำรอง</button></div>');
 }
-async function driveBackupSteps(id,mode){
+async function driveBackupSteps(id,mode,label,stage){
  const endpoint=mode==='restore'?'restore-step':'step';
  for(let i=0;i<5000;i++){
   const d=await api('/api/admin/backups/'+encodeURIComponent(id)+'/'+endpoint,{method:'POST',body:'{}'});
   const job=d.job;
-  const status=document.getElementById('backup-runner-status');
-  if(status&&job)status.innerHTML='<div style="font-weight:600">'+(mode==='restore'?'กำลังกู้คืนข้อมูล':'กำลังสำรองข้อมูล')+' · '+Number(job.progress||0)+'%</div>'+backupProgressHtml(job)+'<div class="help">'+esc(backupPhaseLabel(job.phase))+' · '+Number(job.processed_rows||0)+' / '+Number(job.total_rows||0)+' แถว · '+Number(job.processed_objects||0)+' / '+Number(job.total_objects||0)+' ไฟล์</div>';
+  if(job)setBackupProgressStatus(job,mode,label,stage);
   if(!job||job.status!=='running')return job;
-  await new Promise(resolve=>setTimeout(resolve,120));
+  await new Promise(resolve=>setTimeout(resolve,150));
  }
  throw new Error('งานใช้จำนวนขั้นตอนเกินขีดจำกัดที่กำหนด กรุณาเปิดแท็บสำรองข้อมูลแล้วกดทำงานต่อ');
 }
 async function createAdminBackup(){
  if(backupRunnerActive)return;
  backupRunnerActive=true;closeModal();
- const status=document.getElementById('backup-runner-status');
- if(status)status.textContent='กำลังเริ่มสำรองข้อมูล...';
+ const initial={status:'running',phase:'preparing',progress:0,processed_rows:0,total_rows:0,processed_objects:0,total_objects:0};
+ showBackupProgressModal(initial,'backup','กำลังเตรียมชุดสำรองข้อมูล','กำลังเริ่มต้น');
+ setBackupProgressStatus(initial,'backup','กำลังเตรียมชุดสำรองข้อมูล','กำลังเริ่มต้น');
  try{
   const start=await api('/api/admin/backups',{method:'POST',body:'{}'});
-  const job=await driveBackupSteps(start.job.id,'backup');
+  setBackupProgressStatus(start.job,'backup','กำลังสำรองข้อมูล','กำลังดำเนินการ');
+  const job=await driveBackupSteps(start.job.id,'backup','กำลังสำรองข้อมูล','');
   if(job?.status!=='completed')throw new Error(job?.error_message||'การสำรองข้อมูลไม่สำเร็จ');
-  notify('สำรองข้อมูล D1 และ R2 เรียบร้อยแล้ว');
-  if(status)status.textContent='สำรองข้อมูลสำเร็จ';
- }catch(error){notify(error.message,'สำรองข้อมูลไม่สำเร็จ');if(status)status.textContent=error.message}
- finally{backupRunnerActive=false;await loadAdminBackups()}
+  setBackupProgressStatus(job,'backup','สำรองข้อมูลเสร็จสมบูรณ์','เสร็จสมบูรณ์');
+  notify('สำรองข้อมูล D1 และ R2 เรียบร้อยแล้ว','สำรองข้อมูลสำเร็จ');
+ }catch(error){
+  const failed={status:'failed',phase:'failed',progress:0,error_message:error.message};
+  setBackupProgressStatus(failed,'backup','สำรองข้อมูลไม่สำเร็จ','เกิดข้อผิดพลาด');
+  if(!document.getElementById('modal-root')?.classList.contains('show'))showBackupProgressModal(failed,'backup','สำรองข้อมูลไม่สำเร็จ','เกิดข้อผิดพลาด');
+  notify(error.message,'สำรองข้อมูลไม่สำเร็จ');
+ }finally{backupRunnerActive=false;await loadAdminBackups()}
 }
 async function continueAdminBackup(id){
  if(backupRunnerActive)return;
  backupRunnerActive=true;
+ const initial={status:'running',phase:'preparing',progress:0};
+ showBackupProgressModal(initial,'backup','กำลังทำงานต่อจากชุดสำรองเดิม','กำลังดำเนินการต่อ');
  try{
-  const job=await driveBackupSteps(id,'backup');
-  if(job?.status==='completed')notify('สำรองข้อมูลเรียบร้อยแล้ว');
-  else notify(job?.error_message||'การสำรองข้อมูลไม่สำเร็จ');
- }catch(error){notify(error.message)}
- finally{backupRunnerActive=false;await loadAdminBackups()}
+  const job=await driveBackupSteps(id,'backup','กำลังสำรองข้อมูล','กำลังดำเนินการต่อ');
+  if(job?.status==='completed'){
+   setBackupProgressStatus(job,'backup','สำรองข้อมูลเสร็จสมบูรณ์','เสร็จสมบูรณ์');
+   notify('สำรองข้อมูลเรียบร้อยแล้ว','สำรองข้อมูลสำเร็จ');
+  }else{
+   const failed=job||{status:'failed',phase:'failed',error_message:'ไม่สามารถทำงานต่อได้'};
+   setBackupProgressStatus(failed,'backup','สำรองข้อมูลไม่สำเร็จ','เกิดข้อผิดพลาด');
+   notify(failed.error_message||'การสำรองข้อมูลไม่สำเร็จ');
+  }
+ }catch(error){
+  const failed={status:'failed',phase:'failed',error_message:error.message};
+  setBackupProgressStatus(failed,'backup','สำรองข้อมูลไม่สำเร็จ','เกิดข้อผิดพลาด');
+  notify(error.message);
+ }finally{backupRunnerActive=false;await loadAdminBackups()}
 }
 function confirmRestoreBackup(id){
  showModal('<h2>กู้คืนข้อมูลจากชุดสำรอง</h2><p class="modal-desc">ระบบจะสร้างชุดสำรองความปลอดภัยจากข้อมูลปัจจุบันก่อน แล้วจึงกู้คืน D1 และ R2 จากชุดที่เลือก</p><div class="notice-box">การกู้คืนอาจแทนที่ข้อมูลร้านค้าปัจจุบัน ควรทำเมื่อจำเป็นเท่านั้น และห้ามปิดแท็บระหว่างดำเนินการ</div><div style="display:flex;gap:8px;margin-top:16px"><button class="btn btn-outline" style="flex:1" onclick="closeModal()">ยกเลิก</button><button class="btn btn-danger" style="flex:1" onclick="beginBackupRestore(&quot;'+esc(id)+'&quot;)">สำรองปัจจุบันและกู้คืน</button></div>');
@@ -1920,20 +2110,27 @@ function confirmRestoreBackup(id){
 async function beginBackupRestore(sourceId){
  if(backupRunnerActive)return;
  backupRunnerActive=true;closeModal();
- const status=document.getElementById('backup-runner-status');
+ const initial={status:'running',phase:'preparing',progress:0};
+ showBackupProgressModal(initial,'backup','กำลังเตรียมชุดสำรองความปลอดภัย','ขั้นตอนที่ 1 จาก 2');
+ setBackupProgressStatus(initial,'backup','กำลังเตรียมชุดสำรองความปลอดภัย','ขั้นตอนที่ 1 จาก 2');
  try{
-  if(status)status.textContent='ขั้นตอนที่ 1/2 · สำรองข้อมูลปัจจุบันเพื่อความปลอดภัย';
   const safetyStart=await api('/api/admin/backups',{method:'POST',body:'{}'});
-  const safety=await driveBackupSteps(safetyStart.job.id,'backup');
+  const safety=await driveBackupSteps(safetyStart.job.id,'backup','กำลังสำรองข้อมูลปัจจุบัน','ขั้นตอนที่ 1 จาก 2');
   if(safety?.status!=='completed')throw new Error(safety?.error_message||'ไม่สามารถสร้างชุดสำรองความปลอดภัยได้ จึงยกเลิกการกู้คืน');
-  if(status)status.textContent='ขั้นตอนที่ 2/2 · เริ่มกู้คืนจากชุดที่เลือก';
+  const restoreInitial={status:'running',phase:'clear',progress:0};
+  showBackupProgressModal(restoreInitial,'restore','กำลังเตรียมกู้คืนข้อมูล','ขั้นตอนที่ 2 จาก 2');
+  setBackupProgressStatus(restoreInitial,'restore','กำลังเตรียมกู้คืนข้อมูล','ขั้นตอนที่ 2 จาก 2');
   const restoreStart=await api('/api/admin/backups/'+encodeURIComponent(sourceId)+'/restore',{method:'POST',body:JSON.stringify({safety_backup_id:safety.id})});
-  const restored=await driveBackupSteps(restoreStart.job.id,'restore');
+  const restored=await driveBackupSteps(restoreStart.job.id,'restore','กำลังกู้คืนข้อมูลจากชุดสำรอง','ขั้นตอนที่ 2 จาก 2');
   if(restored?.status!=='completed')throw new Error(restored?.error_message||'การกู้คืนข้อมูลไม่สำเร็จ');
-  notify('กู้คืนข้อมูลสำเร็จ กรุณาเข้าสู่ระบบใหม่อีกครั้ง');
-  if(status)status.textContent='กู้คืนข้อมูลสำเร็จ';
- }catch(error){notify(error.message,'กู้คืนข้อมูลไม่สำเร็จ');if(status)status.textContent=error.message}
- finally{backupRunnerActive=false;await loadAdminBackups()}
+  setBackupProgressStatus(restored,'restore','กู้คืนข้อมูลเสร็จสมบูรณ์','เสร็จสมบูรณ์');
+  notify('กู้คืนข้อมูลสำเร็จ กรุณาเข้าสู่ระบบใหม่อีกครั้ง','กู้คืนข้อมูลสำเร็จ');
+ }catch(error){
+  const failed={status:'failed',phase:'failed',error_message:error.message};
+  setBackupProgressStatus(failed,'restore','กู้คืนข้อมูลไม่สำเร็จ','เกิดข้อผิดพลาด');
+  if(!document.getElementById('modal-root')?.classList.contains('show'))showBackupProgressModal(failed,'restore','กู้คืนข้อมูลไม่สำเร็จ','เกิดข้อผิดพลาด');
+  notify(error.message,'กู้คืนข้อมูลไม่สำเร็จ');
+ }finally{backupRunnerActive=false;await loadAdminBackups()}
 }
 function confirmDeleteBackup(id){
  showModal('<h2>ลบชุดสำรองข้อมูล</h2><p class="modal-desc">ไฟล์ D1/R2 ในชุดสำรองนี้จะถูกลบถาวร ไม่กระทบข้อมูลร้านค้าปัจจุบัน</p><div style="display:flex;gap:8px"><button class="btn btn-outline" style="flex:1" onclick="closeModal()">ยกเลิก</button><button class="btn btn-danger" style="flex:1" onclick="deleteAdminBackup(&quot;'+esc(id)+'&quot;)">ลบชุดสำรอง</button></div>');
