@@ -2188,6 +2188,121 @@ async function deleteAdminBackup(id){
 }
 
 let legacyPlayerDataSecureChecked=false;
+
+let adminChatPolling=null,adminChatThreadId=null,adminChatData=null,adminChatTypingTimer=null,adminChatTypingLastSent=0;
+let customerChatPolling=null,customerChatThreadId=null,customerChatData=null,customerChatTypingTimer=null,customerChatTypingLastSent=0;
+function stopAdminChatPolling(){if(adminChatPolling){clearInterval(adminChatPolling);adminChatPolling=null}if(adminChatTypingTimer){clearTimeout(adminChatTypingTimer);adminChatTypingTimer=null}}
+function stopCustomerChatPolling(){if(customerChatPolling){clearInterval(customerChatPolling);customerChatPolling=null}if(customerChatTypingTimer){clearTimeout(customerChatTypingTimer);customerChatTypingTimer=null}customerChatThreadId=null}
+function chatThaiTime(value){
+ if(!value)return '—';const raw=String(value),date=new Date(raw.includes('T')?raw:raw.replace(' ','T')+'Z');
+ return Number.isFinite(date.getTime())?date.toLocaleString('th-TH',{timeZone:'Asia/Bangkok',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):raw;
+}
+function chatTypingHtml(active,who){return active?'<div class="chat-typing-line" id="chat-typing-line">'+esc(who||'อีกฝ่าย')+' กำลังพิมพ์ <span class="chat-typing-dots"><i></i><i></i><i></i></span></div>':'<div class="chat-typing-line" id="chat-typing-line"></div>'}
+function chatMessageMarkup(message,viewer){
+ if(message.sender_type==='system')return '<div class="chat-system-event">'+esc(message.content||'')+' · '+esc(chatThaiTime(message.created_at))+'</div>';
+ const own=message.sender_type===viewer,attachments=Array.isArray(message.attachments)?message.attachments:[];
+ const fileHtml=attachments.length?'<div class="chat-attachment-grid">'+attachments.map(file=>{
+  const url=esc(file.url||'#'),name=esc(file.name||'ไฟล์แนบ'),type=String(file.type||'');
+  if(type.startsWith('image/'))return '<a href="'+url+'" target="_blank" rel="noopener"><img class="chat-attachment-image" src="'+url+'" alt="'+name+'"></a>';
+  const icon=type==='application/pdf'?'fa-file-pdf':type.includes('sheet')||type==='text/csv'?'fa-file-excel':type.includes('word')?'fa-file-word':type.includes('presentation')?'fa-file-powerpoint':'fa-file-arrow-down';
+  return '<a class="chat-attachment-file" href="'+url+'" target="_blank" rel="noopener"><i class="fa-solid '+icon+'"></i><span>'+name+'<small style="display:block;color:#aa9eaf">'+(Number(file.size||0)/1024).toFixed(0)+' KB</small></span></a>';
+ }).join('')+'</div>':'';
+ const order=message.order_no?'<div class="chat-order-card"><strong><i class="fa-solid fa-receipt"></i> '+esc(message.order_no)+'</strong><small>'+esc(message.game_name_snapshot||'')+' · '+esc(message.package_name_snapshot||'')+'</small><div class="chat-order-amount">'+money(message.total_satang)+' · '+esc(statusText(message.order_status||''))+'</div></div>':'';
+ const content=message.content?'<div>'+esc(message.content)+'</div>':'',read=own?(message.read_at?'<span class="chat-message-read">อ่านแล้ว</span>':'<span>ส่งแล้ว</span>'):'';
+ return '<div class="chat-message-row '+(own?'own':'')+'"><div class="chat-bubble">'+content+order+fileHtml+'</div><div class="chat-message-meta"><span>'+esc(chatThaiTime(message.created_at))+'</span>'+read+'</div></div>';
+}
+function chatMessagesHtml(messages,viewer){const rows=Array.isArray(messages)?messages:[];return rows.length?rows.map(message=>chatMessageMarkup(message,viewer)).join(''):'<div class="chat-empty"><i class="fa-regular fa-comments" style="font-size:27px;display:block;margin-bottom:8px;color:#c7afc9"></i>ยังไม่มีข้อความในการสนทนานี้</div>'}
+function chatOrdersOptions(orders,selected){return '<option value="">เลือกคำสั่งซื้อที่ต้องการแนบ</option>'+(orders||[]).map(order=>'<option value="'+esc(order.id)+'" '+(selected===order.id?'selected':'')+'>'+esc(order.order_no)+' · '+esc(order.game_name_snapshot||'')+' · '+money(order.total_satang)+'</option>').join('')}
+function renderAdminChatModal(data){
+ adminChatData=data;
+ const order=data.order||{},customer=data.customer||{},conversation=data.conversation||null,thread=conversation?.thread||null;
+ adminChatThreadId=thread?.id||null;
+ const active=thread?.status==='active',closed=thread?.status==='closed';
+ const messageArea=conversation?chatMessagesHtml(conversation.messages,'admin'):'<div class="chat-empty"><i class="fa-regular fa-comments" style="font-size:27px;display:block;margin-bottom:8px;color:#c7afc9"></i>ยังไม่มีการสนทนา<br>ร้านค้าต้องกดเริ่มการสนทนาก่อนจึงจะส่งข้อความได้</div>';
+ const headerStatus=active?'<span class="chat-status-pill"><i class="chat-status-dot"></i> กำลังสนทนา</span>':closed?'<span class="chat-status-pill closed"><i class="chat-status-dot"></i> จบการสนทนาแล้ว</span>':'<span class="chat-status-pill closed">ยังไม่เริ่ม</span>';
+ const startWrap=!active?'<div class="chat-start-wrap"><button class="btn btn-primary" onclick="startAdminChat(&quot;'+esc(order.id)+'&quot;)"><i class="fa-regular fa-comments"></i> '+(closed?'เริ่มการสนทนาใหม่':'เริ่มการสนทนา')+'</button></div>':'';
+ const endButton=active?'<button class="btn btn-outline btn-small" onclick="confirmEndAdminChat()"><i class="fa-solid fa-check-double"></i> จบการสนทนา</button>':'';
+ const started=thread?'<div class="help" style="padding:7px 13px;background:#fff">เริ่มการสนทนาแล้ว · '+esc(chatThaiTime(thread.started_at))+(thread.ended_at?' · จบเมื่อ '+esc(chatThaiTime(thread.ended_at)):'')+'</div>':'';
+ const composer=active?'<div class="chat-order-picker"><select id="admin-chat-order-select">'+chatOrdersOptions(data.orders,order.id)+'</select><button class="btn btn-soft btn-small" type="button" onclick="sendAdminChatOrder()">แนบออเดอร์</button></div><div class="chat-composer"><textarea id="admin-chat-message" maxlength="3000" placeholder="พิมพ์ข้อความถึง '+esc(customer.username||'ลูกค้า')+'" oninput="adminChatTypingChanged()"></textarea><div class="chat-composer-actions"><div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap"><label class="chat-file-label" for="admin-chat-files"><i class="fa-solid fa-paperclip"></i> แนบรูป / ไฟล์</label><input class="chat-file-input" id="admin-chat-files" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"><span class="help" id="admin-chat-file-label">สูงสุด 5 ไฟล์ · 10 MB/ไฟล์</span></div><button class="btn btn-primary btn-small" onclick="sendAdminChatMessage()"><i class="fa-solid fa-paper-plane"></i> ส่งข้อความ</button></div></div>':'';
+ const closedNote=closed?'<div class="chat-ended-note">การสนทนานี้จบแล้ว · ประวัติข้อความยังคงอยู่และอ่านได้</div>':'';
+ showModal('<div class="chat-header"><span class="chat-avatar"><i class="fa-solid fa-store"></i></span><div class="chat-header-info"><strong>'+esc(customer.username||order.username||'ลูกค้า')+'</strong><small>'+esc(customer.email||'')+' · ออเดอร์ '+esc(order.order_no||'')+'</small></div>'+headerStatus+endButton+'</div>'+started+'<div class="chat-shell" style="height:min(68vh,650px);border:0;border-radius:0"><div class="chat-messages" id="admin-chat-messages">'+messageArea+'</div>'+chatTypingHtml(!!conversation?.typing?.customer,customer.username)+'</div>'+composer+startWrap+closedNote);
+ const modal=document.querySelector('#modal-root .modal');if(modal)modal.classList.add('chat-modal');
+ const files=document.getElementById('admin-chat-files');if(files)files.onchange=()=>{const label=document.getElementById('admin-chat-file-label');if(label)label.textContent=files.files.length?'เลือกแล้ว '+files.files.length+' ไฟล์':'สูงสุด 5 ไฟล์ · 10 MB/ไฟล์'};
+ const box=document.getElementById('admin-chat-messages');if(box)box.scrollTop=box.scrollHeight;
+ if(active){if(conversation?.unread_count>0)markAdminChatRead(thread.id);startAdminChatPolling(thread.id)}else stopAdminChatPolling();
+}
+async function openAdminOrderChat(orderId){
+ stopAdminChatPolling();
+ try{const data=await api('/api/admin/chat/orders/'+encodeURIComponent(orderId));renderAdminChatModal(data)}
+ catch(error){notify(error.message||'เปิดหน้าสนทนาไม่สำเร็จ')}
+}
+async function startAdminChat(orderId){
+ try{
+  const data=await api('/api/admin/chat/start',{method:'POST',body:JSON.stringify({order_id:orderId})});
+  const current=adminChatData||{},next={...current,conversation:{thread:data.thread,messages:data.messages,typing:data.typing,unread_count:data.unread_count}};
+  renderAdminChatModal(next);
+  const box=document.getElementById('admin-chat-messages');if(box)box.scrollTop=box.scrollHeight;
+ }catch(error){notify(error.message||'เริ่มการสนทนาไม่สำเร็จ')}
+}
+async function refreshAdminChat(threadId){
+ if(!threadId||adminChatThreadId!==threadId)return;
+ try{
+  const data=await api('/api/admin/chat/threads/'+encodeURIComponent(threadId)),box=document.getElementById('admin-chat-messages');
+  const nearBottom=box?box.scrollHeight-box.scrollTop-box.clientHeight<130:true;
+  adminChatData={...(adminChatData||{}),conversation:data};
+  if(box){box.innerHTML=chatMessagesHtml(data.messages,'admin');if(nearBottom)box.scrollTop=box.scrollHeight}
+  const typing=document.getElementById('chat-typing-line');if(typing)typing.innerHTML=data.typing?.customer?'ลูกค้ากำลังพิมพ์ <span class="chat-typing-dots"><i></i><i></i><i></i></span>':'';
+  if(data.unread_count>0)await markAdminChatRead(threadId);
+  if(data.thread.status!=='active')stopAdminChatPolling();
+ }catch(error){}
+}
+function startAdminChatPolling(threadId){
+ stopAdminChatPolling();adminChatThreadId=threadId;refreshAdminChat(threadId);
+ adminChatPolling=setInterval(()=>refreshAdminChat(threadId),2500);
+}
+async function markAdminChatRead(threadId){try{await api('/api/admin/chat/threads/'+encodeURIComponent(threadId)+'/read',{method:'POST',body:'{}'})}catch(error){}}
+async function adminChatTypingChanged(){
+ if(!document.getElementById('admin-chat-message')||!adminChatThreadId)return;
+ const now=Date.now();
+ if(now-adminChatTypingLastSent>2000){adminChatTypingLastSent=now;api('/api/admin/chat/threads/'+encodeURIComponent(adminChatThreadId)+'/typing',{method:'POST',body:JSON.stringify({typing:true})}).catch(()=>{})}
+ if(adminChatTypingTimer)clearTimeout(adminChatTypingTimer);
+ adminChatTypingTimer=setTimeout(()=>api('/api/admin/chat/threads/'+encodeURIComponent(adminChatThreadId)+'/typing',{method:'POST',body:JSON.stringify({typing:false})}).catch(()=>{}),3500);
+}
+async function sendAdminChatPayload(formData){
+ if(!adminChatThreadId)return;
+ try{
+  await api('/api/admin/chat/threads/'+encodeURIComponent(adminChatThreadId)+'/messages',{method:'POST',body:formData});
+  const input=document.getElementById('admin-chat-message');if(input)input.value='';
+  const files=document.getElementById('admin-chat-files');if(files)files.value='';
+  const label=document.getElementById('admin-chat-file-label');if(label)label.textContent='สูงสุด 5 ไฟล์ · 10 MB/ไฟล์';
+  await api('/api/admin/chat/threads/'+encodeURIComponent(adminChatThreadId)+'/typing',{method:'POST',body:JSON.stringify({typing:false})}).catch(()=>{});
+  await refreshAdminChat(adminChatThreadId);
+ }catch(error){notify(error.message||'ส่งข้อความไม่สำเร็จ')}
+}
+async function sendAdminChatMessage(){
+ const input=document.getElementById('admin-chat-message'),files=document.getElementById('admin-chat-files');
+ const content=String(input?.value||'').trim(),selected=Array.from(files?.files||[]);
+ if(!content&&!selected.length){notify('กรุณาพิมพ์ข้อความหรือแนบไฟล์ก่อนส่ง');return}
+ if(selected.length>5){notify('แนบไฟล์ได้สูงสุด 5 ไฟล์');return}
+ let total=0;for(const file of selected){total+=file.size;if(file.size>10*1024*1024||total>25*1024*1024){notify('ไฟล์แต่ละไฟล์ไม่เกิน 10 MB และรวมไม่เกิน 25 MB');return}}
+ const form=new FormData();form.append('message',content);for(const file of selected)form.append('files',file);
+ await sendAdminChatPayload(form);
+}
+async function sendAdminChatOrder(){
+ const select=document.getElementById('admin-chat-order-select'),orderId=select?.value;
+ if(!orderId){notify('กรุณาเลือกคำสั่งซื้อก่อน');return}
+ const form=new FormData();form.append('order_id',orderId);await sendAdminChatPayload(form);
+}
+function confirmEndAdminChat(){
+ if(!adminChatThreadId)return;
+ showModal('<h2>จบการสนทนา</h2><p class="modal-desc">เมื่อจบการสนทนาแล้ว ร้านค้าและลูกค้าจะไม่สามารถส่งข้อความใหม่ได้ แต่ยังเปิดอ่านประวัติเดิมได้</p><div style="display:flex;gap:8px"><button class="btn btn-outline" style="flex:1" onclick="openAdminOrderChat(&quot;'+esc(adminChatData?.order?.id||'')+'&quot;)">กลับ</button><button class="btn btn-primary" style="flex:1" onclick="endAdminChatNow()">จบการสนทนา</button></div>');
+}
+async function endAdminChatNow(){
+ const threadId=adminChatThreadId,orderId=adminChatData?.order?.id;if(!threadId)return;
+ try{await api('/api/admin/chat/threads/'+encodeURIComponent(threadId)+'/end',{method:'POST',body:'{}'});stopAdminChatPolling();notify('จบการสนทนาแล้ว');await openAdminOrderChat(orderId)}
+ catch(error){notify(error.message||'จบการสนทนาไม่สำเร็จ')}
+}
+
 async function loadAdminOrders(){
  const box=document.getElementById('admin-orders-table'); if(!box)return;
  try {
