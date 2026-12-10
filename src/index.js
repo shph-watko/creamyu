@@ -1340,7 +1340,7 @@ async function chatThreadPayload(env,threadId,viewerType){
  const byMessage={};
  for(const file of attachments)(byMessage[file.message_id]||(byMessage[file.message_id]=[])).push({
   id:file.id,name:file.file_name,type:file.mime_type,size:Number(file.file_size||0),
-  url:"/api/chat/attachments/"+encodeURIComponent(file.id)
+  url:(viewerType==="admin"?"/api/admin/chat/attachments/":"/api/chat/attachments/")+encodeURIComponent(file.id)
  });
  const typingRows=await env.DB.prepare("SELECT actor_type FROM chat_typing WHERE thread_id=? AND updated_at>=datetime('now','-8 seconds')").bind(threadId).all();
  const typing={admin:false,customer:false};
@@ -1413,6 +1413,9 @@ async function chatSendMessage(env,thread,actorType,actorId,request,ctx){
    link_url:"/messages?thread="+encodeURIComponent(thread.id),
    category:"chat"
   },ctx,{push:true,email:true});
+ }else{
+  const snippet=content||(prepared.length?"ส่งไฟล์แนบ":"ส่งรายละเอียดคำสั่งซื้อ");
+  await createAdminAlert(env,ctx,{type:"chat_customer_message",title:"ข้อความใหม่จากลูกค้า",message:"ลูกค้า "+thread.user_id+" ส่งข้อความใหม่ · "+snippet.slice(0,180),entity_type:"chat_thread",entity_id:thread.id,link_url:"/admin"});
  }
  return {success:true,message_id:messageId};
 }
