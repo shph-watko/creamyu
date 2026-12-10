@@ -2693,7 +2693,7 @@ async function api(request, env, ctx) {
     if(adminChatThread&&method==="GET"){
       const id=decodeURIComponent(adminChatThread[1]),payload=await chatThreadPayload(env,id,"admin");
       const latestOrderMessage=await env.DB.prepare("SELECT order_id FROM chat_messages WHERE thread_id=? AND message_type='order' AND order_id IS NOT NULL ORDER BY created_at DESC LIMIT 1").bind(id).first();
-      const orderContextId=payload.thread.started_from_order_id||latestOrderMessage?.order_id||null;
+      const orderContextId=latestOrderMessage?.order_id||payload.thread.started_from_order_id||null;
       const [orders,customer,order]=await Promise.all([
         env.DB.prepare("SELECT id,order_no,game_name_snapshot,package_name_snapshot,total_satang,order_status,payment_status,created_at FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 1000").bind(payload.thread.user_id).all(),
         env.DB.prepare("SELECT id,username,email,created_at,role,agent_status,account_status FROM users WHERE id=?").bind(payload.thread.user_id).first(),
