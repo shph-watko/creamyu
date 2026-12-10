@@ -100,6 +100,7 @@ function adminApiPermission(path,method) {
   if(/^\/api\/admin\/orders\/[^/]+\/24term(?:\/status)?$/.test(path)&&method==="POST")return "orders.fulfill_24term";
   if(/^\/api\/admin\/orders\/[^/]+\/player-data$/.test(path)&&method==="GET")return "orders.view_sensitive";
   if(path==="/api/admin/player-data/secure-legacy"&&method==="POST")return "orders.view_sensitive";
+  if(path==="/api/admin/chat/inbox"&&method==="GET")return "orders.chat.view";
   if(path.startsWith("/api/admin/chat/orders/")&&method==="GET")return "orders.chat.view";
   if(path==="/api/admin/chat/start"&&method==="POST")return "orders.chat.send";
   if(path.startsWith("/api/admin/chat/threads/")&&method==="GET")return "orders.chat.view";
@@ -2320,6 +2321,49 @@ async function api(request, env, ctx) {
   }
 
 
+  if(path==="/api/chat/start"&&method==="POST"){
+    const user=await userRequired(request,env),body=await readJson(request),orderId=String(body.order_id||"").trim();
+    let order=null;
+    if(orderId){
+      order=await env.DB.prepare("SELECT id,order_no,user_id,game_name_snapshot,package_name_snapshot,total_satang,order_status,payment_status FROM orders WHERE id=? AND user_id=?").bind(orderId,user.id).first();
+      if(!order)throw new HttpError("ไม่พบคำสั่งซื้อที่ต้องการติดต่อ",404);
+    }
+    let thread=await env.DB.prepare("SELECT * FROM chat_threads WHERE user_id=? AND status='active' LIMIT 1").bind(user.id).first();
+    let created=false;
+    if(!thread){
+      const id=randomId();
+      try{
+        await env.DB.prepare("INSERT INTO chat_threads(id,user_id,status,started_from_order_id,started_by,started_at,last_message_at) VALUES(?,?,'active',?,?,datetime('now'),datetime('now'))").bind(id,user.id,order?.id||null,user.id).run();
+        thread=await env.DB.prepare("SELECT * FROM chat_threads WHERE id=?").bind(id).first();
+        created=true;
+        await env.DB.prepare("INSERT INTO chat_messages(id,thread_id,sender_type,sender_id,message_type,content) VALUES(?,?,'system',?,'system','ลูกค้าเริ่มการสนทนาแล้ว')").bind(randomId(),id,user.id).run();
+      }catch(error){
+        thread=await env.DB.prepare("SELECT * FROM chat_threads WHERE user_id=? AND status='active' LIMIT 1").bind(user.id).first();
+        if(!thread)throw error;
+      }
+    }
+    let orderAdded=false;
+    if(order&&thread){
+      const exists=await env.DB.prepare("SELECT id FROM chat_messages WHERE thread_id=? AND order_id=? AND message_type='order' LIMIT 1").bind(thread.id,order.id).first();
+      if(!exists){
+        await env.DB.prepare("INSERT INTO chat_messages(id,thread_id,sender_type,sender_id,message_type,content,order_id) VALUES(?,?,'customer',?,'order',?,?)").bind(randomId(),thread.id,user.id,"ขอความช่วยเหลือเกี่ยวกับคำสั่งซื้อ "+order.order_no,order.id).run();
+        await env.DB.prepare("UPDATE chat_threads SET last_message_at=datetime('now'),updated_at=datetime('now') WHERE id=?").bind(thread.id).run();
+        orderAdded=true;
+      }
+    }
+    if(created||orderAdded){
+      const detail=order?" เกี่ยวกับคำสั่งซื้อ "+order.order_no:" โดยไม่ได้แนบคำสั่งซื้อ";
+      await createAdminAlert(env,ctx,{
+        type:"chat_customer_started",
+        title:"ลูกค้าติดต่อแอดมิน",
+        message:"ลูกค้า "+user.username+" เริ่มการสนทนา"+detail,
+        entity_type:"chat_thread",
+        entity_id:thread.id,
+        link_url:"/admin?chat="+encodeURIComponent(thread.id)
+      });
+    }
+    return json({success:true,...await chatThreadPayload(env,thread.id,"customer"),order_sent:orderAdded});
+  }
   if(path==="/api/chat/me"&&method==="GET"){
     const user=await userRequired(request,env);
     const rows=await env.DB.prepare("SELECT t.id,t.status,t.started_at,t.ended_at,t.last_message_at,(SELECT m.content FROM chat_messages m WHERE m.thread_id=t.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,(SELECT COUNT(*) FROM chat_messages m WHERE m.thread_id=t.id AND m.sender_type='admin' AND m.read_at IS NULL) AS unread_count FROM chat_threads t WHERE t.user_id=? ORDER BY CASE WHEN t.status='active' THEN 0 ELSE 1 END,t.last_message_at DESC LIMIT 20").bind(user.id).all();
@@ -2610,6 +2654,10 @@ async function api(request, env, ctx) {
       }
       return json({success:true,secured,unchanged,checked:(rows.results||[]).length});
     }
+    if(path==="/api/admin/chat/inbox"&&method==="GET"){
+      const rows=await env.DB.prepare("SELECT t.id,t.user_id,t.status,t.started_at,t.ended_at,t.last_message_at,t.started_from_order_id,u.username,u.email,(SELECT m.content FROM chat_messages m WHERE m.thread_id=t.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,(SELECT COUNT(*) FROM chat_messages m WHERE m.thread_id=t.id AND m.sender_type='customer' AND m.read_at IS NULL) AS unread_count,(SELECT o.order_no FROM orders o WHERE o.id=t.started_from_order_id) AS order_no FROM chat_threads t JOIN users u ON u.id=t.user_id ORDER BY CASE WHEN t.status='active' THEN 0 ELSE 1 END,t.last_message_at DESC LIMIT 100").all();
+      return json({success:true,threads:(rows.results||[]).map(x=>({...x,unread_count:Number(x.unread_count||0)}))});
+    }
     if(path.startsWith("/api/admin/chat/orders/")&&method==="GET"){
       const orderId=decodeURIComponent(path.split("/")[5]||"");
       const order=await env.DB.prepare("SELECT o.id,o.order_no,o.user_id,o.game_name_snapshot,o.package_name_snapshot,o.total_satang,o.order_status,o.payment_status,o.created_at,u.username,u.email FROM orders o JOIN users u ON u.id=o.user_id WHERE o.id=?").bind(orderId).first();
@@ -2644,8 +2692,12 @@ async function api(request, env, ctx) {
     const adminChatThread=path.match(/^\/api\/admin\/chat\/threads\/([^/]+)$/);
     if(adminChatThread&&method==="GET"){
       const id=decodeURIComponent(adminChatThread[1]),payload=await chatThreadPayload(env,id,"admin");
-      const orders=await env.DB.prepare("SELECT id,order_no,game_name_snapshot,package_name_snapshot,total_satang,order_status,payment_status,created_at FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(payload.thread.user_id).all();
-      return json({success:true,...payload,orders:orders.results||[]});
+      const [orders,customer,order]=await Promise.all([
+        env.DB.prepare("SELECT id,order_no,game_name_snapshot,package_name_snapshot,total_satang,order_status,payment_status,created_at FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(payload.thread.user_id).all(),
+        env.DB.prepare("SELECT id,username,email,created_at,role,agent_status,account_status FROM users WHERE id=?").bind(payload.thread.user_id).first(),
+        payload.thread.started_from_order_id?env.DB.prepare("SELECT id,order_no,user_id,username,game_name_snapshot,package_name_snapshot,total_satang,order_status,payment_status,created_at FROM orders JOIN users ON users.id=orders.user_id WHERE orders.id=?").bind(payload.thread.started_from_order_id).first():Promise.resolve(null)
+      ]);
+      return json({success:true,...payload,customer:customer?{...customer,email:customer.email||""}:null,order,orders:orders.results||[]});
     }
     const adminChatAction=path.match(/^\/api\/admin\/chat\/threads\/([^/]+)\/(messages|typing|read|end)$/);
     if(adminChatAction){
