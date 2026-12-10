@@ -2316,6 +2316,41 @@ async function api(request, env, ctx) {
     return json({success:true,status:"pending"});
   }
 
+
+  if(path==="/api/chat/me"&&method==="GET"){
+    const user=await userRequired(request,env);
+    const rows=await env.DB.prepare("SELECT t.id,t.status,t.started_at,t.ended_at,t.last_message_at,(SELECT m.content FROM chat_messages m WHERE m.thread_id=t.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,(SELECT COUNT(*) FROM chat_messages m WHERE m.thread_id=t.id AND m.sender_type='admin' AND m.read_at IS NULL) AS unread_count FROM chat_threads t WHERE t.user_id=? ORDER BY CASE WHEN t.status='active' THEN 0 ELSE 1 END,t.last_message_at DESC LIMIT 20").bind(user.id).all();
+    return json({success:true,threads:(rows.results||[]).map(x=>({...x,unread_count:Number(x.unread_count||0)}))});
+  }
+  const customerChatRoute=path.match(/^\/api\/chat\/threads\/([^/]+)(?:\/(messages|typing|read))?$/);
+  if(customerChatRoute){
+    const user=await userRequired(request,env),threadId=decodeURIComponent(customerChatRoute[1]),action=customerChatRoute[2]||"";
+    const thread=await env.DB.prepare("SELECT * FROM chat_threads WHERE id=? AND user_id=?").bind(threadId,user.id).first();
+    if(!thread)throw new HttpError("ไม่พบการสนทนานี้",404);
+    if(method==="GET"&&!action)return json({success:true,...await chatThreadPayload(env,threadId,"customer")});
+    if(method==="POST"&&action==="messages")return json(await chatSendMessage(env,thread,"customer",user.id,request,ctx),201);
+    if(method==="POST"&&action==="typing"){
+      const body=await readJson(request);
+      if(body.typing===true){
+        await env.DB.prepare("INSERT INTO chat_typing(thread_id,actor_type,actor_id,updated_at) VALUES(?,'customer',?,datetime('now')) ON CONFLICT(thread_id,actor_type) DO UPDATE SET actor_id=excluded.actor_id,updated_at=datetime('now')").bind(threadId,user.id).run();
+      }else await env.DB.prepare("DELETE FROM chat_typing WHERE thread_id=? AND actor_type='customer'").bind(threadId).run();
+      return json({success:true});
+    }
+    if(method==="POST"&&action==="read"){
+      await env.DB.prepare("UPDATE chat_messages SET read_at=datetime('now') WHERE thread_id=? AND sender_type='admin' AND read_at IS NULL").bind(threadId).run();
+      await env.DB.prepare("UPDATE notifications SET is_read=1 WHERE user_id=? AND category='chat' AND link_url LIKE ?").bind(user.id,"%thread="+threadId+"%").run();
+      return json({success:true});
+    }
+    throw new HttpError("ไม่พบเส้นทางการสนทนานี้",404);
+  }
+  const customerChatAttachment=path.match(/^\/api\/chat\/attachments\/([^/]+)$/);
+  if(customerChatAttachment&&method==="GET"){
+    const user=await userRequired(request,env),id=decodeURIComponent(customerChatAttachment[1]);
+    const item=await env.DB.prepare("SELECT a.id,m.thread_id,t.user_id FROM chat_attachments a JOIN chat_messages m ON m.id=a.message_id JOIN chat_threads t ON t.id=m.thread_id WHERE a.id=?").bind(id).first();
+    if(!item||item.user_id!==user.id)throw new HttpError("ไม่พบไฟล์แนบ",404);
+    return await chatMediaResponse(env,id,item.thread_id);
+  }
+
   const orderRoute = path.match(/^\/api\/orders\/([^/]+)(?:\/(qr|slip))?$/);
   if (orderRoute) {
     const u = await userRequired(request,env), oid = decodeURIComponent(orderRoute[1]);
