@@ -2204,7 +2204,7 @@ async function api(request, env, ctx) {
       env.DB.prepare("SELECT id,country_code,name,sort_order FROM game_countries WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(g.id).all(),
       env.DB.prepare("SELECT p.id,p.name,p.detail,p.country_id,c.name AS country_name,p.retail_price_satang,p.agent_price_satang,p.promo_price_satang,p.promo_active,p.promo_starts_at,p.promo_ends_at,CASE WHEN ?=1 AND p.agent_price_satang>0 THEN p.agent_price_satang WHEN p.promo_active=1 AND p.promo_price_satang>0 AND (p.promo_starts_at IS NULL OR p.promo_starts_at<=datetime('now')) AND (p.promo_ends_at IS NULL OR p.promo_ends_at>=datetime('now')) THEN p.promo_price_satang ELSE p.retail_price_satang END AS price_satang,CASE WHEN p.promo_active=1 AND p.promo_price_satang>0 AND (p.promo_starts_at IS NULL OR p.promo_starts_at<=datetime('now')) AND (p.promo_ends_at IS NULL OR p.promo_ends_at>=datetime('now')) THEN 1 ELSE 0 END AS is_promo FROM packages p LEFT JOIN game_countries c ON c.id=p.country_id WHERE p.game_id=? AND p.active=1 ORDER BY COALESCE(c.sort_order,0),COALESCE(c.name,''),p.sort_order,p.id").bind(isAgent?1:0,g.id).all()
     ]);
-    const fields = await env.DB.prepare("SELECT field_key,label,input_type,placeholder,required,max_files,options,sort_order FROM game_input_fields WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(g.id).all();
+    const fields = await env.DB.prepare("SELECT f.field_key,f.label,f.input_type,f.placeholder,f.required,f.max_files,f.options,f.sort_order,s.country_id FROM game_input_fields f LEFT JOIN game_input_field_scopes s ON s.field_id=f.id WHERE f.game_id=? AND f.active=1 ORDER BY f.sort_order,f.id").bind(g.id).all();
     return json({success:true,game:g,is_agent:isAgent,countries:countries.results||[],packages:ps.results || [],fields:(fields.results||[]).map(x=>Object.assign({},x,{required:!!x.required,options:(()=>{try{const parsed=JSON.parse(x.options||"[]");return Array.isArray(parsed)?parsed:[]}catch{return[]}})()}))});
   }
 
@@ -2221,7 +2221,7 @@ async function api(request, env, ctx) {
     if (!p) throw new HttpError("แพ็กเกจนี้ไม่พร้อมจำหน่าย",404);
     const playerIdEnabled = Number(p.player_id_enabled)!==0;
     if(playerIdEnabled&&!player)throw new HttpError("กรุณากรอก UID / ID ผู้เล่น");
-    const fields = await env.DB.prepare("SELECT id,field_key,label,input_type,required,max_files,options FROM game_input_fields WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(p.game_id).all();
+    const fields = await env.DB.prepare("SELECT f.id,f.field_key,f.label,f.input_type,f.required,f.max_files,f.options FROM game_input_fields f LEFT JOIN game_input_field_scopes s ON s.field_id=f.id WHERE f.game_id=? AND f.active=1 AND (s.country_id IS NULL OR s.country_id=?) ORDER BY f.sort_order,f.id").bind(p.game_id,p.country_id||"").all();
     const input = b.player_data && typeof b.player_data==="object" && !Array.isArray(b.player_data) ? b.player_data : {};
     const allowed = new Set((fields.results||[]).map(x=>x.field_key));
     for (const field of (fields.results||[])) {
@@ -2440,7 +2440,7 @@ async function api(request, env, ctx) {
   if(path==="/api/player-uploads" && method==="POST"){
     const user=await userRequired(request,env),form=await request.formData(),packageId=String(form.get("package_id")||""),fieldKey=String(form.get("field_key")||""),file=form.get("file");
     if(!(file instanceof File)||file.size<1)throw new HttpError("กรุณาเลือกไฟล์ที่ต้องการแนบ");
-    const field=await env.DB.prepare("SELECT f.id,f.input_type,f.max_files,p.id AS package_id,p.game_id FROM game_input_fields f JOIN packages p ON p.game_id=f.game_id JOIN games g ON g.id=p.game_id WHERE p.id=? AND p.active=1 AND g.is_active=1 AND f.field_key=? AND f.active=1 LIMIT 1").bind(packageId,fieldKey).first();
+    const field=await env.DB.prepare("SELECT f.id,f.input_type,f.max_files,p.id AS package_id,p.game_id FROM game_input_fields f JOIN packages p ON p.game_id=f.game_id JOIN games g ON g.id=p.game_id LEFT JOIN game_input_field_scopes s ON s.field_id=f.id WHERE p.id=? AND p.active=1 AND g.is_active=1 AND f.field_key=? AND f.active=1 AND (s.country_id IS NULL OR s.country_id=p.country_id) LIMIT 1").bind(packageId,fieldKey).first();
     if(!field||!["image","file"].includes(field.input_type))throw new HttpError("ช่องนี้ไม่รองรับการอัปโหลดไฟล์",400);
     const isImage=field.input_type==="image",maxBytes=isImage?5*1024*1024:10*1024*1024;
     if(file.size>maxBytes)throw new HttpError(isImage?"รูปภาพต้องมีขนาดไม่เกิน 5 MB":"ไฟล์ต้องมีขนาดไม่เกิน 10 MB");
@@ -4019,20 +4019,23 @@ if(path==="/api/admin/management"&&method==="GET"){
     const fieldList=path.match(/^\/api\/admin\/games\/([^/]+)\/fields$/);
     if(fieldList && method==="GET"){
       const gid=decodeURIComponent(fieldList[1]);
-      const [rows,game]=await Promise.all([
-        env.DB.prepare("SELECT * FROM game_input_fields WHERE game_id=? ORDER BY sort_order,id").bind(gid).all(),
-        env.DB.prepare("SELECT player_id_enabled FROM games WHERE id=?").bind(gid).first()
+      const [rows,game,countries]=await Promise.all([
+        env.DB.prepare("SELECT f.*,s.country_id FROM game_input_fields f LEFT JOIN game_input_field_scopes s ON s.field_id=f.id WHERE f.game_id=? ORDER BY f.sort_order,f.id").bind(gid).all(),
+        env.DB.prepare("SELECT player_id_enabled FROM games WHERE id=?").bind(gid).first(),
+        env.DB.prepare("SELECT id,name,sort_order FROM game_countries WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(gid).all()
       ]);
-      return json({success:true,player_id_enabled:game?Number(game.player_id_enabled)!==0:false,fields:(rows.results||[]).map(x=>Object.assign({},x,{required:!!x.required,is_sensitive:!!x.is_sensitive,active:!!x.active,max_files:Number(x.max_files)||1,options:(()=>{try{const parsed=JSON.parse(x.options||"[]");return Array.isArray(parsed)?parsed:[]}catch{return[]}})()}))});
+      return json({success:true,player_id_enabled:game?Number(game.player_id_enabled)!==0:false,countries:countries.results||[],fields:(rows.results||[]).map(x=>Object.assign({},x,{required:!!x.required,is_sensitive:!!x.is_sensitive,active:!!x.active,max_files:Number(x.max_files)||1,options:(()=>{try{const parsed=JSON.parse(x.options||"[]");return Array.isArray(parsed)?parsed:[]}catch{return[]}})()}))});
     }
     if(fieldList && method==="POST"){
-      const gid=decodeURIComponent(fieldList[1]),b=await readJson(request),key=String(b.field_key||"").trim().toLowerCase(),label=String(b.label||"").trim().slice(0,80),allowedTypes=["text","password","email","url","number","image","file","dropdown"],type=allowedTypes.includes(b.input_type)?b.input_type:"text",maxFiles=["image","file"].includes(type)?Math.max(1,Math.min(10,Math.trunc(Number(b.max_files)||1))):1,options=type==="dropdown"?(Array.isArray(b.options)?b.options:[]).map(value=>String(value??"").trim()):[];
+      const gid=decodeURIComponent(fieldList[1]),b=await readJson(request),key=String(b.field_key||"").trim().toLowerCase(),label=String(b.label||"").trim().slice(0,80),allowedTypes=["text","password","email","url","number","image","file","dropdown"],type=allowedTypes.includes(b.input_type)?b.input_type:"text",maxFiles=["image","file"].includes(type)?Math.max(1,Math.min(10,Math.trunc(Number(b.max_files)||1))):1,options=type==="dropdown"?(Array.isArray(b.options)?b.options:[]).map(value=>String(value??"").trim()):[],visibleCountryId=String(b.visible_country_id||"").trim();
       if(!/^[a-z][a-z0-9_]{1,39}$/.test(key)||!label) throw new HttpError("ข้อมูลช่องข้อมูลไม่ถูกต้อง");
       if(type==="dropdown"&&(options.length<2||options.length>100||options.some(value=>!value||value.length>100)||new Set(options).size!==options.length))throw new HttpError("Dropdown ต้องมีตัวเลือกที่ไม่ซ้ำกันอย่างน้อย 2 รายการ และไม่เกิน 100 รายการ");
       if(type==="password"&&!/^[0-9a-fA-F]{64}$/.test(String(env.PLAYER_DATA_ENCRYPTION_KEY||""))) throw new HttpError("ต้องตั้งค่า PLAYER_DATA_ENCRYPTION_KEY ก่อนเพิ่มช่องรหัส");
+      if(visibleCountryId&&!(await env.DB.prepare("SELECT id FROM game_countries WHERE id=? AND game_id=? AND active=1").bind(visibleCountryId,gid).first()))throw new HttpError("ตัวเลือกวิธีเติมที่กำหนดไม่ถูกต้อง");
       const fid=randomId();
       await env.DB.prepare("INSERT INTO game_input_fields(id,game_id,field_key,label,input_type,placeholder,required,is_sensitive,active,sort_order,max_files,options) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
         .bind(fid,gid,key,label,type,String(b.placeholder||"").slice(0,120),b.required===false?0:1,["password","image","file"].includes(type)?1:0,b.active===false?0:1,Number(b.sort_order||0),maxFiles,JSON.stringify(options)).run();
+      if(visibleCountryId)await env.DB.prepare("INSERT INTO game_input_field_scopes(field_id,country_id) VALUES(?,?)").bind(fid,visibleCountryId).run();
       await audit(env,admin.id,"game.field.create","game_field",fid,{input_type:type,max_files:maxFiles}); return json({success:true,id:fid},201);
     }
     const playerIdFieldRoute=path.match(/^\/api\/admin\/games\/([^/]+)\/player-id-field$/);
@@ -4045,12 +4048,15 @@ if(path==="/api/admin/management"&&method==="GET"){
     }
     const fieldRoute=path.match(/^\/api\/admin\/games\/([^/]+)\/fields\/([^/]+)$/);
     if(fieldRoute && method==="PUT"){
-      const gid=decodeURIComponent(fieldRoute[1]),fid=decodeURIComponent(fieldRoute[2]),b=await readJson(request),key=String(b.field_key||"").trim().toLowerCase(),label=String(b.label||"").trim().slice(0,80),allowedTypes=["text","password","email","url","number","image","file","dropdown"],type=allowedTypes.includes(b.input_type)?b.input_type:"text",maxFiles=["image","file"].includes(type)?Math.max(1,Math.min(10,Math.trunc(Number(b.max_files)||1))):1,options=type==="dropdown"?(Array.isArray(b.options)?b.options:[]).map(value=>String(value??"").trim()):[];
+      const gid=decodeURIComponent(fieldRoute[1]),fid=decodeURIComponent(fieldRoute[2]),b=await readJson(request),key=String(b.field_key||"").trim().toLowerCase(),label=String(b.label||"").trim().slice(0,80),allowedTypes=["text","password","email","url","number","image","file","dropdown"],type=allowedTypes.includes(b.input_type)?b.input_type:"text",maxFiles=["image","file"].includes(type)?Math.max(1,Math.min(10,Math.trunc(Number(b.max_files)||1))):1,options=type==="dropdown"?(Array.isArray(b.options)?b.options:[]).map(value=>String(value??"").trim()):[],visibleCountryId=String(b.visible_country_id||"").trim();
       if(!/^[a-z][a-z0-9_]{1,39}$/.test(key)||!label) throw new HttpError("ข้อมูลช่องข้อมูลไม่ถูกต้อง");
       if(type==="dropdown"&&(options.length<2||options.length>100||options.some(value=>!value||value.length>100)||new Set(options).size!==options.length))throw new HttpError("Dropdown ต้องมีตัวเลือกที่ไม่ซ้ำกันอย่างน้อย 2 รายการ และไม่เกิน 100 รายการ");
       if(type==="password"&&!/^[0-9a-fA-F]{64}$/.test(String(env.PLAYER_DATA_ENCRYPTION_KEY||""))) throw new HttpError("ต้องตั้งค่า PLAYER_DATA_ENCRYPTION_KEY ก่อนเพิ่มช่องรหัส");
+      if(visibleCountryId&&!(await env.DB.prepare("SELECT id FROM game_countries WHERE id=? AND game_id=? AND active=1").bind(visibleCountryId,gid).first()))throw new HttpError("ตัวเลือกวิธีเติมที่กำหนดไม่ถูกต้อง");
       await env.DB.prepare("UPDATE game_input_fields SET field_key=?,label=?,input_type=?,placeholder=?,required=?,is_sensitive=?,active=?,sort_order=?,max_files=?,options=? WHERE id=? AND game_id=?")
         .bind(key,label,type,String(b.placeholder||"").slice(0,120),b.required===false?0:1,["password","image","file"].includes(type)?1:0,b.active===false?0:1,Number(b.sort_order||0),maxFiles,JSON.stringify(options),fid,gid).run();
+      await env.DB.prepare("DELETE FROM game_input_field_scopes WHERE field_id=?").bind(fid).run();
+      if(visibleCountryId)await env.DB.prepare("INSERT INTO game_input_field_scopes(field_id,country_id) VALUES(?,?)").bind(fid,visibleCountryId).run();
       await audit(env,admin.id,"game.field.update","game_field",fid,{input_type:type,max_files:maxFiles}); return json({success:true});
     }
     if(fieldRoute && method==="DELETE"){
