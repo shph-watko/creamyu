@@ -1416,7 +1416,7 @@ async function chatSendMessage(env,thread,actorType,actorId,request,ctx){
   },ctx,{push:true,email:true});
  }else{
   const snippet=content||(prepared.length?"ส่งไฟล์แนบ":"ส่งรายละเอียดคำสั่งซื้อ");
-  await createAdminAlert(env,ctx,{type:"chat_customer_message",title:"ข้อความใหม่จากลูกค้า",message:"ลูกค้า "+thread.user_id+" ส่งข้อความใหม่ · "+snippet.slice(0,180),entity_type:"chat_thread",entity_id:thread.id,link_url:"/admin"});
+  await createAdminAlert(env,ctx,{type:"chat_customer_message",title:"ข้อความใหม่จากลูกค้า",message:"ลูกค้า "+thread.user_id+" ส่งข้อความใหม่ · "+snippet.slice(0,180),entity_type:"chat_thread",entity_id:thread.id,link_url:"/admin?chat="+encodeURIComponent(thread.id)});
  }
  return {success:true,message_id:messageId};
 }
@@ -2655,19 +2655,19 @@ async function api(request, env, ctx) {
       return json({success:true,secured,unchanged,checked:(rows.results||[]).length});
     }
     if(path==="/api/admin/chat/inbox"&&method==="GET"){
-      const rows=await env.DB.prepare("SELECT t.id,t.user_id,t.status,t.started_at,t.ended_at,t.last_message_at,t.started_from_order_id,u.username,u.email,(SELECT m.content FROM chat_messages m WHERE m.thread_id=t.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,(SELECT COUNT(*) FROM chat_messages m WHERE m.thread_id=t.id AND m.sender_type='customer' AND m.read_at IS NULL) AS unread_count,(SELECT o.order_no FROM orders o WHERE o.id=t.started_from_order_id) AS order_no FROM chat_threads t JOIN users u ON u.id=t.user_id ORDER BY CASE WHEN t.status='active' THEN 0 ELSE 1 END,t.last_message_at DESC LIMIT 100").all();
+      const rows=await env.DB.prepare("SELECT t.id,t.user_id,t.status,t.started_at,t.ended_at,t.last_message_at,t.started_from_order_id,u.username,u.email,(SELECT m.content FROM chat_messages m WHERE m.thread_id=t.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,(SELECT COUNT(*) FROM chat_messages m WHERE m.thread_id=t.id AND m.sender_type='customer' AND m.read_at IS NULL) AS unread_count,(SELECT o.order_no FROM chat_messages m JOIN orders o ON o.id=m.order_id WHERE m.thread_id=t.id AND m.message_type='order' ORDER BY m.created_at DESC LIMIT 1) AS latest_order_no FROM chat_threads t JOIN users u ON u.id=t.user_id ORDER BY CASE WHEN t.status='active' THEN 0 ELSE 1 END,t.last_message_at DESC LIMIT 100").all();
       return json({success:true,threads:(rows.results||[]).map(x=>({...x,unread_count:Number(x.unread_count||0)}))});
     }
     if(path.startsWith("/api/admin/chat/orders/")&&method==="GET"){
       const orderId=decodeURIComponent(path.split("/")[5]||"");
-      const order=await env.DB.prepare("SELECT o.id,o.order_no,o.user_id,o.game_name_snapshot,o.package_name_snapshot,o.total_satang,o.order_status,o.payment_status,o.created_at,u.username,u.email FROM orders o JOIN users u ON u.id=o.user_id WHERE o.id=?").bind(orderId).first();
+      const order=await env.DB.prepare("SELECT o.id,o.order_no,o.user_id,o.game_name_snapshot,o.package_name_snapshot,o.total_satang,o.order_status,o.payment_status,o.created_at,u.username,u.email,u.created_at AS customer_created_at,u.role AS customer_role,u.agent_status AS customer_agent_status,u.account_status AS customer_account_status FROM orders o JOIN users u ON u.id=o.user_id WHERE o.id=?").bind(orderId).first();
       if(!order)throw new HttpError("ไม่พบคำสั่งซื้อ",404);
       const [thread,orders]=await Promise.all([
         env.DB.prepare("SELECT * FROM chat_threads WHERE user_id=? ORDER BY CASE WHEN status='active' THEN 0 ELSE 1 END,last_message_at DESC LIMIT 1").bind(order.user_id).first(),
-        env.DB.prepare("SELECT id,order_no,game_name_snapshot,package_name_snapshot,total_satang,order_status,payment_status,created_at FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(order.user_id).all()
+        env.DB.prepare("SELECT id,order_no,game_name_snapshot,package_name_snapshot,total_satang,order_status,payment_status,created_at FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 1000").bind(order.user_id).all()
       ]);
       const conversation=thread?await chatThreadPayload(env,thread.id,"admin"):null;
-      return json({success:true,order,customer:{id:order.user_id,username:order.username,email:order.email||""},orders:orders.results||[],conversation});
+      return json({success:true,order,customer:{id:order.user_id,username:order.username,email:order.email||"",created_at:order.customer_created_at,role:order.customer_role,agent_status:order.customer_agent_status,account_status:order.customer_account_status},orders:orders.results||[],conversation});
     }
     if(path==="/api/admin/chat/start"&&method==="POST"){
       const body=await readJson(request),orderId=String(body.order_id||"").trim();
@@ -2692,10 +2692,12 @@ async function api(request, env, ctx) {
     const adminChatThread=path.match(/^\/api\/admin\/chat\/threads\/([^/]+)$/);
     if(adminChatThread&&method==="GET"){
       const id=decodeURIComponent(adminChatThread[1]),payload=await chatThreadPayload(env,id,"admin");
+      const latestOrderMessage=await env.DB.prepare("SELECT order_id FROM chat_messages WHERE thread_id=? AND message_type='order' AND order_id IS NOT NULL ORDER BY created_at DESC LIMIT 1").bind(id).first();
+      const orderContextId=payload.thread.started_from_order_id||latestOrderMessage?.order_id||null;
       const [orders,customer,order]=await Promise.all([
-        env.DB.prepare("SELECT id,order_no,game_name_snapshot,package_name_snapshot,total_satang,order_status,payment_status,created_at FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(payload.thread.user_id).all(),
+        env.DB.prepare("SELECT id,order_no,game_name_snapshot,package_name_snapshot,total_satang,order_status,payment_status,created_at FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 1000").bind(payload.thread.user_id).all(),
         env.DB.prepare("SELECT id,username,email,created_at,role,agent_status,account_status FROM users WHERE id=?").bind(payload.thread.user_id).first(),
-        payload.thread.started_from_order_id?env.DB.prepare("SELECT id,order_no,user_id,username,game_name_snapshot,package_name_snapshot,total_satang,order_status,payment_status,created_at FROM orders JOIN users ON users.id=orders.user_id WHERE orders.id=?").bind(payload.thread.started_from_order_id).first():Promise.resolve(null)
+        orderContextId?env.DB.prepare("SELECT orders.id,orders.order_no,orders.user_id,users.username,orders.game_name_snapshot,orders.package_name_snapshot,orders.total_satang,orders.order_status,orders.payment_status,orders.created_at FROM orders JOIN users ON users.id=orders.user_id WHERE orders.id=?").bind(orderContextId).first():Promise.resolve(null)
       ]);
       return json({success:true,...payload,customer:customer?{...customer,email:customer.email||""}:null,order,orders:orders.results||[]});
     }
