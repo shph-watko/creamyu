@@ -2607,6 +2607,77 @@ async function api(request, env, ctx) {
       }
       return json({success:true,secured,unchanged,checked:(rows.results||[]).length});
     }
+    if(path.startsWith("/api/admin/chat/orders/")&&method==="GET"){
+      const orderId=decodeURIComponent(path.split("/")[5]||"");
+      const order=await env.DB.prepare("SELECT o.id,o.order_no,o.user_id,o.game_name_snapshot,o.package_name_snapshot,o.total_satang,o.order_status,o.payment_status,o.created_at,u.username,u.email FROM orders o JOIN users u ON u.id=o.user_id WHERE o.id=?").bind(orderId).first();
+      if(!order)throw new HttpError("ไม่พบคำสั่งซื้อ",404);
+      const [thread,orders]=await Promise.all([
+        env.DB.prepare("SELECT * FROM chat_threads WHERE user_id=? ORDER BY CASE WHEN status='active' THEN 0 ELSE 1 END,last_message_at DESC LIMIT 1").bind(order.user_id).first(),
+        env.DB.prepare("SELECT id,order_no,game_name_snapshot,package_name_snapshot,total_satang,order_status,payment_status,created_at FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(order.user_id).all()
+      ]);
+      const conversation=thread?await chatThreadPayload(env,thread.id,"admin"):null;
+      return json({success:true,order,customer:{id:order.user_id,username:order.username,email:order.email||""},orders:orders.results||[],conversation});
+    }
+    if(path==="/api/admin/chat/start"&&method==="POST"){
+      const body=await readJson(request),orderId=String(body.order_id||"").trim();
+      if(!orderId)throw new HttpError("ไม่พบคำสั่งซื้อที่ต้องการติดต่อ");
+      const order=await env.DB.prepare("SELECT o.id,o.order_no,o.user_id,u.username FROM orders o JOIN users u ON u.id=o.user_id WHERE o.id=?").bind(orderId).first();
+      if(!order)throw new HttpError("ไม่พบคำสั่งซื้อ",404);
+      let thread=await env.DB.prepare("SELECT * FROM chat_threads WHERE user_id=? AND status='active' LIMIT 1").bind(order.user_id).first();
+      if(!thread){
+        const id=randomId();
+        try{
+          await env.DB.prepare("INSERT INTO chat_threads(id,user_id,status,started_from_order_id,started_by,started_at,last_message_at) VALUES(?,?,'active',?,?,datetime('now'),datetime('now'))").bind(id,order.user_id,order.id,admin.id).run();
+          thread=await env.DB.prepare("SELECT * FROM chat_threads WHERE id=?").bind(id).first();
+          await env.DB.prepare("INSERT INTO chat_messages(id,thread_id,sender_type,sender_id,message_type,content) VALUES(?,?,'system',?,'system','เริ่มการสนทนาแล้ว')").bind(randomId(),id,admin.id).run();
+          await createUserNotification(env,order.user_id,{title:"ร้านค้าเริ่มการสนทนา",message:"ทีมงาน CREAMYU เริ่มการสนทนาเกี่ยวกับคำสั่งซื้อ "+order.order_no,link_url:"/messages?thread="+encodeURIComponent(id),category:"chat"},ctx,{push:true,email:true});
+        }catch(error){
+          thread=await env.DB.prepare("SELECT * FROM chat_threads WHERE user_id=? AND status='active' LIMIT 1").bind(order.user_id).first();
+          if(!thread)throw error;
+        }
+      }
+      return json({success:true,...await chatThreadPayload(env,thread.id,"admin")});
+    }
+    const adminChatThread=path.match(/^\/api\/admin\/chat\/threads\/([^/]+)$/);
+    if(adminChatThread&&method==="GET"){
+      const id=decodeURIComponent(adminChatThread[1]),payload=await chatThreadPayload(env,id,"admin");
+      const orders=await env.DB.prepare("SELECT id,order_no,game_name_snapshot,package_name_snapshot,total_satang,order_status,payment_status,created_at FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(payload.thread.user_id).all();
+      return json({success:true,...payload,orders:orders.results||[]});
+    }
+    const adminChatAction=path.match(/^\/api\/admin\/chat\/threads\/([^/]+)\/(messages|typing|read|end)$/);
+    if(adminChatAction){
+      const id=decodeURIComponent(adminChatAction[1]),action=adminChatAction[2];
+      const thread=await env.DB.prepare("SELECT * FROM chat_threads WHERE id=?").bind(id).first();
+      if(!thread)throw new HttpError("ไม่พบการสนทนานี้",404);
+      if(action==="messages"&&method==="POST")return json(await chatSendMessage(env,thread,"admin",admin.id,request,ctx),201);
+      if(action==="typing"&&method==="POST"){
+        const body=await readJson(request);
+        if(body.typing===true){
+          if(thread.status!=="active")throw new HttpError("การสนทนานี้จบแล้ว",409);
+          await env.DB.prepare("INSERT INTO chat_typing(thread_id,actor_type,actor_id,updated_at) VALUES(?,'admin',?,datetime('now')) ON CONFLICT(thread_id,actor_type) DO UPDATE SET actor_id=excluded.actor_id,updated_at=datetime('now')").bind(id,admin.id).run();
+        }else await env.DB.prepare("DELETE FROM chat_typing WHERE thread_id=? AND actor_type='admin'").bind(id).run();
+        return json({success:true});
+      }
+      if(action==="read"&&method==="POST"){
+        await env.DB.prepare("UPDATE chat_messages SET read_at=datetime('now') WHERE thread_id=? AND sender_type='customer' AND read_at IS NULL").bind(id).run();
+        return json({success:true});
+      }
+      if(action==="end"&&method==="POST"){
+        if(thread.status!=="active")throw new HttpError("การสนทนานี้จบแล้ว",409);
+        await env.DB.prepare("UPDATE chat_threads SET status='closed',ended_by=?,ended_at=datetime('now'),updated_at=datetime('now'),last_message_at=datetime('now') WHERE id=? AND status='active'").bind(admin.id,id).run();
+        await env.DB.prepare("INSERT INTO chat_messages(id,thread_id,sender_type,sender_id,message_type,content) VALUES(?,?,'system',?,'system','ร้านค้าจบการสนทนาแล้ว')").bind(randomId(),id,admin.id).run();
+        await env.DB.prepare("DELETE FROM chat_typing WHERE thread_id=?").bind(id).run();
+        await createUserNotification(env,thread.user_id,{title:"การสนทนากับ CREAMYU สิ้นสุดแล้ว",message:"ทีมงานจบการสนทนาแล้ว คุณยังสามารถเปิดอ่านประวัติเดิมได้",link_url:"/messages?thread="+encodeURIComponent(id),category:"chat"},ctx,{push:true,email:true});
+        return json({success:true,status:"closed"});
+      }
+    }
+    const adminChatAttachment=path.match(/^\/api\/admin\/chat\/attachments\/([^/]+)$/);
+    if(adminChatAttachment&&method==="GET"){
+      const id=decodeURIComponent(adminChatAttachment[1]);
+      const item=await env.DB.prepare("SELECT m.thread_id FROM chat_attachments a JOIN chat_messages m ON m.id=a.message_id WHERE a.id=?").bind(id).first();
+      if(!item)throw new HttpError("ไม่พบไฟล์แนบ",404);
+      return await chatMediaResponse(env,id,item.thread_id);
+    }
     if(path==="/api/admin/order-refunds"&&method==="GET"){
       const rows=await env.DB.prepare("SELECT rr.id,rr.order_id,rr.user_id,rr.request_type,rr.reason,rr.status,rr.admin_note,rr.reviewed_at,rr.refunded_at,rr.created_at,rr.updated_at,u.username,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.total_satang,o.payment_status,o.order_status,o.fulfillment_status,CASE WHEN EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='purchase:'||o.order_no AND wt.type='purchase') THEN 'wallet' ELSE 'promptpay' END AS payment_method FROM order_refund_requests rr JOIN users u ON u.id=rr.user_id JOIN orders o ON o.id=rr.order_id ORDER BY CASE rr.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,rr.created_at DESC LIMIT 200").all();
       return json({success:true,requests:rows.results||[]});
