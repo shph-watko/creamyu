@@ -1140,7 +1140,7 @@ function mountCreamyuContactWidget(contactUrl){
  syncCreamyuContactWidgetVisibility();
 }
 function shouldHideCreamyuContactWidget(){
- const path=location.pathname.replace(/\\/+$/,'')||'/';
+ let path=location.pathname||'/';while(path.length>1&&path.endsWith('/'))path=path.slice(0,-1);
  const adminRoute=path==='/admin'||path.startsWith('/admin/');
  const role=String(state.user?.role||'').toLowerCase();
  const owner=state.user?.is_owner===true||Number(state.user?.is_owner||0)===1;
