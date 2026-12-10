@@ -1917,7 +1917,8 @@ async function saveMemberCredit(id){const amount=Number(document.getElementById(
 function adminOrderActions(o){
 let h='';
 const canDelete=['unpaid','pending_review','rejected'].includes(o.payment_status)&&o.fulfillment_status==='not_started'&&!o.provider_order_id;
-if(canDelete)h+='<button class="btn btn-danger btn-small" data-admin-permission="orders.delete" onclick="confirmDeleteOrder(&quot;'+esc(o.id)+'&quot;,&quot;'+esc(o.order_no)+'&quot;)"><i class="fa-solid fa-trash"></i> ลบ</button>';\nif(canAdmin('orders.chat.view'))h+='<button class="btn btn-soft btn-small" onclick="openAdminOrderChat(&quot;'+esc(o.id)+'&quot;)"><i class="fa-regular fa-comments"></i> ติดต่อ</button>';
+if(canDelete)h+='<button class="btn btn-danger btn-small" data-admin-permission="orders.delete" onclick="confirmDeleteOrder(&quot;'+esc(o.id)+'&quot;,&quot;'+esc(o.order_no)+'&quot;)"><i class="fa-solid fa-trash"></i> ลบ</button>';
+if(canAdmin('orders.chat.view'))h+='<button class="btn btn-soft btn-small" onclick="openAdminOrderChat(&quot;'+esc(o.id)+'&quot;)"><i class="fa-regular fa-comments"></i> ติดต่อ</button>';
 if(o.player_data_enc) h+='<button class="btn btn-outline btn-small" data-admin-permission="orders.view_sensitive" onclick="openPlayerData(&quot;'+esc(o.id)+'&quot;)">ข้อมูลผู้เล่น</button>';
 if(o.payment_status==='pending_review') h+='<button class="btn btn-soft btn-small" data-admin-permission="orders.view_sensitive" onclick="reviewSlip(&quot;'+esc(o.id)+'&quot;)">ดูสลิป</button><button class="btn btn-primary btn-small" data-admin-permission="orders.review_payment" onclick="reviewPayment(&quot;'+esc(o.id)+'&quot;,&quot;approve&quot;)">อนุมัติ</button><button class="btn btn-danger btn-small" data-admin-permission="orders.review_payment" onclick="reviewPayment(&quot;'+esc(o.id)+'&quot;,&quot;reject&quot;)">ปฏิเสธ</button>';
 if(o.payment_status==='unpaid') h+='<span class="status pending">รอลูกค้าแนบสลิป</span>';
