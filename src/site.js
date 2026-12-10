@@ -485,6 +485,145 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
 .chat-unread-count{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#b97794;color:#fff;font-size:9px}
 @media(max-width:600px){.chat-modal{width:100%!important;max-height:94vh!important;padding:10px!important;border-radius:20px!important}.chat-shell{height:78vh;border-radius:15px}.chat-header{padding:10px}.chat-messages{padding:12px 9px;gap:9px}.chat-message-row{max-width:91%}.chat-bubble{font-size:12px;padding:9px 11px}.chat-page{padding:14px 0 88px}.chat-page-layout{border-radius:17px}.chat-page .chat-shell{height:72vh}.chat-composer textarea{font-size:12px}}
 
+
+/* Full-screen chat layout override */
+#modal-root.chat-open{
+ padding:0!important;
+ align-items:stretch!important;
+ justify-content:stretch!important;
+ background:rgba(33,22,39,.54);
+ backdrop-filter:blur(8px);
+}
+#modal-root.chat-open .modal.chat-modal{
+ display:flex!important;
+ flex-direction:column!important;
+ width:100vw!important;
+ max-width:none!important;
+ height:100vh!important;
+ height:100dvh!important;
+ max-height:100vh!important;
+ max-height:100dvh!important;
+ min-height:0!important;
+ margin:0!important;
+ padding:0!important;
+ overflow:hidden!important;
+ border:0!important;
+ border-radius:0!important;
+ box-shadow:none!important;
+}
+#modal-root.chat-open .modal.chat-modal>.modal-close{
+ z-index:8;
+ position:fixed;
+ top:calc(env(safe-area-inset-top,0px) + 10px);
+ right:12px;
+ display:grid;
+ place-items:center;
+ width:38px;
+ height:38px;
+ border:1px solid rgba(231,218,233,.9);
+ border-radius:13px;
+ background:rgba(255,255,255,.93);
+ box-shadow:0 4px 15px rgba(70,45,80,.1);
+}
+#modal-root.chat-open #modal-content{
+ display:flex!important;
+ flex:1 1 auto!important;
+ flex-direction:column!important;
+ width:100%!important;
+ height:100%!important;
+ min-height:0!important;
+ overflow:hidden!important;
+}
+#modal-root.chat-open .chat-header{
+ flex:0 0 auto;
+ min-height:68px;
+ padding:calc(env(safe-area-inset-top,0px) + 12px) 60px 12px 14px;
+}
+#modal-root.chat-open .chat-header-info{min-width:0}
+#modal-root.chat-open .chat-header-info small{overflow-wrap:anywhere;word-break:break-word}
+#modal-root.chat-open #modal-content>.help{
+ flex:0 0 auto;
+ padding:9px 14px!important;
+ line-height:1.5;
+}
+#modal-root.chat-open .chat-shell{
+ flex:1 1 auto!important;
+ height:auto!important;
+ max-height:none!important;
+ min-height:0!important;
+ width:100%!important;
+ border:0!important;
+ border-radius:0!important;
+ overflow:hidden!important;
+}
+#modal-root.chat-open .chat-messages{
+ flex:1 1 auto!important;
+ min-height:0!important;
+ overflow-y:auto!important;
+ overscroll-behavior:contain;
+ -webkit-overflow-scrolling:touch;
+ padding-bottom:18px;
+}
+#modal-root.chat-open .chat-typing-line{flex:0 0 auto;min-height:22px}
+#modal-root.chat-open .chat-order-picker{
+ flex:0 0 auto;
+ padding:9px 12px;
+ padding-bottom:calc(9px + env(safe-area-inset-bottom,0px));
+}
+#modal-root.chat-open .chat-composer{
+ flex:0 0 auto;
+ padding:10px 12px;
+ padding-bottom:calc(12px + env(safe-area-inset-bottom,0px));
+ background:rgba(255,255,255,.98);
+}
+#modal-root.chat-open .chat-composer textarea{
+ min-height:64px;
+ max-height:22vh;
+ font-size:14px;
+}
+#modal-root.chat-open .chat-composer-actions{
+ gap:8px;
+ align-items:center;
+}
+#modal-root.chat-open .chat-composer-actions .btn{min-height:40px}
+#modal-root.chat-open .chat-file-input{
+ display:block!important;
+ position:absolute!important;
+ width:1px!important;
+ height:1px!important;
+ padding:0!important;
+ margin:-1px!important;
+ overflow:hidden!important;
+ clip:rect(0,0,0,0)!important;
+ white-space:nowrap!important;
+ border:0!important;
+}
+#modal-root.chat-open .chat-file-label{user-select:none;-webkit-tap-highlight-color:transparent}
+#modal-root.chat-open .chat-start-wrap,
+#modal-root.chat-open .chat-ended-note{
+ flex:0 0 auto;
+ padding-bottom:calc(14px + env(safe-area-inset-bottom,0px));
+}
+@media(min-width:700px){
+ #modal-root.chat-open{padding:14px!important}
+ #modal-root.chat-open .modal.chat-modal{
+  width:min(1120px,100%)!important;
+  height:calc(100dvh - 28px)!important;
+  max-height:calc(100dvh - 28px)!important;
+  border-radius:22px!important;
+ }
+ #modal-root.chat-open .chat-header{border-radius:22px 22px 0 0}
+}
+@media(max-width:420px){
+ #modal-root.chat-open .chat-header{gap:7px;padding-left:10px}
+ #modal-root.chat-open .chat-avatar{width:36px;height:36px;flex-basis:36px;border-radius:13px}
+ #modal-root.chat-open .chat-status-pill{font-size:9px;padding:4px 7px}
+ #modal-root.chat-open .chat-header .btn{padding:7px 8px;font-size:10px;white-space:nowrap}
+ #modal-root.chat-open .chat-composer-actions{align-items:stretch}
+ #modal-root.chat-open .chat-composer-actions>div{flex:1 1 100%;display:flex;align-items:center;gap:6px}
+ #modal-root.chat-open .chat-composer-actions>.btn{width:100%}
+}
+
 </style>
 </head>
 <body>
@@ -520,8 +659,8 @@ async function api(path,opt={}){
 }
 function notify(message,title='แจ้งเตือน'){document.getElementById('toast-title').textContent=title;document.getElementById('toast-message').textContent=message;document.getElementById('toast').classList.add('show')}
 function hideToast(){document.getElementById('toast').classList.remove('show')}
-function closeModal(){if(typeof stopAdminChatPolling==='function')stopAdminChatPolling();document.getElementById('modal-root').classList.remove('show')}
-function showModal(html){document.getElementById('modal-content').innerHTML=html;document.getElementById('modal-root').classList.add('show');if(typeof applyAdminPermissionControls==='function')applyAdminPermissionControls()}
+function closeModal(){if(typeof stopAdminChatPolling==='function')stopAdminChatPolling();const root=document.getElementById('modal-root');root.classList.remove('show','chat-open');const modal=root.querySelector('.modal');if(modal)modal.classList.remove('chat-modal')}
+function showModal(html){const root=document.getElementById('modal-root'),modal=root.querySelector('.modal');root.classList.remove('chat-open');if(modal)modal.classList.remove('chat-modal');document.getElementById('modal-content').innerHTML=html;root.classList.add('show');if(typeof applyAdminPermissionControls==='function')applyAdminPermissionControls()}
 function go(page,params={}){if(page!=='messages'&&typeof stopCustomerChatPolling==='function')stopCustomerChatPolling();if(page!=='admin'&&typeof stopAdminChatPolling==='function')stopAdminChatPolling();const paths={home:'/',games:'/games',signin:'/signin',signup:'/signup',terms:'/terms',privacy:'/privacy',orders:'/orders',admin:'/admin',account:'/account',wallet:'/wallet',agent:'/agent',announcements:'/announcements',notifications:'/notifications',messages:'/messages','ban-appeal':'/ban-appeal'};const target=page==='post'?'/post/'+encodeURIComponent(params.id||''):page==='messages'&&params.threadId?'/messages?thread='+encodeURIComponent(params.threadId):(paths[page]||'/');history.pushState({page,params},'',target);render(page,params);window.scrollTo({top:0,behavior:'smooth'})}
 window.onpopstate=()=>{const p=location.pathname,postMatch=p.match(/^\/post\/([^/]+)\/?$/);if(p!=='/messages'&&typeof stopCustomerChatPolling==='function')stopCustomerChatPolling();if(p!=='/admin'&&typeof stopAdminChatPolling==='function')stopAdminChatPolling();render(postMatch?'post':p==='/games'?'games':p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':p==='/messages'?'messages':p==='/ban-appeal'?'ban-appeal':'home',{threadId:new URLSearchParams(location.search).get('thread')||''})};
 const COOKIE_CONSENT_CLIENT_DEFAULTS={
@@ -2226,7 +2365,7 @@ function renderAdminChatModal(data){
  const composer=active?'<div class="chat-order-picker"><select id="admin-chat-order-select">'+chatOrdersOptions(data.orders,order.id)+'</select><button class="btn btn-soft btn-small" type="button" onclick="sendAdminChatOrder()">แนบออเดอร์</button></div><div class="chat-composer"><textarea id="admin-chat-message" maxlength="3000" placeholder="พิมพ์ข้อความถึง '+esc(customer.username||'ลูกค้า')+'" oninput="adminChatTypingChanged()"></textarea><div class="chat-composer-actions"><div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap"><label class="chat-file-label" for="admin-chat-files"><i class="fa-solid fa-paperclip"></i> แนบรูป / ไฟล์</label><input class="chat-file-input" id="admin-chat-files" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"><span class="help" id="admin-chat-file-label">สูงสุด 5 ไฟล์ · 10 MB/ไฟล์</span></div><button class="btn btn-primary btn-small" onclick="sendAdminChatMessage()"><i class="fa-solid fa-paper-plane"></i> ส่งข้อความ</button></div></div>':'';
  const closedNote=closed?'<div class="chat-ended-note">การสนทนานี้จบแล้ว · ประวัติข้อความยังคงอยู่และอ่านได้</div>':'';
  showModal('<div class="chat-header"><span class="chat-avatar"><i class="fa-solid fa-store"></i></span><div class="chat-header-info"><strong>'+esc(customer.username||order.username||'ลูกค้า')+'</strong><small>'+esc(customer.email||'')+' · ออเดอร์ '+esc(order.order_no||'')+'</small></div>'+headerStatus+endButton+'</div>'+started+'<div class="chat-shell" style="height:min(68vh,650px);border:0;border-radius:0"><div class="chat-messages" id="admin-chat-messages">'+messageArea+'</div>'+chatTypingHtml(!!conversation?.typing?.customer,customer.username)+'</div>'+composer+startWrap+closedNote);
- const modal=document.querySelector('#modal-root .modal');if(modal)modal.classList.add('chat-modal');
+ const root=document.getElementById('modal-root'),modal=root.querySelector('.modal');if(modal)modal.classList.add('chat-modal');root.classList.add('chat-open');
  const files=document.getElementById('admin-chat-files');if(files)files.onchange=()=>{const label=document.getElementById('admin-chat-file-label');if(label)label.textContent=files.files.length?'เลือกแล้ว '+files.files.length+' ไฟล์':'สูงสุด 5 ไฟล์ · 10 MB/ไฟล์'};
  const box=document.getElementById('admin-chat-messages');if(box)box.scrollTop=box.scrollHeight;
  if(active){if(conversation?.unread_count>0)markAdminChatRead(thread.id);startAdminChatPolling(thread.id)}else stopAdminChatPolling();
