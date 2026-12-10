@@ -2303,6 +2303,92 @@ async function endAdminChatNow(){
  catch(error){notify(error.message||'จบการสนทนาไม่สำเร็จ')}
 }
 
+
+async function messagesPage(params={}){
+ stopCustomerChatPolling();
+ if(!state.user){app.innerHTML='<div class="page-shell"><div class="wrap"><div class="empty">กรุณาเข้าสู่ระบบเพื่อดูข้อความจากร้านค้า<button class="btn btn-primary" onclick="go(&quot;signin&quot;)">เข้าสู่ระบบ</button></div></div></div>';return}
+ app.innerHTML='<div class="page-shell chat-page"><div class="wrap"><div class="section-head"><div><div class="section-kicker">CUSTOMER SUPPORT</div><h2>ข้อความกับร้านค้า</h2><p class="section-sub">ประวัติการสนทนาและการติดต่อทีมงาน CREAMYU</p></div></div><div class="chat-page-layout"><div class="chat-page-history" id="customer-chat-history"></div><div id="customer-chat-content"><div class="chat-empty">กำลังโหลดข้อความ...</div></div></div></div></div>';
+ try{
+  const data=await api('/api/chat/me'),threads=data.threads||[];
+  if(!threads.length){
+   document.getElementById('customer-chat-history').innerHTML='';
+   document.getElementById('customer-chat-content').innerHTML='<div class="chat-shell" style="height:340px"><div class="chat-empty"><i class="fa-regular fa-comments" style="font-size:34px;display:block;margin-bottom:10px;color:#c6abc9"></i>ขณะนี้ยังไม่มีการสนทนาจากร้านค้า<br><span class="help">เมื่อร้านค้าเริ่มการสนทนา ข้อความจะปรากฏที่นี่</span></div></div>';
+   return;
+  }
+  const queryThread=String(params.threadId||new URLSearchParams(location.search).get('thread')||'');
+  const selected=threads.find(item=>item.id===queryThread)||threads.find(item=>item.status==='active')||threads[0];
+  renderCustomerChatHistory(threads,selected.id);
+  await openCustomerChatThread(selected.id,false);
+ }catch(error){
+  const box=document.getElementById('customer-chat-content');if(box)box.innerHTML='<div class="chat-empty">ไม่สามารถโหลดข้อความได้: '+esc(error.message)+'</div>';
+ }
+}
+function renderCustomerChatHistory(threads,selectedId){
+ const box=document.getElementById('customer-chat-history');if(!box)return;
+ box.innerHTML=(threads||[]).map(thread=>'<button class="chat-history-chip '+(thread.id===selectedId?'active':'')+'" onclick="openCustomerChatThread(&quot;'+esc(thread.id)+'&quot;,true)">'+(thread.status==='active'?'กำลังสนทนา':'ประวัติ')+' · '+esc(chatThaiTime(thread.last_message_at))+(Number(thread.unread_count||0)?' · <span class="chat-unread-count">'+Number(thread.unread_count)+'</span>':'')+'</button>').join('');
+}
+async function openCustomerChatThread(threadId,navigate){
+ stopCustomerChatPolling();customerChatThreadId=threadId;
+ try{
+  const data=await api('/api/chat/threads/'+encodeURIComponent(threadId));
+  customerChatData=data;
+  if(navigate)history.pushState({page:'messages',params:{threadId}},'','/messages?thread='+encodeURIComponent(threadId));
+  renderCustomerChatThread(data);
+  if(data.unread_count>0)markCustomerChatRead(threadId);
+  if(data.thread.status==='active')startCustomerChatPolling(threadId);
+ }catch(error){notify(error.message||'เปิดการสนทนาไม่สำเร็จ')}
+}
+function renderCustomerChatThread(data){
+ const box=document.getElementById('customer-chat-content');if(!box)return;
+ const thread=data.thread||{},active=thread.status==='active';
+ box.innerHTML='<div class="chat-header"><span class="chat-avatar"><i class="fa-solid fa-headset"></i></span><div class="chat-header-info"><strong>ทีมงาน CREAMYU</strong><small>'+esc(active?'กำลังสนทนากับคุณ':'ประวัติการสนทนา')+' · เริ่ม '+esc(chatThaiTime(thread.started_at))+'</small></div>'+(active?'<span class="chat-status-pill"><i class="chat-status-dot"></i> กำลังสนทนา</span>':'<span class="chat-status-pill closed">จบการสนทนาแล้ว</span>')+'</div><div class="chat-shell"><div class="chat-messages" id="customer-chat-messages">'+chatMessagesHtml(data.messages,'customer')+'</div>'+chatTypingHtml(!!data.typing?.admin,'ร้านค้า')+'</div>'+(active?'<div class="chat-composer"><textarea id="customer-chat-message" maxlength="3000" placeholder="พิมพ์ข้อความถึงทีมงาน..." oninput="customerChatTypingChanged()"></textarea><div class="chat-composer-actions"><div><label class="chat-file-label" for="customer-chat-files"><i class="fa-solid fa-paperclip"></i> แนบรูป / ไฟล์</label><input class="chat-file-input" id="customer-chat-files" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"><span class="help" id="customer-chat-file-label" style="margin-left:7px">สูงสุด 5 ไฟล์ · 10 MB/ไฟล์</span></div><button class="btn btn-primary btn-small" onclick="sendCustomerChatMessage()"><i class="fa-solid fa-paper-plane"></i> ส่งข้อความ</button></div></div>':'<div class="chat-ended-note">ร้านค้าจบการสนทนาแล้ว · คุณสามารถเปิดอ่านประวัติเดิมได้ แต่ไม่สามารถส่งข้อความเพิ่ม</div>');
+ const files=document.getElementById('customer-chat-files');if(files)files.onchange=()=>{const label=document.getElementById('customer-chat-file-label');if(label)label.textContent=files.files.length?'เลือกแล้ว '+files.files.length+' ไฟล์':'สูงสุด 5 ไฟล์ · 10 MB/ไฟล์'};
+ const messages=document.getElementById('customer-chat-messages');if(messages)messages.scrollTop=messages.scrollHeight;
+}
+async function refreshCustomerChat(threadId){
+ if(!threadId||customerChatThreadId!==threadId)return;
+ try{
+  const data=await api('/api/chat/threads/'+encodeURIComponent(threadId)),box=document.getElementById('customer-chat-messages');
+  const nearBottom=box?box.scrollHeight-box.scrollTop-box.clientHeight<130:true;
+  customerChatData=data;
+  if(box){box.innerHTML=chatMessagesHtml(data.messages,'customer');if(nearBottom)box.scrollTop=box.scrollHeight}
+  const typing=document.getElementById('chat-typing-line');if(typing)typing.innerHTML=data.typing?.admin?'ร้านค้ากำลังพิมพ์ <span class="chat-typing-dots"><i></i><i></i><i></i></span>':'';
+  if(data.unread_count>0)await markCustomerChatRead(threadId);
+  if(data.thread.status!=='active'){stopCustomerChatPolling();renderCustomerChatThread(data)}
+ }catch(error){}
+}
+function startCustomerChatPolling(threadId){
+ if(customerChatPolling){clearInterval(customerChatPolling);customerChatPolling=null}
+ customerChatThreadId=threadId;customerChatPolling=setInterval(()=>refreshCustomerChat(threadId),2500);
+}
+async function markCustomerChatRead(threadId){
+ try{await api('/api/chat/threads/'+encodeURIComponent(threadId)+'/read',{method:'POST',body:'{}'})}catch(error){}
+}
+async function customerChatTypingChanged(){
+ if(!customerChatThreadId)return;
+ const now=Date.now();
+ if(now-customerChatTypingLastSent>2000){
+  customerChatTypingLastSent=now;
+  api('/api/chat/threads/'+encodeURIComponent(customerChatThreadId)+'/typing',{method:'POST',body:JSON.stringify({typing:true})}).catch(()=>{});
+ }
+ if(customerChatTypingTimer)clearTimeout(customerChatTypingTimer);
+ customerChatTypingTimer=setTimeout(()=>api('/api/chat/threads/'+encodeURIComponent(customerChatThreadId)+'/typing',{method:'POST',body:JSON.stringify({typing:false})}).catch(()=>{}),3500);
+}
+async function sendCustomerChatMessage(){
+ const input=document.getElementById('customer-chat-message'),files=document.getElementById('customer-chat-files');
+ const content=String(input?.value||'').trim(),selected=Array.from(files?.files||[]);
+ if(!content&&!selected.length){notify('กรุณาพิมพ์ข้อความหรือแนบไฟล์ก่อนส่ง');return}
+ if(selected.length>5){notify('แนบไฟล์ได้สูงสุด 5 ไฟล์');return}
+ let total=0;for(const file of selected){total+=file.size;if(file.size>10*1024*1024||total>25*1024*1024){notify('ไฟล์แต่ละไฟล์ไม่เกิน 10 MB และรวมไม่เกิน 25 MB');return}}
+ const form=new FormData();form.append('message',content);for(const file of selected)form.append('files',file);
+ try{
+  await api('/api/chat/threads/'+encodeURIComponent(customerChatThreadId)+'/messages',{method:'POST',body:form});
+  input.value='';files.value='';
+  const label=document.getElementById('customer-chat-file-label');if(label)label.textContent='สูงสุด 5 ไฟล์ · 10 MB/ไฟล์';
+  await refreshCustomerChat(customerChatThreadId);
+ }catch(error){notify(error.message||'ส่งข้อความไม่สำเร็จ')}
+}
+
 async function loadAdminOrders(){
  const box=document.getElementById('admin-orders-table'); if(!box)return;
  try {
