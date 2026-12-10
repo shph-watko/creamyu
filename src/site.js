@@ -640,6 +640,7 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
 <div id="toast" class="toast"><div class="toast-icon"><i class="fa-solid fa-circle-info"></i></div><h3 id="toast-title">แจ้งเตือน</h3><p id="toast-message"></p><button class="btn btn-primary" onclick="hideToast()">ตกลง</button></div>
 <script>
 const state={user:null,games:[],selectedGame:null,selectedPackage:null,activeAdmin:'orders',pages:{},config:{},emailOtpChallengeId:null,emailOtpAddress:null,accountProviders:[],facebookSdkReady:false,facebookLoginState:null,facebookChallengePromise:null};
+let creamyuContactUrl='';
 const app=document.getElementById('app');
 const money=n=>(Number(n||0)/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2})+' บาท';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -856,6 +857,7 @@ async function init(){
  }
  updateNav();
  initCookieConsent(state.config.cookie_consent||null);
+ mountCreamyuContactWidget(publicSettingsResult.status==='fulfilled'?publicSettingsResult.value?.contact_url||'':'');
 
  if(isHome){
   loadPublicPosts();
@@ -979,6 +981,97 @@ function openCreamyuAdminChatProfile(){
  const rows=orders.length?orders.map(order=>'<tr><td><strong>'+esc(order.order_no)+'</strong></td><td>'+esc(order.game_name_snapshot)+'<br><span class="help">'+esc(order.package_name_snapshot)+'</span></td><td>'+money(order.total_satang)+'</td><td><span class="status '+(order.order_status==='completed'?'ok':order.order_status==='failed'?'bad':'pending')+'">'+esc(statusText(order.order_status))+'</span></td><td><button class="btn btn-soft btn-small" onclick="openAdminOrderChat(\''+esc(order.id)+'\')">เปิดออเดอร์</button></td></tr>').join(''):'<tr><td colspan="5" class="help">ลูกค้ายังไม่มีคำสั่งซื้อ</td></tr>';
  showModal('<div class="panel-head"><h2>โปรไฟล์ลูกค้า</h2><button class="btn btn-soft btn-small" onclick="renderAdminChatModal(adminChatData)">กลับสู่แชท</button></div><div class="panel-card"><strong>'+esc(customer.username||'ลูกค้า')+'</strong><div class="help">'+esc(customer.email||'ไม่มีอีเมล')+'</div><div class="help">สมัครเมื่อ '+esc(chatThaiTime(customer.created_at))+'</div><div class="help">สถานะบัญชี: '+esc(customer.account_status||'active')+'</div></div><h3 style="margin-top:18px">ประวัติคำสั่งซื้อทั้งหมด</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>เลขออเดอร์</th><th>รายการ</th><th>ยอด</th><th>สถานะ</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>');
 }
+function creamyuContactPanelMarkup(){
+ const hasLine=!!creamyuContactUrl;
+ return '<div class="creamyu-contact-panel" id="creamyu-contact-panel" hidden><div class="creamyu-contact-head" id="creamyu-contact-drag-handle"><span class="creamyu-contact-head-icon"><i class="fa-solid fa-headset"></i></span><strong>ติดต่อแอดมิน</strong><button type="button" aria-label="ปิดหน้าต่างติดต่อ" onclick="closeCreamyuContactPanel()"><i class="fa-solid fa-xmark"></i></button></div><p class="creamyu-contact-subtitle">สอบถาม / แจ้งปัญหา / ขอความช่วยเหลือ</p><div class="creamyu-contact-options">'+(hasLine?'<a class="creamyu-contact-option" id="creamyu-contact-line" href="'+esc(creamyuContactUrl)+'" target="_blank" rel="noopener noreferrer"><span class="creamyu-contact-option-icon line"><i class="fa-brands fa-line"></i></span><span>แชทผ่าน LINE</span><i class="fa-solid fa-chevron-right"></i></a>':'')+'<button type="button" class="creamyu-contact-option" onclick="openCreamyuWebsiteContact()"><span class="creamyu-contact-option-icon web"><i class="fa-solid fa-comments"></i></span><span>ติดต่อผ่านเว็บไซต์</span><i class="fa-solid fa-chevron-right"></i></button></div></div>';
+}
+function enableCreamyuContactDrag(){
+ const root=document.getElementById('creamyu-contact-widget'),handle=document.getElementById('creamyu-contact-drag-handle');
+ if(!root||!handle||handle.dataset.dragBound==='1')return;
+ handle.dataset.dragBound='1';
+ let drag=null;
+ handle.addEventListener('pointerdown',event=>{
+  if(event.target.closest('button'))return;
+  const rect=root.getBoundingClientRect();
+  root.style.left=rect.left+'px';root.style.top=rect.top+'px';root.style.right='auto';root.style.bottom='auto';
+  drag={x:event.clientX,y:event.clientY,left:rect.left,top:rect.top};
+  try{handle.setPointerCapture(event.pointerId)}catch{}
+  event.preventDefault();
+ });
+ handle.addEventListener('pointermove',event=>{
+  if(!drag)return;
+  const width=root.offsetWidth,height=root.offsetHeight;
+  const left=Math.max(6,Math.min(window.innerWidth-width-6,drag.left+event.clientX-drag.x));
+  const top=Math.max(6,Math.min(window.innerHeight-height-6,drag.top+event.clientY-drag.y));
+  root.style.left=left+'px';root.style.top=top+'px';
+ });
+ const endDrag=()=>{
+  if(!drag)return;
+  drag=null;
+  const rect=root.getBoundingClientRect();
+  try{localStorage.setItem('creamyu_contact_position',JSON.stringify({x:Math.round(rect.left),y:Math.round(rect.top)}))}catch{}
+ };
+ handle.addEventListener('pointerup',endDrag);handle.addEventListener('pointercancel',endDrag);
+}
+function mountCreamyuContactWidget(contactUrl){
+ const value=String(contactUrl||'').trim();
+ try{const parsed=new URL(value);creamyuContactUrl=['https:','http:'].includes(parsed.protocol)?parsed.href:''}catch{creamyuContactUrl=''}
+ if(location.pathname==='/admin'){document.getElementById('creamyu-contact-widget')?.remove();return}
+ let root=document.getElementById('creamyu-contact-widget');
+ if(!root){
+  document.body.insertAdjacentHTML('beforeend','<div id="creamyu-contact-widget" class="creamyu-contact-widget">'+creamyuContactPanelMarkup()+'<button type="button" class="creamyu-contact-launcher" onclick="toggleCreamyuContactPanel()"><i class="fa-solid fa-headset"></i><span>ติดต่อแอดมิน</span><i class="fa-solid fa-chevron-up"></i></button></div>');
+  root=document.getElementById('creamyu-contact-widget');
+  try{
+   const saved=JSON.parse(localStorage.getItem('creamyu_contact_position')||'null');
+   if(saved&&Number.isFinite(saved.x)&&Number.isFinite(saved.y)){root.style.left=saved.x+'px';root.style.top=saved.y+'px';root.style.right='auto';root.style.bottom='auto'}
+  }catch{}
+ }else{
+  const panel=root.querySelector('#creamyu-contact-panel');
+  if(panel&&!panel.querySelector('#creamyu-contact-order-list')){
+   panel.outerHTML=creamyuContactPanelMarkup();
+  }else if(panel){
+   const line=panel.querySelector('#creamyu-contact-line'),options=panel.querySelector('.creamyu-contact-options');
+   if(line){if(creamyuContactUrl){line.href=creamyuContactUrl;line.style.display='flex'}else line.remove()}
+   else if(creamyuContactUrl&&options)options.insertAdjacentHTML('afterbegin','<a class="creamyu-contact-option" id="creamyu-contact-line" href="'+esc(creamyuContactUrl)+'" target="_blank" rel="noopener noreferrer"><span class="creamyu-contact-option-icon line"><i class="fa-brands fa-line"></i></span><span>แชทผ่าน LINE</span><i class="fa-solid fa-chevron-right"></i></a>');
+  }
+ }
+ enableCreamyuContactDrag();
+}
+function toggleCreamyuContactPanel(){
+ const panel=document.getElementById('creamyu-contact-panel');if(panel)panel.hidden=!panel.hidden;
+}
+function closeCreamyuContactPanel(){
+ const panel=document.getElementById('creamyu-contact-panel');if(panel)panel.hidden=true;
+}
+function restoreCreamyuContactPanel(){
+ const root=document.getElementById('creamyu-contact-widget');if(!root)return;
+ const panel=root.querySelector('#creamyu-contact-panel');
+ if(panel)panel.outerHTML=creamyuContactPanelMarkup();
+ enableCreamyuContactDrag();
+}
+async function openCreamyuWebsiteContact(){
+ if(!state.user){closeCreamyuContactPanel();notify('กรุณาเข้าสู่ระบบก่อนติดต่อผ่านเว็บไซต์');go('signin');return}
+ const panel=document.getElementById('creamyu-contact-panel');if(!panel)return;
+ panel.innerHTML='<div class="creamyu-contact-head" id="creamyu-contact-drag-handle"><span class="creamyu-contact-head-icon"><i class="fa-solid fa-comments"></i></span><strong>ติดต่อผ่านเว็บไซต์</strong><button type="button" aria-label="ย้อนกลับ" onclick="restoreCreamyuContactPanel()"><i class="fa-solid fa-arrow-left"></i></button></div><p class="creamyu-contact-subtitle">เลือกคำสั่งซื้อที่ต้องการสอบถาม หรือกดข้ามได้</p><div class="creamyu-contact-picker" id="creamyu-contact-order-list"><div class="help">กำลังโหลดคำสั่งซื้อ...</div></div><div class="creamyu-contact-picker-actions"><button type="button" class="btn btn-outline btn-small" onclick="startCreamyuCustomerChat(null)">ข้าม</button><button type="button" class="btn btn-primary btn-small" id="creamyu-contact-start" disabled onclick="startCreamyuCustomerChat(document.querySelector(\'input[name=creamyu-contact-order]:checked\')?.value||null)">เริ่มการสนทนา</button></div>';
+ enableCreamyuContactDrag();
+ try{
+  const data=await api('/api/orders'),box=document.getElementById('creamyu-contact-order-list'),start=document.getElementById('creamyu-contact-start');
+  if(!box)return;
+  const orders=data.orders||[];
+  if(!orders.length){box.innerHTML='<div class="help">ยังไม่มีคำสั่งซื้อ คุณสามารถข้ามและเริ่มการสนทนาได้</div>';return}
+  box.innerHTML=orders.slice(0,30).map(order=>'<label class="creamyu-contact-order"><input type="radio" name="creamyu-contact-order" value="'+esc(order.id)+'" onchange="document.getElementById(\'creamyu-contact-start\').disabled=false"><span><strong>'+esc(order.order_no)+'</strong><small>'+esc(order.game_name_snapshot)+' · '+esc(order.package_name_snapshot)+'</small></span><b>'+money(order.total_satang)+'</b></label>').join('');
+  if(start)start.disabled=true;
+ }catch(error){const box=document.getElementById('creamyu-contact-order-list');if(box)box.innerHTML='<div class="help">โหลดคำสั่งซื้อไม่สำเร็จ กรุณาลองใหม่ หรือกดข้าม</div>'}
+}
+async function startCreamyuCustomerChat(orderId){
+ if(!state.user){closeCreamyuContactPanel();notify('กรุณาเข้าสู่ระบบก่อนติดต่อผ่านเว็บไซต์');go('signin');return}
+ try{
+  const result=await api('/api/chat/start',{method:'POST',body:JSON.stringify({order_id:orderId||null})});
+  closeCreamyuContactPanel();
+  go('messages',{threadId:result.thread.id});
+ }catch(error){notify(error.message||'เริ่มการสนทนาไม่สำเร็จ')}
+}
+async function contactOrderAdmin(orderId){await startCreamyuCustomerChat(orderId)}
 async function loadPublicSettings(){
  const [settingsResult,bannersResult]=await Promise.allSettled([api('/api/public-settings'),api('/api/banners')]);
  const d=settingsResult.status==='fulfilled'?settingsResult.value||{}:{},banners=bannersResult.status==='fulfilled'?bannersResult.value||{}:{};
@@ -990,6 +1083,7 @@ async function loadPublicSettings(){
   else{element.href='#';element.removeAttribute('target');element.onclick=event=>{event.preventDefault();notify('ช่องทางติดต่อแอดมินยังไม่ได้ตั้งค่า','แจ้งให้ทราบ')}}
  };
  setContactLink(document.getElementById('contact-btn'));
+ mountCreamyuContactWidget(contactUrl);
  setContactLink(document.getElementById('footer-contact-link'));
  const website=d.website||{};
  applyBrandIcon(website.brand_icon_url||'');
