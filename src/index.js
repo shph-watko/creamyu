@@ -57,7 +57,7 @@ async function getCookieConsentSettings(env){
   }
   return output;
 }
-const ADMIN_PERMISSION_KEYS = new Set(["dashboard.view","orders.view","orders.view_sensitive","orders.review_payment","orders.fulfill","orders.fulfill_24term","orders.delete","orders.refund","orders.refunds.view","orders.refunds.review","orders.sync_24term","games.view","games.create","games.edit","games.delete","games.packages.view","games.packages.manage","games.fields.view","games.fields.manage","games.import_24term","pages.view","pages.edit","settings.view","settings.edit","settings.brand","website.settings.view","website.settings.edit","posts.view","posts.manage","posts.moderate","posts.orders.view","members.view","members.restrict","members.credit","appeals.view","appeals.review","wallet.view","wallet.review","wallet.delete","agents.view","agents.manage","banners.view","banners.create","banners.edit","banners.delete","announcements.view","announcements.create","announcements.edit","announcements.delete","announcements.attachments","assets.upload","notifications.view","notifications.send","notifications.campaigns","notifications.campaigns_delete","reports.view"]);
+const ADMIN_PERMISSION_KEYS = new Set(["dashboard.view","orders.view","orders.view_sensitive","orders.chat.view","orders.chat.send","orders.chat.end","orders.review_payment","orders.fulfill","orders.fulfill_24term","orders.delete","orders.refund","orders.refunds.view","orders.refunds.review","orders.sync_24term","games.view","games.create","games.edit","games.delete","games.packages.view","games.packages.manage","games.fields.view","games.fields.manage","games.import_24term","pages.view","pages.edit","settings.view","settings.edit","settings.brand","website.settings.view","website.settings.edit","posts.view","posts.manage","posts.moderate","posts.orders.view","members.view","members.restrict","members.credit","appeals.view","appeals.review","wallet.view","wallet.review","wallet.delete","agents.view","agents.manage","banners.view","banners.create","banners.edit","banners.delete","announcements.view","announcements.create","announcements.edit","announcements.delete","announcements.attachments","assets.upload","notifications.view","notifications.send","notifications.campaigns","notifications.campaigns_delete","reports.view"]);
 function parseAdminPermissions(value) {
   try {
     const parsed=Array.isArray(value)?value:JSON.parse(String(value||"[]"));
@@ -69,7 +69,7 @@ function validateAdminPermissions(value) {
   const selected=new Set(value.map(x=>String(x||"")).filter(x=>ADMIN_PERMISSION_KEYS.has(x)));
   if(!selected.size) throw new HttpError("กรุณาเลือกสิทธิ์อย่างน้อย 1 รายการ");
   const dependencies={
-    "orders.view_sensitive":["orders.view"],"orders.review_payment":["orders.view"],"orders.fulfill":["orders.view"],"orders.fulfill_24term":["orders.view"],"orders.delete":["orders.view"],"orders.refund":["orders.view"],"orders.refunds.view":["orders.view"],"orders.refunds.review":["orders.refunds.view"],"orders.sync_24term":["orders.view"],
+    "orders.view_sensitive":["orders.view"],"orders.review_payment":["orders.view"],"orders.fulfill":["orders.view"],"orders.fulfill_24term":["orders.view"],"orders.delete":["orders.view"],"orders.refund":["orders.view"],"orders.refunds.view":["orders.view"],"orders.refunds.review":["orders.refunds.view"],"orders.chat.view":["orders.view"],"orders.chat.send":["orders.chat.view"],"orders.chat.end":["orders.chat.view"],"orders.sync_24term":["orders.view"],
     "games.create":["games.view","assets.upload"],"games.edit":["games.view","assets.upload"],"games.delete":["games.view"],"games.packages.view":["games.view"],"games.packages.manage":["games.view"],"games.fields.view":["games.view"],"games.fields.manage":["games.view"],"games.import_24term":["games.view"],
     "pages.edit":["pages.view"],"settings.edit":["settings.view","assets.upload"],"settings.brand":["settings.view"],"website.settings.edit":["website.settings.view","assets.upload"],"posts.manage":["posts.view","assets.upload"],"posts.moderate":["posts.view"],"posts.orders.view":["posts.view"],
     "members.restrict":["members.view","assets.upload"],"members.credit":["members.view"],"appeals.review":["appeals.view"],
@@ -99,6 +99,14 @@ function adminApiPermission(path,method) {
   if(/^\/api\/admin\/orders\/[^/]+\/fulfillment$/.test(path)&&method==="PATCH")return "orders.fulfill";
   if(/^\/api\/admin\/orders\/[^/]+\/24term(?:\/status)?$/.test(path)&&method==="POST")return "orders.fulfill_24term";
   if(/^\/api\/admin\/orders\/[^/]+\/player-data$/.test(path)&&method==="GET")return "orders.view_sensitive";
+  if(path==="/api/admin/player-data/secure-legacy"&&method==="POST")return "orders.view_sensitive";
+  if(path.startsWith("/api/admin/chat/orders/")&&method==="GET")return "orders.chat.view";
+  if(path==="/api/admin/chat/start"&&method==="POST")return "orders.chat.send";
+  if(path.startsWith("/api/admin/chat/threads/")&&method==="GET")return "orders.chat.view";
+  if(path.startsWith("/api/admin/chat/threads/")&&path.endsWith("/messages")&&method==="POST")return "orders.chat.send";
+  if(path.startsWith("/api/admin/chat/threads/")&&(path.endsWith("/typing")||path.endsWith("/read"))&&method==="POST")return "orders.chat.view";
+  if(path.startsWith("/api/admin/chat/threads/")&&path.endsWith("/end")&&method==="POST")return "orders.chat.end";
+  if(path.startsWith("/api/admin/chat/attachments/")&&method==="GET")return "orders.chat.view";
   if(/^\/api\/admin\/orders\/[^/]+\/refund$/.test(path)&&method==="POST")return "orders.refund";
   if(path==="/api/admin/order-refunds"&&method==="GET")return "orders.refunds.view";
   if(/^\/api\/admin\/order-refunds\/[^/]+$/.test(path)&&method==="PATCH")return "orders.refunds.review";
@@ -2414,6 +2422,21 @@ async function api(request, env, ctx) {
     if(path.startsWith("/api/admin/management/")||path==="/api/admin/management")requireStoreOwner(admin);
     else enforceAdminApiPermission(admin,path,method);
 
+    if(path==="/api/admin/player-data/secure-legacy"&&method==="POST"){
+      requireStoreOwner(admin);
+      const rows=await env.DB.prepare("SELECT id,game_id,player_data_enc FROM orders WHERE player_data_enc LIKE 'p.%' ORDER BY created_at ASC LIMIT 1000").all();
+      let secured=0,unchanged=0;
+      for(const row of rows.results||[]){
+        const fields=await env.DB.prepare("SELECT field_key,input_type FROM game_input_fields WHERE game_id=?").bind(row.game_id).all();
+        const values=await decryptPlayerData(env,row.player_data_enc);
+        const encrypted=await encryptPlayerData(env,values,fields.results||[]);
+        if(encrypted&&encrypted!==row.player_data_enc){
+          const changed=await env.DB.prepare("UPDATE orders SET player_data_enc=? WHERE id=? AND player_data_enc=?").bind(encrypted,row.id,row.player_data_enc).run();
+          if(changed.meta.changes)secured++;else unchanged++;
+        }else unchanged++;
+      }
+      return json({success:true,secured,unchanged,checked:(rows.results||[]).length});
+    }
     if(path==="/api/admin/order-refunds"&&method==="GET"){
       const rows=await env.DB.prepare("SELECT rr.id,rr.order_id,rr.user_id,rr.request_type,rr.reason,rr.status,rr.admin_note,rr.reviewed_at,rr.refunded_at,rr.created_at,rr.updated_at,u.username,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.total_satang,o.payment_status,o.order_status,o.fulfillment_status,CASE WHEN EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='purchase:'||o.order_no AND wt.type='purchase') THEN 'wallet' ELSE 'promptpay' END AS payment_method FROM order_refund_requests rr JOIN users u ON u.id=rr.user_id JOIN orders o ON o.id=rr.order_id ORDER BY CASE rr.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,rr.created_at DESC LIMIT 200").all();
       return json({success:true,requests:rows.results||[]});
@@ -3808,9 +3831,10 @@ if(path==="/api/admin/management"&&method==="GET"){
         }
         values[fieldKey]=descriptors;
       }
-      const fieldRows=await env.DB.prepare("SELECT field_key,label FROM game_input_fields WHERE game_id=? ORDER BY sort_order,id").bind(o.game_id).all();
+      const fieldRows=await env.DB.prepare("SELECT field_key,label,input_type FROM game_input_fields WHERE game_id=? ORDER BY sort_order,id").bind(o.game_id).all();
       const fieldLabels=Object.fromEntries((fieldRows.results||[]).map(field=>[field.field_key,field.label]));
-      return json({success:true,order_no:o.order_no,player_id:o.player_id,player_note:o.player_note||"",field_labels:fieldLabels,player_data:values});
+      const fieldTypes=Object.fromEntries((fieldRows.results||[]).map(field=>[field.field_key,field.input_type]));
+      return json({success:true,order_no:o.order_no,player_id:o.player_id,player_note:o.player_note||"",field_labels:fieldLabels,field_types:fieldTypes,player_data:values});
     }
     const refundRoute=path.match(/^\/api\/admin\/orders\/([^/]+)\/refund$/);
     if(refundRoute && method==="POST"){
