@@ -1391,23 +1391,19 @@ async function uploadSlip(id){
 }
 function statusText(s){return ({awaiting_payment:'รอชำระเงิน',pending_review:'รอตรวจสอบสลิป',paid:'ชำระเงินแล้ว',processing:'กำลังเติมเกม',completed:'เติมสำเร็จ',failed:'เติมไม่สำเร็จ',cancelled:'ยกเลิก',unpaid:'ยังไม่ชำระ',approved:'อนุมัติแล้ว',rejected:'ไม่ผ่านการตรวจสอบ'})[s]||s}
 function refundRequestLabel(status,type){
- const kind=type==='cancel'?'คำขอยกเลิก':'คำขอasync function orders(){
+ const kind=type==='cancel'?'คำขอยกเลิก':'คำขอคืนเงิน';
+ if(status==='pending')return kind+' · รอตรวจสอบ';
+ if(status==='approved')return 'อนุมัติแล้ว · รอดำเนินการคืนเงิน';
+ if(status==='rejected')return kind+' · ไม่อนุมัติ';
+ if(status==='refunded')return 'คืนเงินเรียบร้อยแล้ว';
+ if(status==='cancelled')return 'ยกเลิกคำสั่งซื้อเรียบร้อยแล้ว';
+ return '';
+}
+async function orders(){
  if(!state.user){app.innerHTML='<div class="page-shell"><div class="wrap"><div class="empty">กรุณาเข้าสู่ระบบเพื่อดูประวัติคำสั่งซื้อ<br><button class="btn btn-primary" onclick="go(&quot;signin&quot;)">เข้าสู่ระบบ</button></div></div></div>';return}
  try{
-  const [d,settings]=await Promise.all([
-   api('/api/orders'),
-   api('/api/public-settings').catch(()=>null)
-  ]);
-  if(settings){
-   const candidate=String(settings.contact_url||'').trim();
-   try{
-    const parsed=new URL(candidate);
-    creamyuContactUrl=['https:','http:'].includes(parsed.protocol)?parsed.href:'';
-   }catch{creamyuContactUrl=''}
-  }
+  const d=await api('/api/orders');
   app.innerHTML='<div class="page-shell"><div class="wrap"><div class="section-head"><div><div class="section-kicker">MY ACCOUNT</div><h2>ประวัติคำสั่งซื้อ</h2><p class="section-sub">ตรวจสอบสถานะและรายการสั่งซื้อของคุณ รวมถึงคำขอยกเลิกหรือคืนเงิน</p></div></div>'+(d.orders.length?'<div class="table-wrap"><table class="data-table"><thead><tr><th>เลขออเดอร์</th><th>รายการ</th><th>ยอดชำระ</th><th>สถานะ</th><th>วันที่</th><th></th></tr></thead><tbody>'+d.orders.map(o=>'<tr><td>'+esc(o.order_no)+'</td><td>'+esc(o.game_name_snapshot)+'<br><span style="color:#9b90a1">'+esc(o.package_name_snapshot)+'</span></td><td>'+money(o.total_satang)+'</td><td><span class="status '+(o.order_status==='completed'?'ok':o.order_status==='failed'?'bad':'pending')+'">'+esc(statusText(o.order_status))+'</span>'+(o.refund_request_status?'<div class="help" style="margin-top:5px">'+esc(refundRequestLabel(o.refund_request_status,o.refund_request_type))+'</div>':'')+'</td><td>'+new Date(o.created_at+'Z').toLocaleString('th-TH')+'</td><td><div class="order-contact-actions"><button class="btn btn-soft btn-small" onclick="contactOrderAdmin(&quot;'+esc(o.id)+'&quot;)"><i class="fa-regular fa-comments"></i> ติดต่อแอดมิน</button>'+(creamyuContactUrl?'<a class="btn btn-small btn-line-contact" href="'+esc(creamyuContactUrl)+'" target="_blank" rel="noopener noreferrer" aria-label="ติดต่อผ่าน LINE สำหรับคำสั่งซื้อ '+esc(o.order_no)+'"><i class="fa-brands fa-line"></i> ติดต่อ LINE</a>':'')+'<button class="btn btn-outline btn-small" onclick="openOrderPayment(&quot;'+esc(o.id)+'&quot;)">รายละเอียด</button></div></td></tr>').join('')+'</tbody></table></div>':'<div class="empty"><i class="fa-solid fa-receipt"></i><div>ยังไม่มีประวัติการสั่งซื้อ</div><button class="btn btn-primary" onclick="go(&quot;home&quot;)">เลือกเกม</button></div>')+'</div></div>';
- }catch(e){notify(e.message)}
-}.id)+'&quot;)">รายละเอียด</button></div></td></tr>').join('')+'</tbody></table></div>':'<div class="empty"><i class="fa-solid fa-receipt"></i><div>ยังไม่มีประวัติการสั่งซื้อ</div><button class="btn btn-primary" onclick="go(&quot;home&quot;)">เลือกเกม</button></div>')+'</div></div>';
  }catch(e){notify(e.message)}
 }
 function signIn(){
