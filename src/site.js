@@ -624,6 +624,47 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
  #modal-root.chat-open .chat-composer-actions>.btn{width:100%}
 }
 
+
+/* Floating customer support widget */
+.creamyu-contact-widget{position:fixed;right:14px;bottom:calc(104px + env(safe-area-inset-bottom,0px));z-index:1250;display:flex;flex-direction:column;align-items:flex-end;gap:10px;width:min(330px,calc(100vw - 28px));font-family:inherit;touch-action:pan-y}
+.creamyu-contact-widget[style*="left"]{right:auto;bottom:auto}
+.creamyu-contact-panel{width:100%;overflow:hidden;border:1px solid rgba(236,220,237,.95);border-radius:22px;background:rgba(255,250,254,.97);box-shadow:0 18px 48px rgba(77,49,91,.17);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);animation:creamyuContactIn .18s ease-out}
+.creamyu-contact-panel[hidden]{display:none!important}
+@keyframes creamyuContactIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+.creamyu-contact-head{display:flex;align-items:center;gap:10px;padding:14px 15px 8px;cursor:grab;touch-action:none;user-select:none}
+.creamyu-contact-head:active{cursor:grabbing}
+.creamyu-contact-head-icon{display:grid;place-items:center;width:36px;height:36px;flex:0 0 36px;border-radius:13px;background:linear-gradient(145deg,#d17da7,#a45bb5);color:white;box-shadow:0 5px 14px rgba(181,104,155,.18)}
+.creamyu-contact-head strong{flex:1;color:#302538;font-size:14px}
+.creamyu-contact-head button{display:grid;place-items:center;width:31px;height:31px;border:0;border-radius:10px;background:rgba(246,236,247,.9);color:#6c5c71;font-size:15px;cursor:pointer}
+.creamyu-contact-subtitle{margin:0;padding:0 16px 11px 61px;color:#93859a;font-size:11px;line-height:1.5}
+.creamyu-contact-options{padding:0 12px 12px}
+.creamyu-contact-option{display:flex;align-items:center;gap:11px;width:100%;min-height:56px;padding:8px 10px;border:0;border-top:1px solid #f0e7f1;background:transparent;text-align:left;color:#473a4d;text-decoration:none;font:inherit;font-size:13px;cursor:pointer}
+.creamyu-contact-option>span:nth-child(2){flex:1;font-weight:600}
+.creamyu-contact-option>i:last-child{color:#9b8ca1;font-size:12px}
+.creamyu-contact-option-icon{display:grid;place-items:center;width:37px;height:37px;flex:0 0 37px;border-radius:13px;color:#fff;font-size:19px}
+.creamyu-contact-option-icon.line{background:#06c755}
+.creamyu-contact-option-icon.web{background:linear-gradient(145deg,#bd79a5,#8c69c9)}
+.creamyu-contact-option:active{background:#fff2f8}
+.creamyu-contact-launcher{display:flex;align-items:center;justify-content:center;gap:9px;min-width:190px;min-height:49px;padding:0 18px;border:0;border-radius:99px;background:linear-gradient(105deg,#cf7099,#a34ab4);color:#fff;box-shadow:0 8px 24px rgba(170,83,145,.26);font:inherit;font-size:13px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.creamyu-contact-launcher i:first-child{font-size:17px}
+.creamyu-contact-launcher i:last-child{margin-left:4px;font-size:11px;opacity:.9}
+.creamyu-contact-picker{display:flex;flex-direction:column;gap:7px;max-height:270px;overflow:auto;padding:0 13px 10px;overscroll-behavior:contain}
+.creamyu-contact-order{display:flex;align-items:center;gap:9px;padding:10px;border:1px solid #eee4ef;border-radius:13px;background:#fff;color:#5b4d60;cursor:pointer}
+.creamyu-contact-order input{accent-color:#b46b9b}
+.creamyu-contact-order span{display:flex;flex:1;flex-direction:column;min-width:0}
+.creamyu-contact-order strong{font-size:11px}
+.creamyu-contact-order small{overflow:hidden;color:#97899c;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.creamyu-contact-order b{color:#9a6592;font-size:10px;white-space:nowrap}
+.creamyu-contact-picker-actions{display:flex;gap:8px;justify-content:flex-end;padding:10px 13px 13px;border-top:1px solid #f1e8f1;background:#fffafd}
+.creamyu-contact-picker-actions .btn{min-width:92px}
+.creamyu-contact-picker-actions .btn:disabled{opacity:.45;cursor:not-allowed}
+.chat-profile-link{padding:0;border:0;background:transparent;color:#41344a;font:inherit;font-size:14px;font-weight:700;text-align:left;cursor:pointer}
+.chat-profile-link i{margin-left:4px;color:#a78daa;font-size:10px}
+@media(max-width:600px){
+ .creamyu-contact-widget{right:12px;bottom:calc(98px + env(safe-area-inset-bottom,0px));width:min(310px,calc(100vw - 24px))}
+ .creamyu-contact-launcher{min-width:176px;min-height:47px;font-size:12px}
+ .creamyu-contact-panel{border-radius:20px}
+}
 </style>
 </head>
 <body>
