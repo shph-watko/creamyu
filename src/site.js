@@ -645,9 +645,15 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
 .creamyu-contact-option-icon.line{background:#06c755}
 .creamyu-contact-option-icon.web{background:linear-gradient(145deg,#bd79a5,#8c69c9)}
 .creamyu-contact-option:active{background:#fff2f8}
-.creamyu-contact-launcher{display:flex;align-items:center;justify-content:center;gap:9px;min-width:190px;min-height:49px;padding:0 18px;border:0;border-radius:99px;background:linear-gradient(105deg,#cf7099,#a34ab4);color:#fff;box-shadow:0 8px 24px rgba(170,83,145,.26);font:inherit;font-size:13px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.creamyu-contact-widget[hidden]{display:none!important}
+.creamyu-contact-launcher-wrap{position:relative;display:inline-flex;align-items:center;max-width:100%}
+.creamyu-contact-launcher{display:flex;align-items:center;justify-content:center;gap:9px;min-width:190px;min-height:49px;padding:0 20px;border:0;border-radius:99px;background:linear-gradient(105deg,#cf7099,#a34ab4);color:#fff;box-shadow:0 8px 24px rgba(170,83,145,.26);font:inherit;font-size:13px;font-weight:700;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+.creamyu-contact-launcher:active{cursor:grabbing}
 .creamyu-contact-launcher i:first-child{font-size:17px}
 .creamyu-contact-launcher i:last-child{margin-left:4px;font-size:11px;opacity:.9}
+.creamyu-contact-launcher-close{position:absolute;top:-8px;right:-7px;z-index:3;display:grid;place-items:center;width:25px;height:25px;padding:0;border:2px solid #fff;border-radius:50%;background:#fff;color:#a34ab4;box-shadow:0 3px 12px rgba(77,49,91,.24);font-size:12px;line-height:1;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.creamyu-contact-launcher-close:hover{background:#fff2fa;color:#cf579e;transform:scale(1.06)}
+.creamyu-contact-launcher-close:focus-visible{outline:2px solid #a34ab4;outline-offset:3px}
 .creamyu-contact-picker{display:flex;flex-direction:column;gap:7px;max-height:270px;overflow:auto;padding:0 13px 10px;overscroll-behavior:contain}
 .creamyu-contact-order{display:flex;align-items:center;gap:9px;padding:10px;border:1px solid #eee4ef;border-radius:13px;background:#fff;color:#5b4d60;cursor:pointer}
 .creamyu-contact-order input{accent-color:#b46b9b}
@@ -1054,13 +1060,59 @@ function enableCreamyuContactDrag(){
  };
  handle.addEventListener('pointerup',endDrag);handle.addEventListener('pointercancel',endDrag);
 }
+function enableCreamyuContactLauncherDrag(root){
+ const launcher=root?.querySelector('.creamyu-contact-launcher');
+ if(!root||!launcher||launcher.dataset.dragBound==='1')return;
+ launcher.dataset.dragBound='1';
+ let drag=null;
+ launcher.addEventListener('pointerdown',event=>{
+  if(event.pointerType==='mouse'&&event.button!==0)return;
+  const rect=root.getBoundingClientRect();
+  drag={pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,left:rect.left,top:rect.top,moved:false};
+  try{launcher.setPointerCapture(event.pointerId)}catch{}
+ });
+ launcher.addEventListener('pointermove',event=>{
+  if(!drag||drag.pointerId!==event.pointerId)return;
+  const dx=event.clientX-drag.startX,dy=event.clientY-drag.startY;
+  if(!drag.moved&&Math.hypot(dx,dy)<5)return;
+  drag.moved=true;
+  const width=root.offsetWidth,height=root.offsetHeight;
+  const left=Math.max(6,Math.min(window.innerWidth-width-6,drag.left+dx));
+  const top=Math.max(6,Math.min(window.innerHeight-height-6,drag.top+dy));
+  root.style.left=left+'px';root.style.top=top+'px';root.style.right='auto';root.style.bottom='auto';
+ });
+ const finish=event=>{
+  if(!drag||drag.pointerId!==event.pointerId)return;
+  const moved=drag.moved;drag=null;
+  if(!moved)return;
+  launcher.dataset.suppressClick='1';
+  const rect=root.getBoundingClientRect();
+  try{localStorage.setItem('creamyu_contact_position',JSON.stringify({x:Math.round(rect.left),y:Math.round(rect.top)}))}catch{}
+  setTimeout(()=>{delete launcher.dataset.suppressClick},350);
+ };
+ launcher.addEventListener('pointerup',finish);
+ launcher.addEventListener('pointercancel',finish);
+}
+function handleCreamyuContactLauncherClick(event){
+ const launcher=event.currentTarget;
+ if(launcher?.dataset.suppressClick==='1'){
+  delete launcher.dataset.suppressClick;
+  event.preventDefault();event.stopPropagation();return;
+ }
+ toggleCreamyuContactPanel();
+}
+function hideCreamyuContactWidget(event){
+ event.preventDefault();event.stopPropagation();
+ const root=document.getElementById('creamyu-contact-widget');
+ if(root)root.hidden=true;
+}
 function mountCreamyuContactWidget(contactUrl){
  const value=String(contactUrl||'').trim();
  try{const parsed=new URL(value);creamyuContactUrl=['https:','http:'].includes(parsed.protocol)?parsed.href:''}catch{creamyuContactUrl=''}
  if(location.pathname==='/admin'){document.getElementById('creamyu-contact-widget')?.remove();return}
  let root=document.getElementById('creamyu-contact-widget');
  if(!root){
-  document.body.insertAdjacentHTML('beforeend','<div id="creamyu-contact-widget" class="creamyu-contact-widget">'+creamyuContactPanelMarkup()+'<button type="button" class="creamyu-contact-launcher" onclick="toggleCreamyuContactPanel()"><i class="fa-solid fa-headset"></i><span>ติดต่อแอดมิน</span><i class="fa-solid fa-chevron-up"></i></button></div>');
+  document.body.insertAdjacentHTML('beforeend','<div id="creamyu-contact-widget" class="creamyu-contact-widget">'+creamyuContactPanelMarkup()+'<div class="creamyu-contact-launcher-wrap"><button type="button" class="creamyu-contact-launcher" aria-label="ลากเพื่อย้ายตำแหน่ง หรือกดเพื่อเปิดช่องทางติดต่อ" onclick="handleCreamyuContactLauncherClick(event)"><i class="fa-solid fa-headset"></i><span>ติดต่อแอดมิน</span><i class="fa-solid fa-chevron-up"></i></button><button type="button" class="creamyu-contact-launcher-close" aria-label="ปิดปุ่มติดต่อแอดมิน" title="ปิด" onclick="hideCreamyuContactWidget(event)"><i class="fa-solid fa-xmark"></i></button></div></div>');
   root=document.getElementById('creamyu-contact-widget');
   try{
    const saved=JSON.parse(localStorage.getItem('creamyu_contact_position')||'null');
@@ -1077,6 +1129,7 @@ function mountCreamyuContactWidget(contactUrl){
   }
  }
  enableCreamyuContactDrag();
+ enableCreamyuContactLauncherDrag(root);
 }
 function toggleCreamyuContactPanel(){
  const panel=document.getElementById('creamyu-contact-panel');if(panel)panel.hidden=!panel.hidden;
