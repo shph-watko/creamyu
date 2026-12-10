@@ -447,6 +447,44 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
  .backup-progress-status-label{font-size:12px}
 }
 
+
+/* CREAMYU customer support chat */
+.chat-modal{width:min(900px,100%)!important;max-height:92vh!important;padding:20px!important;overflow:hidden!important}
+.chat-shell{display:flex;flex-direction:column;min-height:0;height:min(75vh,720px);background:#fffafd;border:1px solid #f1e5ef;border-radius:20px;overflow:hidden}
+.chat-header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-bottom:1px solid #f0e7f1;background:linear-gradient(110deg,#fff6fa,#f7f2ff)}
+.chat-avatar{width:40px;height:40px;flex:0 0 40px;border-radius:15px;display:grid;place-items:center;background:linear-gradient(145deg,#d99fbd,#a990d9);color:#fff;font-size:17px;box-shadow:0 5px 13px rgba(150,105,165,.17)}
+.chat-header-info{min-width:0;flex:1}.chat-header-info strong{display:block;color:#382d41;font-size:14px}.chat-header-info small{display:block;color:#9a8da0;font-size:10px;overflow-wrap:anywhere}
+.chat-status-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:99px;background:#eaf8ef;color:#57936a;font-size:10px;font-weight:600;white-space:nowrap}.chat-status-pill.closed{background:#f2edf5;color:#887a90}.chat-status-dot{width:6px;height:6px;border-radius:50%;background:#69b783}.chat-status-pill.closed .chat-status-dot{background:#aaa0b1}
+.chat-messages{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:11px;padding:16px 13px;background:radial-gradient(ellipse at 5% 0%,rgba(249,230,241,.35),transparent 35%),#fffafd;overscroll-behavior:contain}
+.chat-system-event{align-self:center;max-width:92%;padding:6px 12px;border-radius:99px;background:#f4eff6;color:#9b8fa2;font-size:10px;text-align:center}
+.chat-message-row{display:flex;flex-direction:column;align-items:flex-start;max-width:86%;gap:3px}.chat-message-row.own{align-self:flex-end;align-items:flex-end}
+.chat-bubble{padding:10px 13px;border-radius:17px 17px 17px 5px;background:#fff;border:1px solid #efe6f0;color:#4c4355;box-shadow:0 4px 13px rgba(100,65,120,.045);font-size:13px;line-height:1.65;overflow-wrap:anywhere;white-space:pre-wrap}
+.chat-message-row.own .chat-bubble{border:1px solid #ead8ee;background:linear-gradient(130deg,#fff0f7,#f4efff);border-radius:17px 17px 5px 17px}
+.chat-message-meta{display:flex;align-items:center;gap:7px;color:#a69aa9;font-size:9px;padding:0 4px}.chat-message-read{color:#ad76a9;font-weight:600}
+.chat-attachment-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px}
+.chat-attachment-image{display:block;max-width:100%;max-height:220px;object-fit:cover;border-radius:12px;border:1px solid #eadfec}
+.chat-attachment-file{display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid #ece2ee;background:rgba(255,255,255,.82);border-radius:12px;color:#7c6888;font-size:11px;overflow-wrap:anywhere}
+.chat-order-card{margin-top:8px;padding:11px 12px;border:1px solid #e9ddee;border-radius:13px;background:rgba(255,255,255,.8);min-width:min(240px,100%)}
+.chat-order-card strong{display:block;color:#55445f;font-size:12px}.chat-order-card small{display:block;color:#95889e;font-size:10px;margin-top:2px}.chat-order-card .chat-order-amount{color:#b27599;font-size:12px;font-weight:700;margin-top:7px}
+.chat-typing-line{min-height:20px;padding:2px 17px;color:#a47da3;font-size:10px;background:#fffafd}
+.chat-typing-dots{display:inline-flex;gap:3px;margin-left:5px;vertical-align:middle}.chat-typing-dots i{width:4px;height:4px;border-radius:50%;background:#b87daa;animation:chatDot 1s infinite ease-in-out}.chat-typing-dots i:nth-child(2){animation-delay:.16s}.chat-typing-dots i:nth-child(3){animation-delay:.32s}
+@keyframes chatDot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-4px);opacity:1}}
+.chat-composer{padding:10px 12px 12px;border-top:1px solid #f0e7f1;background:#fff}
+.chat-composer textarea{display:block;width:100%;min-height:52px;max-height:130px;resize:vertical;padding:10px 12px;border:1px solid #eadfeb;border-radius:14px;outline:0;color:#45394e;background:#fffafd;font:inherit;font-size:13px}
+.chat-composer textarea:focus{border-color:#c899b7;box-shadow:0 0 0 3px rgba(185,119,148,.1)}
+.chat-composer-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap}.chat-composer-actions .btn{font-size:11px}
+.chat-file-input{display:none}.chat-file-label{display:inline-flex;align-items:center;gap:7px;padding:8px 11px;border:1px solid #efe2ee;background:#fff5fb;border-radius:11px;color:#9b6e9c;font-size:11px;font-weight:600;cursor:pointer}
+.chat-order-picker{display:flex;gap:7px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-top:1px solid #f4edf4;background:#fffafd}.chat-order-picker select{min-width:0;flex:1;padding:8px 10px;border:1px solid #ebdfeb;border-radius:10px;background:#fff;color:#6c6075;font-size:11px}
+.chat-empty{margin:auto;padding:30px 18px;text-align:center;color:#a59aa9;font-size:12px}
+.chat-start-wrap{padding:17px;border-top:1px solid #f0e7f1;background:#fff;text-align:center}.chat-start-wrap .btn{width:100%;min-height:52px;border-radius:15px}
+.chat-ended-note{padding:13px;text-align:center;color:#9d91a2;background:#f7f3f8;border-top:1px solid #f0e8f1;font-size:11px}
+.chat-page{padding:24px 0 90px}.chat-page-layout{max-width:920px;margin:0 auto;border:1px solid #f0e7f1;border-radius:22px;background:#fff;overflow:hidden;box-shadow:var(--shadow)}
+.chat-page-history{padding:10px 14px;border-bottom:1px solid #f0e7f1;display:flex;gap:7px;overflow:auto}
+.chat-history-chip{flex:0 0 auto;border:1px solid #eadfeb;background:#fff;border-radius:99px;padding:7px 11px;color:#897a90;font-size:10px}.chat-history-chip.active{border-color:#e8cede;background:#fff1f8;color:#a56f93}
+.chat-page .chat-shell{height:min(70vh,680px);border:0;border-radius:0}.chat-page .chat-header{padding:14px 16px}.chat-page .chat-composer{padding:12px 14px 15px}
+.chat-unread-count{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#b97794;color:#fff;font-size:9px}
+@media(max-width:600px){.chat-modal{width:100%!important;max-height:94vh!important;padding:10px!important;border-radius:20px!important}.chat-shell{height:78vh;border-radius:15px}.chat-header{padding:10px}.chat-messages{padding:12px 9px;gap:9px}.chat-message-row{max-width:91%}.chat-bubble{font-size:12px;padding:9px 11px}.chat-page{padding:14px 0 88px}.chat-page-layout{border-radius:17px}.chat-page .chat-shell{height:72vh}.chat-composer textarea{font-size:12px}}
+
 </style>
 </head>
 <body>
@@ -482,10 +520,10 @@ async function api(path,opt={}){
 }
 function notify(message,title='แจ้งเตือน'){document.getElementById('toast-title').textContent=title;document.getElementById('toast-message').textContent=message;document.getElementById('toast').classList.add('show')}
 function hideToast(){document.getElementById('toast').classList.remove('show')}
-function closeModal(){document.getElementById('modal-root').classList.remove('show')}
+function closeModal(){if(typeof stopAdminChatPolling==='function')stopAdminChatPolling();document.getElementById('modal-root').classList.remove('show')}
 function showModal(html){document.getElementById('modal-content').innerHTML=html;document.getElementById('modal-root').classList.add('show');if(typeof applyAdminPermissionControls==='function')applyAdminPermissionControls()}
-function go(page,params={}){const paths={home:'/',games:'/games',signin:'/signin',signup:'/signup',terms:'/terms',privacy:'/privacy',orders:'/orders',admin:'/admin',account:'/account',wallet:'/wallet',agent:'/agent',announcements:'/announcements',notifications:'/notifications','ban-appeal':'/ban-appeal'};const target=page==='post'?'/post/'+encodeURIComponent(params.id||''):(paths[page]||'/');history.pushState({page,params},'',target);render(page,params);window.scrollTo({top:0,behavior:'smooth'})}
-window.onpopstate=()=>{const p=location.pathname,postMatch=p.match(/^\/post\/([^/]+)\/?$/);render(postMatch?'post':p==='/games'?'games':p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':p==='/ban-appeal'?'ban-appeal':'home')};
+function go(page,params={}){if(page!=='messages'&&typeof stopCustomerChatPolling==='function')stopCustomerChatPolling();const paths={home:'/',games:'/games',signin:'/signin',signup:'/signup',terms:'/terms',privacy:'/privacy',orders:'/orders',admin:'/admin',account:'/account',wallet:'/wallet',agent:'/agent',announcements:'/announcements',notifications:'/notifications',messages:'/messages','ban-appeal':'/ban-appeal'};const target=page==='post'?'/post/'+encodeURIComponent(params.id||''):page==='messages'&&params.threadId?'/messages?thread='+encodeURIComponent(params.threadId):(paths[page]||'/');history.pushState({page,params},'',target);render(page,params);window.scrollTo({top:0,behavior:'smooth'})}
+window.onpopstate=()=>{const p=location.pathname,postMatch=p.match(/^\/post\/([^/]+)\/?$/);if(p!=='/messages'&&typeof stopCustomerChatPolling==='function')stopCustomerChatPolling();render(postMatch?'post':p==='/games'?'games':p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':p==='/messages'?'messages':p==='/ban-appeal'?'ban-appeal':'home',{threadId:new URLSearchParams(location.search).get('thread')||''})};
 const COOKIE_CONSENT_CLIENT_DEFAULTS={
  enabled:true,version:1,title:'เราใช้คุกกี้ (Cookies)',
  description:'เพื่อประสบการณ์การใช้งานที่ดีขึ้น เช่น จดจำการเข้าสู่ระบบ วิเคราะห์การใช้งาน และปรับเนื้อหาให้เหมาะกับคุณ',
@@ -650,7 +688,7 @@ async function init(){
  const p=location.pathname;
  const isHome=p==='/'||p==='';
  const postMatch=p.match(/^\/post\/([^/]+)\/?$/);
- const page=postMatch?'post':p==='/games'?'games':p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':p==='/ban-appeal'?'ban-appeal':'home';
+ const page=postMatch?'post':p==='/games'?'games':p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':p==='/messages'?'messages':p==='/ban-appeal'?'ban-appeal':'home';
 
  // Render the public homepage immediately; API requests must never hold the entire page hostage.
  updateNav();
@@ -688,7 +726,7 @@ async function init(){
    else grid.innerHTML='<div class="empty" style="grid-column:1/-1"><i class="fa-solid fa-triangle-exclamation"></i><div>ไม่สามารถโหลดรายการเกมได้</div><button class="btn btn-soft" style="margin-top:10px" onclick="retryHomeGames()"><i class="fa-solid fa-rotate-right"></i> ลองอีกครั้ง</button></div>';
   }
  }else{
-  render(page);
+  render(page,{threadId:new URLSearchParams(location.search).get('thread')||''});
  }
 
  setupPwaNotifications();
@@ -1445,7 +1483,7 @@ async function bootstrapAdmin(e){e.preventDefault();const f=new FormData(e.targe
 let adminAccess={is_owner:false,permissions:[]},adminManagementData={admins:[],invites:[]},lastAdminInvite=null;
 const ADMIN_PERMISSION_GROUPS=[
  {title:'ภาพรวมร้านค้า',items:[['dashboard.view','ดูภาพรวมยอดขายและสถานะร้าน']]},
- {title:'คำสั่งซื้อ',items:[['orders.view','ดูรายการคำสั่งซื้อ'],['orders.view_sensitive','ดูสลิปและข้อมูลผู้เล่นที่ละเอียดอ่อน'],['orders.review_payment','อนุมัติหรือปฏิเสธการชำระเงิน'],['orders.fulfill','บันทึกผลการเติมเกมด้วยตนเอง'],['orders.fulfill_24term','ส่งเติมและตรวจสอบสถานะ 24Term'],['orders.delete','ลบคำสั่งซื้อที่ยังไม่ดำเนินการ'],['orders.refund','คืนเครดิตให้ลูกค้า'],['orders.refunds.view','ดูคำขอยกเลิกและคืนเงิน'],['orders.refunds.review','อนุมัติ ปฏิเสธ และยืนยันการคืนเงิน'],['orders.sync_24term','ตรวจสอบสถานะออเดอร์ 24Term ทั้งหมด']]},
+ {title:'คำสั่งซื้อ',items:[['orders.view','ดูรายการคำสั่งซื้อ'],['orders.view_sensitive','ดูสลิปและข้อมูลผู้เล่นที่ละเอียดอ่อน'],['orders.chat.view','ดูและติดต่อสนทนากับลูกค้า'],['orders.chat.send','เริ่มและส่งข้อความแชท'],['orders.chat.end','จบการสนทนา'],['orders.review_payment','อนุมัติหรือปฏิเสธการชำระเงิน'],['orders.fulfill','บันทึกผลการเติมเกมด้วยตนเอง'],['orders.fulfill_24term','ส่งเติมและตรวจสอบสถานะ 24Term'],['orders.delete','ลบคำสั่งซื้อที่ยังไม่ดำเนินการ'],['orders.refund','คืนเครดิตให้ลูกค้า'],['orders.refunds.view','ดูคำขอยกเลิกและคืนเงิน'],['orders.refunds.review','อนุมัติ ปฏิเสธ และยืนยันการคืนเงิน'],['orders.sync_24term','ตรวจสอบสถานะออเดอร์ 24Term ทั้งหมด']]},
  {title:'จัดการเกม',items:[['games.view','ดูรายการเกม'],['games.create','เพิ่มเกมใหม่'],['games.edit','แก้ไขข้อมูลเกม'],['games.delete','ลบเกม'],['games.packages.view','ดูแพ็กเกจ'],['games.packages.manage','เพิ่ม แก้ไข ลบ และจัดเรียงแพ็กเกจ'],['games.fields.view','ดูฟิลด์ข้อมูลผู้เล่น'],['games.fields.manage','เพิ่ม แก้ไข และลบฟิลด์ผู้เล่น'],['games.import_24term','ดึงข้อมูลเกมและแพ็กเกจจาก 24Term']]},
  {title:'เอกสารและตั้งค่าร้านค้า',items:[['pages.view','ดูเงื่อนไขและนโยบาย'],['pages.edit','แก้ไขเงื่อนไขและนโยบาย'],['settings.view','ดูการตั้งค่าร้านค้า'],['settings.edit','แก้ไขการตั้งค่าร้านค้าและช่องทางชำระเงิน'],['settings.brand','เปลี่ยนโลโก้และไอคอนแอป'],['website.settings.view','ดูเมนูตั้งค่าเว็บไซต์'],['website.settings.edit','แก้ไขโลโก้ ภาพหน้าแรก และสีปุ่ม']]},
  {title:'สมาชิกและคำร้อง',items:[['members.view','ดูข้อมูลสมาชิก'],['members.restrict','ระงับ แบน หรือคืนสิทธิ์บัญชีสมาชิก'],['members.credit','เพิ่มหรือลดเครดิตสมาชิก'],['appeals.view','ดูคำร้องโต้แย้งปลดแบน'],['appeals.review','พิจารณาและจัดการคำร้องโต้แย้ง']]},
@@ -1640,7 +1678,7 @@ function previewImageUpload(inputId,previewId){const input=document.getElementBy
 async function uploadImageFile(file){if(!(file instanceof File)||!file.size)throw new Error('กรุณาเลือกรูปภาพ');const form=new FormData();form.append('file',file);return api('/api/admin/uploads/images',{method:'POST',body:form})}
 function goToGames(){go('games')}
 function menuGo(page){closeModal();go(page)}
-function showMoreMenu(){const links=[['announcements','fa-bullhorn','ประกาศ'],['notifications','fa-bell','การแจ้งเตือน'],['wallet','fa-wallet','กระเป๋าเครดิต'],['orders','fa-receipt','ประวัติออเดอร์'],['account','fa-user','บัญชีของฉัน'],['agent','fa-store','สมัครตัวแทน']];if(state.user&&state.user.role==='admin')links.push(['admin','fa-screwdriver-wrench','จัดการร้าน']);const rows=links.map(x=>'<button class="btn btn-outline" style="width:100%;justify-content:flex-start;margin:4px 0" onclick="menuGo(\''+x[0]+'\')"><i class="fa-solid '+x[1]+'" style="width:22px"></i>'+x[2]+'</button>').join('');showModal('<h2>เมนูเพิ่มเติม</h2><p class="modal-desc">เลือกส่วนที่ต้องการเข้าใช้งาน</p>'+rows+'<button class="btn btn-soft" style="width:100%;margin-top:7px" onclick="installCREAMYU()"><i class="fa-solid fa-download"></i> ติดตั้ง CREAMYU บนมือถือ</button>'+(state.user?'<button class="btn btn-danger" style="width:100%;margin-top:8px" onclick="closeModal();logout()"><i class="fa-solid fa-right-from-bracket"></i> ออกจากระบบ</button>':'<button class="btn btn-primary" style="width:100%;margin-top:8px" onclick="menuGo(\'signin\')">เข้าสู่ระบบ</button>'))}
+function showMoreMenu(){const links=[['announcements','fa-bullhorn','ประกาศ'],['notifications','fa-bell','การแจ้งเตือน'],['wallet','fa-wallet','กระเป๋าเครดิต'],['orders','fa-receipt','ประวัติออเดอร์'],['account','fa-user','บัญชีของฉัน'],['messages','fa-comments','ข้อความกับร้านค้า'],['agent','fa-store','สมัครตัวแทน']];if(state.user&&state.user.role==='admin')links.push(['admin','fa-screwdriver-wrench','จัดการร้าน']);const rows=links.map(x=>'<button class="btn btn-outline" style="width:100%;justify-content:flex-start;margin:4px 0" onclick="menuGo(\''+x[0]+'\')"><i class="fa-solid '+x[1]+'" style="width:22px"></i>'+x[2]+'</button>').join('');showModal('<h2>เมนูเพิ่มเติม</h2><p class="modal-desc">เลือกส่วนที่ต้องการเข้าใช้งาน</p>'+rows+'<button class="btn btn-soft" style="width:100%;margin-top:7px" onclick="installCREAMYU()"><i class="fa-solid fa-download"></i> ติดตั้ง CREAMYU บนมือถือ</button>'+(state.user?'<button class="btn btn-danger" style="width:100%;margin-top:8px" onclick="closeModal();logout()"><i class="fa-solid fa-right-from-bracket"></i> ออกจากระบบ</button>':'<button class="btn btn-primary" style="width:100%;margin-top:8px" onclick="menuGo(\'signin\')">เข้าสู่ระบบ</button>'))}
 async function announcementsPage(){app.innerHTML='<div class="page-shell"><div class="wrap"><div class="content-card"><div class="section-head"><div><div class="section-kicker">CREAMYU</div><h2>ประกาศ</h2><p class="section-sub">ข่าวสารและรายละเอียดจากร้านค้า</p></div></div><div id="public-announcements"><div class="empty">กำลังโหลดประกาศ...</div></div></div></div></div>';try{const d=await api('/api/announcements');const box=document.getElementById('public-announcements');if(!box)return;box.innerHTML=d.announcements.length?d.announcements.map(x=>'<button class="announce-list-item" style="display:block;width:100%;text-align:left" onclick="openAnnouncement(\''+esc(x.id)+'\')"><strong>'+esc(x.title)+'</strong><div class="help" style="margin-top:5px">'+esc(x.updated_at||x.created_at||'')+'</div><span class="text-link" style="display:inline-block;margin-top:7px">อ่านประกาศ <i class="fa-solid fa-arrow-right"></i></span></button>').join(''):'<div class="empty">ยังไม่มีประกาศในขณะนี้</div>'}catch(e){document.getElementById('public-announcements').textContent='ไม่สามารถโหลดประกาศได้'}}
 async function openAnnouncement(id){
  try{
@@ -1806,10 +1844,16 @@ async function openPlayerData(id){
   const playerNote=d.player_note?'<div class="field"><label>หมายเหตุจากลูกค้า</label><div class="notice-box" style="display:flex;align-items:flex-start;gap:8px;justify-content:space-between"><strong style="font-weight:700;word-break:break-word">'+esc(d.player_note)+'</strong>'+copyButton(d.player_note,'หมายเหตุ')+'</div></div>':'';
   const rows=Object.entries(d.player_data||{});
   const fields=rows.map(([key,value])=>{
-   const label=(d.field_labels&&d.field_labels[key])||key;
-   const body=Array.isArray(value)
-    ?(value.length?'<div style="display:grid;gap:7px">'+value.map((file,index)=>'<a class="btn btn-soft" style="justify-content:flex-start;word-break:break-word;font-weight:700" href="/api/player-uploads/'+encodeURIComponent(file.id)+'" target="_blank" rel="noopener"><i class="fa-solid '+(String(file.type||'').startsWith('image/')?'fa-image':'fa-file-arrow-down')+'"></i> <strong>'+esc(file.name||('ไฟล์แนบ '+(index+1)))+'</strong></a>').join('')+'</div>':'<strong class="help">ไม่มีไฟล์แนบ</strong>')
-    :'<div class="notice-box" style="display:flex;align-items:flex-start;gap:8px;justify-content:space-between;word-break:break-all"><strong style="font-weight:700;overflow-wrap:anywhere">'+esc(value===null||value===undefined?'—':String(value))+'</strong>'+(value!==null&&value!==undefined&&String(value)!==''?copyButton(String(value),label):'')+'</div>';
+   const label=(d.field_labels&&d.field_labels[key])||key,fieldType=(d.field_types&&d.field_types[key])||'text';
+   let body='';
+   if(Array.isArray(value)){
+    body=value.length?'<div style="display:grid;gap:7px">'+value.map((file,index)=>'<a class="btn btn-soft" style="justify-content:flex-start;word-break:break-word;font-weight:700" href="/api/player-uploads/'+encodeURIComponent(file.id)+'" target="_blank" rel="noopener"><i class="fa-solid '+(String(file.type||'').startsWith('image/')?'fa-image':'fa-file-arrow-down')+'"></i> <strong>'+esc(file.name||('ไฟล์แนบ '+(index+1)))+'</strong></a>').join('')+'</div>':'<strong class="help">ไม่มีไฟล์แนบ</strong>';
+   }else if(fieldType==='password'){
+    const inputId='player-secret-'+key.replace(/[^a-z0-9_-]/gi,'-'),secret=String(value??'');
+    body='<div style="display:flex;align-items:center;gap:7px"><input id="'+esc(inputId)+'" type="password" readonly value="'+esc(secret)+'" style="flex:1;min-width:0;padding:11px 12px;border:1px solid #eee2ed;border-radius:12px;background:#fffafd;color:#45394e"><button class="btn btn-soft btn-small" type="button" title="แสดง / ซ่อนรหัสผ่าน" onclick="toggleEye(&quot;'+esc(inputId)+'&quot;,this)"><i class="fa-regular fa-eye"></i></button>'+copyButton(secret,label)+'</div><span class="help">ข้อมูลนี้ถูกจัดเก็บแบบเข้ารหัสและจำกัดการเข้าถึงสำหรับแอดมินที่มีสิทธิ์</span>';
+   }else{
+    body='<div class="notice-box" style="display:flex;align-items:flex-start;gap:8px;justify-content:space-between;word-break:break-all"><strong style="font-weight:700;overflow-wrap:anywhere">'+esc(value===null||value===undefined?'—':String(value))+'</strong>'+(value!==null&&value!==undefined&&String(value)!==''?copyButton(String(value),label):'')+'</div>';
+   }
    return '<div class="field"><label><strong>'+esc(label)+'</strong></label>'+body+'</div>';
   }).join('');
   showModal('<h2>ข้อมูลสำหรับเติมเกม</h2><p class="modal-desc">'+esc(d.order_no)+'</p>'+(playerId||playerNote||fields||'<div class="empty">ออเดอร์นี้ไม่มีข้อมูลเพิ่มเติม</div>'));
@@ -1873,7 +1917,7 @@ async function saveMemberCredit(id){const amount=Number(document.getElementById(
 function adminOrderActions(o){
 let h='';
 const canDelete=['unpaid','pending_review','rejected'].includes(o.payment_status)&&o.fulfillment_status==='not_started'&&!o.provider_order_id;
-if(canDelete)h+='<button class="btn btn-danger btn-small" data-admin-permission="orders.delete" onclick="confirmDeleteOrder(&quot;'+esc(o.id)+'&quot;,&quot;'+esc(o.order_no)+'&quot;)"><i class="fa-solid fa-trash"></i> ลบ</button>';
+if(canDelete)h+='<button class="btn btn-danger btn-small" data-admin-permission="orders.delete" onclick="confirmDeleteOrder(&quot;'+esc(o.id)+'&quot;,&quot;'+esc(o.order_no)+'&quot;)"><i class="fa-solid fa-trash"></i> ลบ</button>';\nif(canAdmin('orders.chat.view'))h+='<button class="btn btn-soft btn-small" onclick="openAdminOrderChat(&quot;'+esc(o.id)+'&quot;)"><i class="fa-regular fa-comments"></i> ติดต่อ</button>';
 if(o.player_data_enc) h+='<button class="btn btn-outline btn-small" data-admin-permission="orders.view_sensitive" onclick="openPlayerData(&quot;'+esc(o.id)+'&quot;)">ข้อมูลผู้เล่น</button>';
 if(o.payment_status==='pending_review') h+='<button class="btn btn-soft btn-small" data-admin-permission="orders.view_sensitive" onclick="reviewSlip(&quot;'+esc(o.id)+'&quot;)">ดูสลิป</button><button class="btn btn-primary btn-small" data-admin-permission="orders.review_payment" onclick="reviewPayment(&quot;'+esc(o.id)+'&quot;,&quot;approve&quot;)">อนุมัติ</button><button class="btn btn-danger btn-small" data-admin-permission="orders.review_payment" onclick="reviewPayment(&quot;'+esc(o.id)+'&quot;,&quot;reject&quot;)">ปฏิเสธ</button>';
 if(o.payment_status==='unpaid') h+='<span class="status pending">รอลูกค้าแนบสลิป</span>';
@@ -2142,9 +2186,14 @@ async function deleteAdminBackup(id){
  catch(error){notify(error.message)}
 }
 
+let legacyPlayerDataSecureChecked=false;
 async function loadAdminOrders(){
  const box=document.getElementById('admin-orders-table'); if(!box)return;
  try {
+  if(adminAccess.is_owner&&!legacyPlayerDataSecureChecked){
+   try{const secured=await api('/api/admin/player-data/secure-legacy',{method:'POST',body:'{}'});legacyPlayerDataSecureChecked=true;if(secured.secured>0)notify('เข้ารหัสข้อมูลผู้เล่นเดิมแล้ว '+secured.secured+' รายการ','อัปเดตความปลอดภัยสำเร็จ');}
+   catch(error){notify('ไม่สามารถเข้ารหัสข้อมูลผู้เล่นเก่าได้: '+error.message,'โปรดตรวจสอบการตั้งค่าความปลอดภัย');}
+  }
   const d=await api('/api/admin/orders');
   box.innerHTML=d.orders.length?'<div class="table-wrap"><table class="data-table"><thead><tr><th>เลขออเดอร์</th><th>ลูกค้า</th><th>รายการ</th><th>ยอด</th><th>ชำระเงิน</th><th>สถานะ</th><th>จัดการ</th></tr></thead><tbody>'+
    d.orders.map(o=>'<tr><td><strong>'+esc(o.order_no)+'</strong></td><td><strong>'+esc(o.username)+'</strong><div class="help" style="margin-top:5px">'+esc(adminThaiDate(o.created_at))+'</div></td><td><strong>'+esc(o.game_name_snapshot)+'</strong><br><strong>'+esc(o.package_name_snapshot)+'</strong><br><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong>UID: '+esc(o.player_id||"—")+'</strong>'+(o.player_id?'<button type="button" class="btn btn-soft btn-small" style="padding:4px 7px" title="คัดลอก UID" aria-label="คัดลอก UID" data-copy-value="'+esc(o.player_id)+'" data-copy-label="UID" onclick="copyPaymentValue(this.dataset.copyValue,this.dataset.copyLabel)"><i class="fa-regular fa-copy"></i></button>':'')+'</div></td><td><strong>'+money(o.total_satang)+'</strong></td><td><span class="status '+(o.payment_status==='approved'?'ok':o.payment_status==='rejected'?'bad':'pending')+'">'+esc(statusText(o.payment_status))+'</span></td><td>'+esc(statusText(o.order_status))+'</td><td><div style="display:flex;gap:5px;flex-wrap:wrap">'+adminOrderActions(o)+'</div></td></tr>').join('')+
@@ -3116,7 +3165,7 @@ async function savePostEditor(){
  }catch(error){notify(error.message||"บันทึกโพสต์ไม่สำเร็จ");if(button){button.disabled=false;button.textContent="ลองบันทึกอีกครั้ง"}}
 }
 
-async function render(page,params={}){updateNav();const invite=location.pathname.match(/^\/admin\/invite\/([A-Za-z0-9_-]{43})\/?$/);if(invite){signUp(invite[1]);showAccountRestriction();return}if(page==='notifications')notificationsPage();else if(page==='home')home();else if(page==='games')gamesPage();else if(page==='signin')signIn();else if(page==='signup')signUp();else if(page==='terms'||page==='privacy')legal(page);else if(page==='orders')orders();else if(page==='account')account();else if(page==='wallet')walletPage();else if(page==='agent')agentPage();else if(page==='admin')admin();else if(page==='announcements')announcementsPage();else if(page==='ban-appeal')banAppealPage();else if(page==='post'){const match=location.pathname.match(/^\/post\/([^/]+)\/?$/);showPostPage(params.id|| (match?decodeURIComponent(match[1]):''))}else home();showAccountRestriction()}
+async function render(page,params={}){updateNav();const invite=location.pathname.match(/^\/admin\/invite\/([A-Za-z0-9_-]{43})\/?$/);if(invite){signUp(invite[1]);showAccountRestriction();return}if(page==='notifications')notificationsPage();else if(page==='home')home();else if(page==='games')gamesPage();else if(page==='signin')signIn();else if(page==='signup')signUp();else if(page==='terms'||page==='privacy')legal(page);else if(page==='orders')orders();else if(page==='account')account();else if(page==='wallet')walletPage();else if(page==='agent')agentPage();else if(page==='admin')admin();else if(page==='announcements')announcementsPage();else if(page==='messages')messagesPage(params);else if(page==='ban-appeal')banAppealPage();else if(page==='post'){const match=location.pathname.match(/^\/post\/([^/]+)\/?$/);showPostPage(params.id|| (match?decodeURIComponent(match[1]):''))}else home();showAccountRestriction()}
 
 
 let facebookSdkPromise=null;
