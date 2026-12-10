@@ -1297,6 +1297,141 @@ async function backupCopyAsset(bucket,sourceKey,targetKey){
 
 const NOTIFICATION_BADGE_PNG_BASE64 = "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";
 const SW_SOURCE = "const CACHE_NAME=\"creamyu-shell-v6\";\nself.addEventListener(\"install\",event=>{self.skipWaiting();event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll([\"/\",\"/manifest.webmanifest\",\"/app-icons/creamyu-192.jpg?v=4\",\"/app-icons/creamyu-notification-badge.png?v=1\"]).catch(()=>{})));});\nself.addEventListener(\"activate\",event=>{event.waitUntil((async()=>{const keys=await caches.keys();await Promise.all(keys.filter(key=>key!==CACHE_NAME).map(key=>caches.delete(key)));await self.clients.claim();})());});\nself.addEventListener(\"fetch\",event=>{if(event.request.method!==\"GET\"||event.request.mode!==\"navigate\")return;event.respondWith(fetch(event.request).catch(async()=>await caches.match(\"/\")||Response.error()));});\nself.addEventListener(\"push\",event=>{let data={};try{data=event.data?event.data.json():{};}catch(error){data={body:event.data?event.data.text():\"\"};}const options={body:data.body||\"มีการแจ้งเตือนใหม่จาก CREAMYU\",icon:data.icon||\"/app-icons/creamyu-192.jpg?v=4\",badge:data.badge||\"/app-icons/creamyu-notification-badge.png?v=1\",image:data.image||undefined,tag:data.tag||\"creamyu-notification\",data:data.data||{url:\"/\"},renotify:false};event.waitUntil(self.registration.showNotification(data.title||\"CREAMYU\",options));});\nself.addEventListener(\"notificationclick\",event=>{event.notification.close();const path=event.notification.data&&event.notification.data.url||\"/\",target=new URL(path,self.location.origin).href;event.waitUntil(self.clients.matchAll({type:\"window\",includeUncontrolled:true}).then(clients=>{for(const client of clients){if(client.url.startsWith(self.location.origin)){client.navigate(target);return client.focus();}}return self.clients.openWindow(target);}));});";
+
+function chatSafeFileName(value){
+ const raw=String(value||"attachment").split("/").pop().split("\\").pop();
+ return raw.replaceAll("\r","_").replaceAll("\n","_").replaceAll("\0","_").replaceAll('"',"_").slice(0,160)||"attachment";
+}
+function chatFileMime(file,bytes){
+ const name=chatSafeFileName(file?.name),dot=name.lastIndexOf("."),ext=dot>=0?name.slice(dot+1).toLowerCase():"";
+ const imageMime=slipMime(bytes);
+ if(ext==="png"&&imageMime==="image/png")return "image/png";
+ if((ext==="jpg"||ext==="jpeg")&&imageMime==="image/jpeg")return "image/jpeg";
+ if(ext==="webp"&&imageMime==="image/webp")return "image/webp";
+ if(ext==="gif"&&bytes.length>=6&&["GIF87a","GIF89a"].includes(String.fromCharCode(...bytes.slice(0,6))))return "image/gif";
+ if(ext==="pdf"&&String.fromCharCode(...bytes.slice(0,5))==="%PDF-")return "application/pdf";
+ const zip=bytes.length>=4&&bytes[0]===0x50&&bytes[1]===0x4b&&[0x03,0x05,0x07].includes(bytes[2])&&[0x04,0x06,0x08].includes(bytes[3]);
+ if(zip&&ext==="docx")return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+ if(zip&&ext==="xlsx")return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+ if(zip&&ext==="pptx")return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+ if(zip&&ext==="zip")return "application/zip";
+ const ole=bytes.length>=8&&bytes[0]===0xD0&&bytes[1]===0xCF&&bytes[2]===0x11&&bytes[3]===0xE0;
+ if(ole&&ext==="doc")return "application/msword";
+ if(ole&&ext==="xls")return "application/vnd.ms-excel";
+ if(ole&&ext==="ppt")return "application/vnd.ms-powerpoint";
+ if((ext==="txt"||ext==="csv")&&!bytes.includes(0)){
+  if(ext==="csv")return "text/csv";
+  return "text/plain";
+ }
+ return null;
+}
+async function chatThreadPayload(env,threadId,viewerType){
+ const thread=await env.DB.prepare("SELECT t.*,u.username,u.email FROM chat_threads t JOIN users u ON u.id=t.user_id WHERE t.id=?").bind(threadId).first();
+ if(!thread)throw new HttpError("ไม่พบการสนทนานี้",404);
+ const rows=await env.DB.prepare("SELECT m.*,u.username AS sender_name,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.total_satang,o.order_status,o.payment_status FROM chat_messages m LEFT JOIN users u ON u.id=m.sender_id LEFT JOIN orders o ON o.id=m.order_id WHERE m.thread_id=? ORDER BY m.created_at DESC LIMIT 100").bind(threadId).all();
+ const messages=(rows.results||[]).reverse();
+ const ids=messages.map(x=>x.id);
+ let attachments=[];
+ if(ids.length){
+  const marks=ids.map(()=>"?").join(",");
+  const files=await env.DB.prepare("SELECT id,message_id,file_name,mime_type,file_size,created_at FROM chat_attachments WHERE message_id IN ("+marks+") ORDER BY created_at,id").bind(...ids).all();
+  attachments=files.results||[];
+ }
+ const byMessage={};
+ for(const file of attachments)(byMessage[file.message_id]||(byMessage[file.message_id]=[])).push({
+  id:file.id,name:file.file_name,type:file.mime_type,size:Number(file.file_size||0),
+  url:"/api/chat/attachments/"+encodeURIComponent(file.id)
+ });
+ const typingRows=await env.DB.prepare("SELECT actor_type FROM chat_typing WHERE thread_id=? AND updated_at>=datetime('now','-8 seconds')").bind(threadId).all();
+ const typing={admin:false,customer:false};
+ for(const item of typingRows.results||[])if(item.actor_type!==viewerType)typing[item.actor_type]=true;
+ const unread=await env.DB.prepare("SELECT COUNT(*) AS total FROM chat_messages WHERE thread_id=? AND sender_type<>? AND sender_type<>'system' AND read_at IS NULL").bind(threadId,viewerType).first();
+ return {
+  thread:{
+   id:thread.id,user_id:thread.user_id,username:thread.username,email:thread.email||"",
+   status:thread.status,started_from_order_id:thread.started_from_order_id,
+   started_at:thread.started_at,ended_at:thread.ended_at,last_message_at:thread.last_message_at
+  },
+  messages:messages.map(message=>({...message,attachments:byMessage[message.id]||[]})),
+  typing,unread_count:Number(unread?.total||0)
+ };
+}
+async function chatSendMessage(env,thread,actorType,actorId,request,ctx){
+ if(thread.status!=="active")throw new HttpError("การสนทนานี้จบแล้ว ไม่สามารถส่งข้อความเพิ่มเติมได้",409);
+ const isForm=(request.headers.get("content-type")||"").toLowerCase().includes("multipart/form-data");
+ const data=isForm?await request.formData():await readJson(request);
+ const content=String(data.get?data.get("message")||"":data.message||"").trim().slice(0,3000);
+ const requestedOrderId=String(data.get?data.get("order_id")||"":data.order_id||"").trim();
+ const files=isForm?data.getAll("files").filter(file=>file instanceof File&&file.size>0):[];
+ if(files.length>5)throw new HttpError("แนบไฟล์ได้สูงสุด 5 ไฟล์ต่อข้อความ");
+ let totalBytes=0;
+ const prepared=[];
+ for(const file of files){
+  totalBytes+=Number(file.size||0);
+  if(file.size>10*1024*1024||totalBytes>25*1024*1024)throw new HttpError("ไฟล์แต่ละไฟล์ต้องไม่เกิน 10 MB และรวมกันไม่เกิน 25 MB");
+  const bytes=new Uint8Array(await file.arrayBuffer()),mime=chatFileMime(file,bytes);
+  if(!mime)throw new HttpError("ชนิดไฟล์ไม่รองรับ กรุณาใช้รูปภาพ, PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT หรือ CSV");
+  prepared.push({file,bytes,mime,name:chatSafeFileName(file.name)});
+ }
+ let order=null;
+ if(requestedOrderId){
+  if(actorType!=="admin")throw new HttpError("ไม่สามารถแนบคำสั่งซื้อจากบัญชีลูกค้าได้",403);
+  order=await env.DB.prepare("SELECT id,order_no,game_name_snapshot,package_name_snapshot,total_satang,order_status FROM orders WHERE id=? AND user_id=?").bind(requestedOrderId,thread.user_id).first();
+  if(!order)throw new HttpError("ไม่พบคำสั่งซื้อของลูกค้าท่านนี้",404);
+ }
+ if(!content&&!prepared.length&&!order)throw new HttpError("กรุณาพิมพ์ข้อความ แนบไฟล์ หรือเลือกคำสั่งซื้อก่อนส่ง");
+ const messageId=randomId(),messageType=order?"order":"text";
+ const messageContent=content|| (order?"แนบรายละเอียดคำสั่งซื้อ "+order.order_no:"");
+ await env.DB.prepare("INSERT INTO chat_messages(id,thread_id,sender_type,sender_id,message_type,content,order_id) VALUES(?,?,?,?,?,?,?)")
+  .bind(messageId,thread.id,actorType,actorId,messageType,messageContent,order?.id||null).run();
+ const savedObjects=[];
+ try{
+  for(const item of prepared){
+   const id=randomId(),key="chat-attachments/"+thread.id+"/"+id;
+   await env.ASSETS.put(key,item.bytes,{
+    httpMetadata:{contentType:item.mime,cacheControl:"private, no-store"},
+    customMetadata:{thread_id:thread.id,message_id:messageId,uploaded_by:actorId,original_name:item.name,mime_type:item.mime,file_size:String(item.bytes.length)}
+   });
+   savedObjects.push(key);
+   await env.DB.prepare("INSERT INTO chat_attachments(id,message_id,object_key,file_name,mime_type,file_size) VALUES(?,?,?,?,?,?)")
+    .bind(id,messageId,key,item.name,item.mime,item.bytes.length).run();
+  }
+ }catch(error){
+  for(const key of savedObjects){try{await env.ASSETS.delete(key)}catch{}}
+  await env.DB.prepare("DELETE FROM chat_messages WHERE id=?").bind(messageId).run();
+  throw new HttpError("บันทึกไฟล์แนบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",500);
+ }
+ await env.DB.batch([
+  env.DB.prepare("UPDATE chat_threads SET last_message_at=datetime('now'),updated_at=datetime('now') WHERE id=?").bind(thread.id),
+  env.DB.prepare("DELETE FROM chat_typing WHERE thread_id=? AND actor_type=?").bind(thread.id,actorType)
+ ]);
+ if(actorType==="admin"){
+  const shortMessage=content|| (prepared.length?"ส่งไฟล์แนบให้คุณ":order?"ส่งรายละเอียดคำสั่งซื้อ "+order.order_no:"มีข้อความใหม่จากร้านค้า");
+  await createUserNotification(env,thread.user_id,{
+   title:"ข้อความใหม่จาก CREAMYU",
+   message:shortMessage,
+   link_url:"/messages?thread="+encodeURIComponent(thread.id),
+   category:"chat"
+  },ctx,{push:true,email:true});
+ }
+ return {success:true,message_id:messageId};
+}
+async function chatMediaResponse(env,attachmentId,threadId){
+ const row=await env.DB.prepare("SELECT object_key,file_name,mime_type,file_size FROM chat_attachments WHERE id=? AND message_id IN (SELECT id FROM chat_messages WHERE thread_id=?)").bind(attachmentId,threadId).first();
+ if(!row)throw new HttpError("ไม่พบไฟล์แนบ",404);
+ const object=await env.ASSETS.get(row.object_key);
+ if(!object)throw new HttpError("ไม่พบไฟล์แนบ",404);
+ const name=chatSafeFileName(row.file_name),encoded=encodeURIComponent(name),inline=String(row.mime_type||"").startsWith("image/");
+ const headers=new Headers({
+  "content-type":row.mime_type||"application/octet-stream",
+  "content-disposition":(inline?"inline":"attachment")+"; filename=\"attachment\"; filename*=UTF-8''"+encoded,
+  "cache-control":"private, no-store",
+  "x-content-type-options":"nosniff",
+  "cross-origin-resource-policy":"same-origin"
+ });
+ return new Response(object.body,{headers});
+}
+
 async function api(request, env, ctx) {
   checkOrigin(request);
   const url = new URL(request.url), path = url.pathname, method = request.method;
