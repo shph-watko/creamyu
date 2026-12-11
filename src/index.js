@@ -742,6 +742,7 @@ async function submit24TermOrder(env, orderId, ctx) {
     const done=status==="success"||status==="completed",failed=status==="canceled"||status==="cancelled"||status==="failed";
     await env.DB.prepare("UPDATE orders SET provider_order_id=?,fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note='ตรวจพบเลขอ้างอิงเดิมจาก 24Term',updated_at=datetime('now') WHERE id=?")
       .bind(providerId?String(providerId):null,done?"completed":failed?"failed":"processing",done?"completed":failed?"failed":"processing",done?"completed":"",orderId).run();
+    if(done)await notifyOrderReviewReady(env,orderId,ctx);
     const refund=failed?await issueRefund(env,orderId,ctx):null;
     return {submitted:!failed,duplicate_reference:true,provider_order_id:providerId,refund:!!refund?.refunded};
   }
@@ -3318,7 +3319,7 @@ if(path==="/api/admin/management"&&method==="GET"){
       if(b.status==="failed") refund=await issueRefund(env,oid,ctx);
       await audit(env,admin.id,"fulfillment."+b.status,"order",oid,{refund:!!refund?.refunded});
       const updatedOrder=await env.DB.prepare("SELECT user_id,order_no,game_name_snapshot FROM orders WHERE id=?").bind(oid).first();
-      if(updatedOrder)await createUserNotification(env,updatedOrder.user_id,{title:b.status==="completed"?"เติมเกมสำเร็จแล้ว":b.status==="failed"?"การเติมเกมไม่สำเร็จ":"กำลังดำเนินการเติมเกม",message:"คำสั่งซื้อ "+updatedOrder.order_no+" · "+updatedOrder.game_name_snapshot+(b.status==="completed"?" ดำเนินการสำเร็จแล้ว":b.status==="failed"?" ไม่สามารถดำเนินการได้"+(refund?.refunded?" และระบบคืนเครดิตแล้ว":""):" อยู่ระหว่างดำเนินการ"),link_url:"/orders",category:"fulfillment"},ctx,{push:true,email:true});
+      if(updatedOrder&&b.status==="completed")await notifyOrderReviewReady(env,oid,ctx);else if(updatedOrder)await createUserNotification(env,updatedOrder.user_id,{title:b.status==="failed"?"การเติมเกมไม่สำเร็จ":"กำลังดำเนินการเติมเกม",message:"คำสั่งซื้อ "+updatedOrder.order_no+" · "+updatedOrder.game_name_snapshot+(b.status==="failed"?" ไม่สามารถดำเนินการได้"+(refund?.refunded?" และระบบคืนเครดิตแล้ว":""):" อยู่ระหว่างดำเนินการ"),link_url:"/orders",category:"fulfillment"},ctx,{push:true,email:true});
       return json({success:true,refund:refund?.refunded?{amount_satang:refund.amount_satang}:null});
     }
     const topup = path.match(/^\/api\/admin\/orders\/([^/]+)\/24term$/);
@@ -3359,6 +3360,7 @@ if(path==="/api/admin/management"&&method==="GET"){
         const alreadyFailed=oldStatus==="canceled" || oldStatus==="cancelled" || oldStatus==="failed";
         await env.DB.prepare("UPDATE orders SET provider_order_id=?,fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note='พบเลขอ้างอิงเดิมจาก 24Term กำลังใช้สถานะเดิม',updated_at=datetime('now') WHERE id=?")
           .bind(providerId?String(providerId):null,alreadyDone?"completed":alreadyFailed?"failed":"processing",alreadyDone?"completed":alreadyFailed?"failed":"processing",alreadyDone?"completed":"",oid).run();
+        if(alreadyDone)await notifyOrderReviewReady(env,oid,ctx);
         const refund=alreadyFailed?await issueRefund(env,oid,ctx):null;
         return json({success:true,provider_order_id:providerId,provider_status:alreadyDone?"success":alreadyFailed?"canceled":oldStatus||"processing",duplicate_reference:true,refund:refund?.refunded?{amount_satang:refund.amount_satang}:null});
       }
@@ -3387,6 +3389,7 @@ if(path==="/api/admin/management"&&method==="GET"){
       const done = status==="completed" || status==="success", failed = status==="failed" || status==="canceled" || status==="cancelled";
       await env.DB.prepare("UPDATE orders SET fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note=?,updated_at=datetime('now') WHERE id=?")
         .bind(done?"completed":failed?"failed":"processing",done?"completed":failed?"failed":"processing",done?"completed":"", "24Term status: "+(status||"unknown"),oid).run();
+      if(done)await notifyOrderReviewReady(env,oid,ctx);
       const refund=failed?await issueRefund(env,oid,ctx):null;
       return json({success:true,provider_status:status||"unknown",refund:refund?.refunded?{amount_satang:refund.amount_satang}:null});
     }
@@ -3931,6 +3934,7 @@ if(path==="/api/admin/management"&&method==="GET"){
           if(!done&&!failed) return {id:order.id,status:status||"processing"};
           const result=await env.DB.prepare("UPDATE orders SET fulfillment_status=?,order_status=?,completed_at=CASE WHEN ?='completed' THEN datetime('now') ELSE completed_at END,admin_note=?,updated_at=datetime('now') WHERE id=? AND fulfillment_status='processing'")
             .bind(done?"completed":"failed",done?"completed":"failed",done?"completed":"", "24Term status: "+status,order.id).run();
+            if(done&&result.meta.changes)await notifyOrderReviewReady(env,order.id,ctx);
           const refund=failed && result.meta.changes ? await issueRefund(env,order.id,ctx) : null;
           return {id:order.id,status:done?"completed":"failed",refunded:!!refund?.refunded};
         }catch(error){
@@ -4275,7 +4279,7 @@ export default {
               let refund=null;if(failed)refund=await issueRefund(env,order.id,ctx);
               const customer=await env.DB.prepare("SELECT user_id,order_no,game_name_snapshot FROM orders WHERE id=?").bind(order.id).first();
               if(done||(failed&&!refund?.refunded))await createAdminAlert(env,ctx,{type:done?"order_completed":"order_failed",title:done?"ออเดอร์เติมเกมสำเร็จแล้ว":"ออเดอร์เติมเกมไม่สำเร็จ",message:"เลขออเดอร์ "+(customer?.order_no||order.id)+" · "+(customer?.game_name_snapshot||"เกม")+" · "+(done?"ดำเนินการสำเร็จแล้ว":"ไม่สามารถดำเนินการได้"),entity_type:"order",entity_id:order.id,link_url:"/admin"});
-              if(customer)createUserNotification(env,customer.user_id,{title:done?"เติมเกมสำเร็จแล้ว":"การเติมเกมไม่สำเร็จ",message:"คำสั่งซื้อ "+customer.order_no+" · "+customer.game_name_snapshot+(done?" ดำเนินการสำเร็จแล้ว":" ไม่สามารถดำเนินการได้"+(refund?.refunded?" และระบบคืนเครดิตแล้ว":"")),link_url:"/orders",category:"fulfillment"},ctx,{push:true,email:true});
+              if(customer&&done)await notifyOrderReviewReady(env,order.id,ctx);else if(customer)createUserNotification(env,customer.user_id,{title:"การเติมเกมไม่สำเร็จ",message:"คำสั่งซื้อ "+customer.order_no+" · "+customer.game_name_snapshot+" ไม่สามารถดำเนินการได้"+(refund?.refunded?" และระบบคืนเครดิตแล้ว":""),link_url:"/orders",category:"fulfillment"},ctx,{push:true,email:true});
             }
           }else{
             await env.DB.prepare("UPDATE orders SET admin_note=?,updated_at=datetime('now') WHERE id=? AND fulfillment_status='processing'")
