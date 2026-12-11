@@ -2593,7 +2593,7 @@ async function openAdminChatThread(threadId){
 }
 function renderAdminChatModal(data){
  adminChatData=data;
- const order=data.order||{},customer=data.customer||{},conversation=data.conversation||null,thread=conversation?.thread||null;
+ const order=data.order||{},customer=data.customer||{},conversation=data.conversation||(data.thread?data:null),thread=conversation?.thread||null;
  adminChatThreadId=thread?.id||null;
  const active=thread?.status==='active',closed=thread?.status==='closed';
  const messageArea=conversation?chatMessagesHtml(conversation.messages,'admin'):'<div class="chat-empty"><i class="fa-regular fa-comments" style="font-size:27px;display:block;margin-bottom:8px;color:#c7afc9"></i>ยังไม่มีการสนทนา<br>ร้านค้าต้องกดเริ่มการสนทนาก่อนจึงจะส่งข้อความได้</div>';
