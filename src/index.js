@@ -1175,7 +1175,7 @@ async function notifyOrderReviewReady(env,orderId,ctx){
     await createUserNotification(env,order.user_id,{
       title:"คำสั่งซื้อ "+order.order_no+" สำเร็จแล้ว",
       message:"คำสั่งซื้อ "+order.order_no+" ของคุณสำเร็จแล้ว"+(product?" · รายการ "+product:"")+" รีวิวคำสั่งซื้อตอนนี้เลย",
-      link_url:"/reviews?order="+encodeURIComponent(order.id),category:"review"
+      link_url:"/?review_order="+encodeURIComponent(order.id),category:"review"
     },ctx,{push:true,email:true});
     await env.DB.prepare("UPDATE order_review_prompts SET notified_at=datetime('now'),updated_at=datetime('now') WHERE order_id=? AND notified_at='dispatching'").bind(order.id).run();
     return true;
@@ -2246,8 +2246,12 @@ async function api(request, env, ctx) {
   }
   if(path==="/api/reviews/pending"&&method==="GET"){
     const user=await userRequired(request,env);
+    const preferredOrderId=String(url.searchParams.get("order_id")||"").trim();
+    const promptQuery=preferredOrderId
+      ? env.DB.prepare("SELECT p.order_id,p.created_at,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.total_satang,g.image_url FROM order_review_prompts p JOIN orders o ON o.id=p.order_id LEFT JOIN games g ON g.id=o.game_id WHERE p.user_id=? AND p.order_id=? AND p.status IN ('pending','dismissed') AND NOT EXISTS(SELECT 1 FROM order_reviews r WHERE r.order_id=p.order_id) LIMIT 1").bind(user.id,preferredOrderId).all()
+      : env.DB.prepare("SELECT p.order_id,p.created_at,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.total_satang,g.image_url FROM order_review_prompts p JOIN orders o ON o.id=p.order_id LEFT JOIN games g ON g.id=o.game_id WHERE p.user_id=? AND p.status IN ('pending','dismissed') AND NOT EXISTS(SELECT 1 FROM order_reviews r WHERE r.order_id=p.order_id) ORDER BY p.created_at ASC LIMIT 10").bind(user.id).all();
     const [rows,setting]=await Promise.all([
-      env.DB.prepare("SELECT p.order_id,p.created_at,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.total_satang,g.image_url FROM order_review_prompts p JOIN orders o ON o.id=p.order_id LEFT JOIN games g ON g.id=o.game_id WHERE p.user_id=? AND p.status IN ('pending','dismissed') AND NOT EXISTS(SELECT 1 FROM order_reviews r WHERE r.order_id=p.order_id) ORDER BY p.created_at ASC LIMIT 10").bind(user.id).all(),
+      promptQuery,
       env.DB.prepare("SELECT value FROM site_settings WHERE key='review_facebook_url'").first()
     ]);
     return json({success:true,prompts:rows.results||[],facebook_url:setting?.value||"https://www.facebook.com/share/1K8dtTvccY/?mibextid=wwXIfr"});
