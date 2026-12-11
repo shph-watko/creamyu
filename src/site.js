@@ -2082,6 +2082,23 @@ async function copyAdminInviteLink(){
  const input=document.getElementById('admin-invite-url');if(!input)return;
  try{await navigator.clipboard.writeText(input.value);notify('คัดลอกลิงก์เชิญแล้ว')}catch{input.focus();input.select();document.execCommand('copy');notify('คัดลอกลิงก์เชิญแล้ว')}
 }
+async function copyPublicReviewsLink(){
+ const url=new URL('/reviews/all',location.origin).href;
+ try{
+  if(!navigator.clipboard?.writeText)throw new Error('clipboard_unavailable');
+  await navigator.clipboard.writeText(url);
+  notify('คัดลอกลิงก์หน้ารีวิวแล้ว');
+ }catch{
+  const field=document.createElement('textarea');
+  field.value=url;field.setAttribute('readonly','');
+  field.style.position='fixed';field.style.opacity='0';field.style.pointerEvents='none';
+  document.body.appendChild(field);field.select();
+  let copied=false;try{copied=document.execCommand('copy')}catch{}
+  field.remove();
+  if(copied)notify('คัดลอกลิงก์หน้ารีวิวแล้ว');
+  else notify('ไม่สามารถคัดลอกอัตโนมัติได้: '+url);
+ }
+}
 function revokeAdminInvite(id){
  showModal('<h2>ยกเลิกลิงก์เชิญ</h2><p class="modal-desc">ลิงก์นี้จะใช้งานไม่ได้ทันที และไม่สามารถนำกลับมาใช้ซ้ำได้</p><div style="display:flex;gap:8px"><button class="btn btn-outline" style="flex:1" onclick="closeModal()">กลับ</button><button class="btn btn-danger" style="flex:1" onclick="confirmRevokeAdminInvite(&quot;'+esc(id)+'&quot;)">ยืนยันยกเลิก</button></div>');
 }
@@ -2307,7 +2324,7 @@ async function loadAdminReviews(){
   const settingForm=canAdmin('reviews.settings')?'<div class="panel-card" style="margin-bottom:18px"><h3 style="margin:0 0 5px">แก้ไขลิงก์รีวิว Facebook</h3><p class="section-sub">ลิงก์นี้จะแสดงเป็นปุ่มใน Popup หลังคำสั่งซื้อสำเร็จ</p><form id="review-facebook-settings-form"><div class="field"><label for="review-facebook-url">ลิงก์รีวิว Facebook</label><input id="review-facebook-url" type="url" value="'+esc(settings.facebook_url||'')+'" required placeholder="https://www.facebook.com/share/..."></div><button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> บันทึกลิงก์</button></form></div>':'';
   const rows=(data.reviews||[]);
   const table=rows.length?'<div class="table-wrap"><table class="data-table"><thead><tr><th>ลูกค้า</th><th>คำสั่งซื้อ</th><th>รายการ</th><th>คะแนน</th><th>รีวิว</th><th>วันที่</th></tr></thead><tbody>'+rows.map(r=>'<tr><td><strong>'+esc(r.username||'สมาชิก')+'</strong><div class="help">'+esc(r.email||'')+'</div></td><td>'+esc(r.order_no||'')+'</td><td>'+esc(r.game_name_snapshot||'')+'<div class="help">'+esc(r.package_name_snapshot||'')+'</div></td><td><span class="review-card-stars">'+('★'.repeat(Number(r.rating))+'☆'.repeat(5-Number(r.rating)))+'</span></td><td style="white-space:normal;min-width:220px;max-width:360px">'+esc(r.review_text)+'</td><td>'+esc(adminThaiDate(r.created_at))+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty"><i class="fa-regular fa-star"></i><div>ยังไม่มีรีวิวจากลูกค้า</div></div>';
-  box.innerHTML=settingForm+'<div class="panel-head"><h3>รีวิวทั้งหมด ('+rows.length+')</h3></div>'+table;
+  box.innerHTML=settingForm+'<div class="panel-head"><h3>รีวิวทั้งหมด ('+rows.length+')</h3><button class="btn btn-soft btn-small" type="button" onclick="copyPublicReviewsLink()"><i class="fa-regular fa-copy"></i> คัดลอกลิงก์หน้ารีวิว</button></div>'+table;
   const form=document.getElementById('review-facebook-settings-form');
   if(form)form.onsubmit=async event=>{event.preventDefault();const button=form.querySelector('button[type="submit"]');if(button)button.disabled=true;try{const saved=await api('/api/admin/reviews/settings',{method:'PUT',body:JSON.stringify({facebook_url:document.getElementById('review-facebook-url').value.trim()})});document.getElementById('review-facebook-url').value=saved.facebook_url;notify('บันทึกลิงก์รีวิว Facebook แล้ว')}catch(error){notify(error.message||'บันทึกลิงก์ไม่สำเร็จ')}finally{if(button)button.disabled=false}};
  }catch(error){box.innerHTML='<div class="empty">ไม่สามารถโหลดรีวิวได้: '+esc(error.message)+'</div>'}
