@@ -4033,7 +4033,13 @@ async function banAppealPage(){
 }
 async function submitBanAppeal(event){event.preventDefault();const form=event.currentTarget,button=form.querySelector('button[type="submit"]'),data=new FormData(form);if(String(data.get('appeal_message')||'').trim().length<20){notify('กรุณาอธิบายคำโต้แย้งอย่างน้อย 20 ตัวอักษร');return;}try{button.disabled=true;button.textContent='กำลังส่งคำร้อง...';await api('/api/account/ban-appeal',{method:'POST',body:data});notify('ส่งคำร้องแล้ว ไม่สามารถส่งซ้ำได้');await banAppealPage()}catch(error){button.disabled=false;button.innerHTML='<i class="fa-solid fa-paper-plane"></i> ส่งคำร้องโต้แย้ง';notify(error.message||'ส่งคำร้องไม่สำเร็จ')}}
 
-init();
+init().catch(error=>{
+ console.error("creamyu_init_failed",error&&error.message?error.message:"unknown");
+ const root=document.getElementById('app');
+ if(root&&root.textContent.includes('กำลังโหลด')){
+  root.innerHTML='<div class="page-shell"><div class="wrap"><div class="empty"><i class="fa-solid fa-triangle-exclamation"></i><div>ไม่สามารถเปิดหน้านี้ได้ในขณะนี้</div><p class="help">กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง</p><button class="btn btn-primary" onclick="location.reload()"><i class="fa-solid fa-rotate"></i> ลองอีกครั้ง</button></div></div></div>';
+ }
+});
 </script>
 <script type="module">
 import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.mjs";
