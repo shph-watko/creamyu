@@ -57,7 +57,7 @@ async function getCookieConsentSettings(env){
   }
   return output;
 }
-const ADMIN_PERMISSION_KEYS = new Set(["dashboard.view","orders.view","orders.view_sensitive","orders.chat.view","orders.chat.send","orders.chat.end","orders.review_payment","orders.fulfill","orders.fulfill_24term","orders.delete","orders.refund","orders.refunds.view","orders.refunds.review","orders.sync_24term","games.view","games.create","games.edit","games.delete","games.packages.view","games.packages.manage","games.fields.view","games.fields.manage","games.import_24term","pages.view","pages.edit","settings.view","settings.edit","settings.brand","website.settings.view","website.settings.edit","posts.view","posts.manage","posts.moderate","posts.orders.view","members.view","members.restrict","members.credit","appeals.view","appeals.review","wallet.view","wallet.review","wallet.delete","agents.view","agents.manage","banners.view","banners.create","banners.edit","banners.delete","announcements.view","announcements.create","announcements.edit","announcements.delete","announcements.attachments","assets.upload","notifications.view","notifications.send","notifications.campaigns","notifications.campaigns_delete","reports.view"]);
+const ADMIN_PERMISSION_KEYS = new Set(["dashboard.view","orders.view","orders.view_sensitive","orders.chat.view","orders.chat.send","orders.chat.end","orders.review_payment","orders.fulfill","orders.fulfill_24term","orders.delete","orders.refund","orders.refunds.view","orders.refunds.review","orders.sync_24term","games.view","games.create","games.edit","games.delete","games.packages.view","games.packages.manage","games.fields.view","games.fields.manage","games.import_24term","pages.view","pages.edit","settings.view","settings.edit","settings.brand","website.settings.view","website.settings.edit","posts.view","posts.manage","posts.moderate","posts.orders.view","members.view","members.restrict","members.credit","appeals.view","appeals.review","wallet.view","wallet.review","wallet.delete","agents.view","agents.manage","banners.view","banners.create","banners.edit","banners.delete","announcements.view","announcements.create","announcements.edit","announcements.delete","announcements.attachments","assets.upload","notifications.view","notifications.send","notifications.campaigns","notifications.campaigns_delete","reports.view","reviews.view","reviews.settings"]);
 function parseAdminPermissions(value) {
   try {
     const parsed=Array.isArray(value)?value:JSON.parse(String(value||"[]"));
@@ -76,7 +76,7 @@ function validateAdminPermissions(value) {
     "wallet.review":["wallet.view"],"wallet.delete":["wallet.view"],"agents.manage":["agents.view"],
     "banners.create":["banners.view","assets.upload"],"banners.edit":["banners.view","assets.upload"],"banners.delete":["banners.view"],
     "announcements.create":["announcements.view"],"announcements.edit":["announcements.view"],"announcements.delete":["announcements.view"],"announcements.attachments":["announcements.view"],
-    "notifications.send":["notifications.view","assets.upload"],"notifications.campaigns":["notifications.view"],"notifications.campaigns_delete":["notifications.view"]
+    "notifications.send":["notifications.view","assets.upload"],"notifications.campaigns":["notifications.view"],"notifications.campaigns_delete":["notifications.view"],"reviews.settings":["reviews.view"]
   };
   for(const key of Array.from(selected))for(const dependency of (dependencies[key]||[]))selected.add(dependency);
   return Array.from(selected);
@@ -92,6 +92,9 @@ function adminApiPermission(path,method) {
   if(path==="/api/admin/brand-logo"&&method==="POST")return "settings.brand";
   if(path==="/api/admin/uploads/images"&&method==="POST")return "assets.upload";
   if(path==="/api/admin/overview"&&method==="GET")return "reports.view";
+  if(path==="/api/admin/reviews"&&method==="GET")return "reviews.view";
+  if(path==="/api/admin/reviews/settings"&&method==="GET")return "reviews.view";
+  if(path==="/api/admin/reviews/settings"&&method==="PUT")return "reviews.settings";
   if(path==="/api/admin/orders"&&method==="GET")return "orders.view";
   if(/^\/api\/admin\/orders\/[^/]+$/.test(path)&&method==="DELETE")return "orders.delete";
   if(/^\/api\/admin\/orders\/[^/]+\/slip$/.test(path)&&method==="GET")return "orders.view_sensitive";
@@ -1133,7 +1136,7 @@ adminForm.addEventListener("submit",async event=>{event.preventDefault();const d
 function emailHtml(n){
  const esc=s=>String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
  const title=esc(n.title),message=esc(n.message).replace(/\r?\n/g,"<br>"),image=n.image_url?'<img src="'+esc(new URL(n.image_url,"https://creamyu.mywebapp.website").href)+'" alt="'+title+'" style="display:block;width:100%;max-width:560px;height:auto;border-radius:14px;margin:0 auto 22px">':"",link=new URL(n.link_url||"/","https://creamyu.mywebapp.website").href;
- return '<!doctype html><html lang="th"><head><meta charset="utf-8"></head><body style="margin:0;padding:24px 10px;background:#fff7fc;font-family:Arial,Tahoma,sans-serif;color:#30283a"><div style="max-width:620px;margin:0 auto;background:#fff;border:1px solid #f0e7f1;border-radius:22px;overflow:hidden"><div style="padding:24px;background:#fff0f8;text-align:center"><img src="https://creamyu.mywebapp.website/brand/creamyu-logo.jpg?v=4" width="76" height="76" alt="CREAMYU" style="display:block;margin:0 auto 10px;border-radius:19px"><div style="font-size:22px;font-weight:700">CREAMYU</div><div style="font-size:12px;color:#897f91;margin-top:4px">ข่าวสารและการแจ้งเตือนจากร้านค้า</div></div><div style="padding:28px 26px"><div style="font-size:12px;font-weight:700;color:#b45f9f;letter-spacing:1px;margin-bottom:8px">แจ้งเตือนจาก CREAMYU</div><h1 style="font-size:22px;line-height:1.4;margin:0 0 18px">'+title+'</h1>'+image+'<div style="font-size:15px;line-height:1.9;color:#65596d">'+message+'</div><div style="text-align:center;margin:28px 0 8px"><a href="'+esc(link)+'" style="display:inline-block;padding:13px 24px;border-radius:13px;background:#b66f98;color:#fff;text-decoration:none;font-weight:700">'+(n.category==="post"?"ดูโพสต์":"เปิด CREAMYU")+'</a></div><p style="font-size:11px;color:#a49aa9;line-height:1.7;margin:23px 0 0">คุณได้รับอีเมลนี้เนื่องจากเป็นสมาชิกหรือผู้ใช้บริการ CREAMYU</p></div><div style="padding:17px;background:#fffafd;border-top:1px solid #f0e7f1;text-align:center;font-size:11px;color:#897f91">© '+new Date().getFullYear()+' CREAMYU · เติมเกมง่าย ๆ ในสไตล์ที่เป็นคุณ</div></div></body></html>';
+ return '<!doctype html><html lang="th"><head><meta charset="utf-8"></head><body style="margin:0;padding:24px 10px;background:#fff7fc;font-family:Arial,Tahoma,sans-serif;color:#30283a"><div style="max-width:620px;margin:0 auto;background:#fff;border:1px solid #f0e7f1;border-radius:22px;overflow:hidden"><div style="padding:24px;background:#fff0f8;text-align:center"><img src="https://creamyu.mywebapp.website/brand/creamyu-logo.jpg?v=4" width="76" height="76" alt="CREAMYU" style="display:block;margin:0 auto 10px;border-radius:19px"><div style="font-size:22px;font-weight:700">CREAMYU</div><div style="font-size:12px;color:#897f91;margin-top:4px">ข่าวสารและการแจ้งเตือนจากร้านค้า</div></div><div style="padding:28px 26px"><div style="font-size:12px;font-weight:700;color:#b45f9f;letter-spacing:1px;margin-bottom:8px">แจ้งเตือนจาก CREAMYU</div><h1 style="font-size:22px;line-height:1.4;margin:0 0 18px">'+title+'</h1>'+image+'<div style="font-size:15px;line-height:1.9;color:#65596d">'+message+'</div><div style="text-align:center;margin:28px 0 8px"><a href="'+esc(link)+'" style="display:inline-block;padding:13px 24px;border-radius:13px;background:#b66f98;color:#fff;text-decoration:none;font-weight:700">'+(n.category==="post"?"ดูโพสต์":n.category==="review"?"เขียนรีวิวคำสั่งซื้อ":"เปิด CREAMYU")+'</a></div><p style="font-size:11px;color:#a49aa9;line-height:1.7;margin:23px 0 0">คุณได้รับอีเมลนี้เนื่องจากเป็นสมาชิกหรือผู้ใช้บริการ CREAMYU</p></div><div style="padding:17px;background:#fffafd;border-top:1px solid #f0e7f1;text-align:center;font-size:11px;color:#897f91">© '+new Date().getFullYear()+' CREAMYU · เติมเกมง่าย ๆ ในสไตล์ที่เป็นคุณ</div></div></body></html>';
 }
 async function dispatchNotification(env,id){
  const n=await env.DB.prepare("SELECT * FROM notifications WHERE id=?").bind(id).first();if(!n)return;
@@ -1160,6 +1163,26 @@ async function createUserNotification(env,userId,values,ctx,channels){
 }
 
 
+async function notifyOrderReviewReady(env,orderId,ctx){
+  const order=await env.DB.prepare("SELECT id,user_id,order_no,game_name_snapshot,package_name_snapshot FROM orders WHERE id=? AND order_status='completed'").bind(orderId).first();
+  if(!order)return false;
+  await env.DB.prepare("INSERT OR IGNORE INTO order_review_prompts(order_id,user_id,status) VALUES(?,?,'pending')").bind(order.id,order.user_id).run();
+  const claim=await env.DB.prepare("UPDATE order_review_prompts SET notified_at='dispatching',updated_at=datetime('now') WHERE order_id=? AND status='pending' AND notified_at IS NULL RETURNING order_id").bind(order.id).first();
+  if(!claim)return false;
+  try{
+    const product=[order.game_name_snapshot,order.package_name_snapshot].filter(Boolean).join(' · ');
+    await createUserNotification(env,order.user_id,{
+      title:"คำสั่งซื้อ "+order.order_no+" สำเร็จแล้ว",
+      message:"คำสั่งซื้อ "+order.order_no+" ของคุณสำเร็จแล้ว"+(product?" · รายการ "+product:"")+" รีวิวคำสั่งซื้อตอนนี้เลย",
+      link_url:"/reviews?order="+encodeURIComponent(order.id),category:"review"
+    },ctx,{push:true,email:true});
+    await env.DB.prepare("UPDATE order_review_prompts SET notified_at=datetime('now'),updated_at=datetime('now') WHERE order_id=? AND notified_at='dispatching'").bind(order.id).run();
+    return true;
+  }catch(error){
+    await env.DB.prepare("UPDATE order_review_prompts SET notified_at=NULL,updated_at=datetime('now') WHERE order_id=? AND notified_at='dispatching'").bind(order.id).run();
+    throw error;
+  }
+}
 async function dispatchAdminAlert(env,alert){
  const exclude=String(alert.exclude_user_id||"")||null;
  const [adminRows,pushRows]=await Promise.all([
@@ -2209,6 +2232,41 @@ async function api(request, env, ctx) {
     return json({success:true,game:g,is_agent:isAgent,countries:countries.results||[],packages:ps.results || [],fields:(fields.results||[]).map(x=>Object.assign({},x,{required:!!x.required,options:(()=>{try{const parsed=JSON.parse(x.options||"[]");return Array.isArray(parsed)?parsed:[]}catch{return[]}})()}))});
   }
 
+  if(path==="/api/reviews/pending"&&method==="GET"){
+    const user=await userRequired(request,env);
+    const [rows,setting]=await Promise.all([
+      env.DB.prepare("SELECT p.order_id,p.created_at,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.total_satang,g.image_url FROM order_review_prompts p JOIN orders o ON o.id=p.order_id LEFT JOIN games g ON g.id=o.game_id WHERE p.user_id=? AND p.status='pending' AND NOT EXISTS(SELECT 1 FROM order_reviews r WHERE r.order_id=p.order_id) ORDER BY p.created_at ASC LIMIT 10").bind(user.id).all(),
+      env.DB.prepare("SELECT value FROM site_settings WHERE key='review_facebook_url'").first()
+    ]);
+    return json({success:true,prompts:rows.results||[],facebook_url:setting?.value||"https://www.facebook.com/share/1K8dtTvccY/?mibextid=wwXIfr"});
+  }
+  if(path==="/api/reviews"&&method==="GET"){
+    const user=await userRequired(request,env);
+    const rows=await env.DB.prepare("SELECT r.id,r.order_id,r.rating,r.review_text,r.created_at,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.total_satang,g.image_url FROM order_reviews r JOIN orders o ON o.id=r.order_id LEFT JOIN games g ON g.id=o.game_id WHERE r.user_id=? ORDER BY r.created_at DESC LIMIT 200").bind(user.id).all();
+    return json({success:true,reviews:rows.results||[]});
+  }
+  const reviewDismissRoute=path.match(/^\/api\/reviews\/prompts\/([^/]+)\/dismiss$/);
+  if(reviewDismissRoute&&method==="POST"){
+    const user=await userRequired(request,env),orderId=decodeURIComponent(reviewDismissRoute[1]);
+    await env.DB.prepare("UPDATE order_review_prompts SET status='dismissed',updated_at=datetime('now') WHERE order_id=? AND user_id=? AND status='pending' AND NOT EXISTS(SELECT 1 FROM order_reviews WHERE order_id=?)").bind(orderId,user.id,orderId).run();
+    return json({success:true});
+  }
+  const reviewSubmitRoute=path.match(/^\/api\/reviews\/([^/]+)$/);
+  if(reviewSubmitRoute&&method==="POST"){
+    const user=await userRequired(request,env),orderId=decodeURIComponent(reviewSubmitRoute[1]),body=await readJson(request);
+    const rating=Number(body.rating),reviewText=String(body.review_text||"").trim();
+    if(!Number.isInteger(rating)||rating<1||rating>5)throw new HttpError("กรุณาเลือกคะแนน 1–5 ดาว");
+    if(reviewText.length<1||reviewText.length>2000)throw new HttpError("กรุณาเขียนรีวิวไม่เกิน 2,000 ตัวอักษร");
+    const order=await env.DB.prepare("SELECT id FROM orders WHERE id=? AND user_id=? AND order_status='completed'").bind(orderId,user.id).first();
+    if(!order)throw new HttpError("รีวิวได้เฉพาะคำสั่งซื้อที่สำเร็จของคุณเท่านั้น",404);
+    const prompt=await env.DB.prepare("SELECT order_id FROM order_review_prompts WHERE order_id=? AND user_id=? AND status IN ('pending','dismissed')").bind(orderId,user.id).first();
+    if(!prompt)throw new HttpError("ไม่พบรายการที่รอรีวิว หรือคุณได้รีวิวคำสั่งซื้อนี้ไปแล้ว",409);
+    try{
+      await env.DB.prepare("INSERT INTO order_reviews(id,order_id,user_id,rating,review_text) VALUES(?,?,?,?,?)").bind(randomId(),orderId,user.id,rating,reviewText).run();
+      await env.DB.prepare("UPDATE order_review_prompts SET status='reviewed',updated_at=datetime('now') WHERE order_id=? AND user_id=?").bind(orderId,user.id).run();
+    }catch(error){if(String(error&&error.message||"").includes("UNIQUE"))throw new HttpError("คำสั่งซื้อนี้ได้รับรีวิวแล้ว",409);throw error;}
+    return json({success:true,message:"ส่งรีวิวเรียบร้อยแล้ว ขอบคุณที่ใช้บริการ CREAMYU"},201);
+  }
   if (path === "/api/orders" && method === "GET") {
     const u = await userRequired(request,env);
     const rows = await env.DB.prepare("SELECT o.id,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.player_id,o.total_satang,o.payment_status,o.order_status,o.fulfillment_status,o.provider,o.provider_order_id,o.created_at,CASE WHEN EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='purchase:'||o.order_no AND wt.type='purchase') THEN 'wallet' ELSE 'promptpay' END AS payment_method,(SELECT rr.status FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_request_status,(SELECT rr.request_type FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_request_type,(SELECT rr.admin_note FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_admin_note FROM orders o WHERE o.user_id=? ORDER BY o.created_at DESC LIMIT 100").bind(u.id).all();
@@ -2639,6 +2697,22 @@ async function api(request, env, ctx) {
     if(path.startsWith("/api/admin/management/")||path==="/api/admin/management")requireStoreOwner(admin);
     else enforceAdminApiPermission(admin,path,method);
 
+    if(path==="/api/admin/reviews"&&method==="GET"){
+      const rows=await env.DB.prepare("SELECT r.id,r.rating,r.review_text,r.created_at,r.order_id,r.user_id,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.total_satang,u.username,u.email FROM order_reviews r JOIN orders o ON o.id=r.order_id JOIN users u ON u.id=r.user_id ORDER BY r.created_at DESC LIMIT 500").all();
+      return json({success:true,reviews:rows.results||[]});
+    }
+    if(path==="/api/admin/reviews/settings"&&method==="GET"){
+      const row=await env.DB.prepare("SELECT value FROM site_settings WHERE key='review_facebook_url'").first();
+      return json({success:true,facebook_url:row?.value||"https://www.facebook.com/share/1K8dtTvccY/?mibextid=wwXIfr"});
+    }
+    if(path==="/api/admin/reviews/settings"&&method==="PUT"){
+      const body=await readJson(request),facebookUrl=String(body.facebook_url||"").trim();
+      let parsed;try{parsed=new URL(facebookUrl)}catch{throw new HttpError("กรุณากรอกลิงก์ Facebook ให้ถูกต้อง")}
+      if(parsed.protocol!=="https:"||(parsed.hostname!=="facebook.com"&&!parsed.hostname.endsWith(".facebook.com")))throw new HttpError("ลิงก์รีวิวต้องเป็นเว็บไซต์ Facebook เท่านั้น");
+      await env.DB.prepare("INSERT INTO site_settings(key,value,updated_by,updated_at) VALUES(?,?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=datetime('now')").bind("review_facebook_url",parsed.href,admin.id).run();
+      await audit(env,admin.id,"reviews.facebook_link.update","site_setting","review_facebook_url");
+      return json({success:true,facebook_url:parsed.href});
+    }
     if(path==="/api/admin/player-data/secure-legacy"&&method==="POST"){
       requireStoreOwner(admin);
       const rows=await env.DB.prepare("SELECT id,game_id,player_data_enc FROM orders WHERE player_data_enc LIKE 'p.%' ORDER BY created_at ASC LIMIT 1000").all();
