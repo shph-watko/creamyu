@@ -2233,6 +2233,17 @@ async function api(request, env, ctx) {
     return json({success:true,game:g,is_agent:isAgent,countries:countries.results||[],packages:ps.results || [],fields:(fields.results||[]).map(x=>Object.assign({},x,{required:!!x.required,options:(()=>{try{const parsed=JSON.parse(x.options||"[]");return Array.isArray(parsed)?parsed:[]}catch{return[]}})()}))});
   }
 
+  if(path==="/api/reviews/public"&&method==="GET"){
+    const requestedLimit=Number.parseInt(url.searchParams.get("limit")||"30",10);
+    const requestedOffset=Number.parseInt(url.searchParams.get("offset")||"0",10);
+    const limit=Number.isFinite(requestedLimit)?Math.min(100,Math.max(1,requestedLimit)):30;
+    const offset=Number.isFinite(requestedOffset)?Math.max(0,requestedOffset):0;
+    const [count,rows]=await Promise.all([
+      env.DB.prepare("SELECT COUNT(*) AS total FROM order_reviews").first(),
+      env.DB.prepare("SELECT r.id,r.rating,r.review_text,r.created_at,o.game_name_snapshot,o.package_name_snapshot,COALESCE(NULLIF((SELECT ca.display_name FROM connected_accounts ca WHERE ca.user_id=u.id AND ca.display_name IS NOT NULL AND ca.display_name<>'' ORDER BY CASE WHEN ca.provider='google' THEN 0 ELSE 1 END,ca.updated_at DESC LIMIT 1),''),NULLIF(u.username,''),'สมาชิก CREAMYU') AS display_name,(SELECT ca.avatar_url FROM connected_accounts ca WHERE ca.user_id=u.id AND ca.avatar_url IS NOT NULL AND ca.avatar_url<>'' ORDER BY CASE WHEN ca.provider='google' THEN 0 ELSE 1 END,ca.updated_at DESC LIMIT 1) AS avatar_url FROM order_reviews r JOIN orders o ON o.id=r.order_id LEFT JOIN users u ON u.id=r.user_id ORDER BY r.created_at DESC,r.id DESC LIMIT ? OFFSET ?").bind(limit,offset).all()
+    ]);
+    return json({success:true,total:Number(count?.total||0),reviews:rows.results||[],limit,offset});
+  }
   if(path==="/api/reviews/pending"&&method==="GET"){
     const user=await userRequired(request,env);
     const [rows,setting]=await Promise.all([
