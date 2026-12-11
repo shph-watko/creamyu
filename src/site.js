@@ -421,14 +421,6 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
   linear-gradient(135deg,#fffafd 0%,#faf5ff 50%,#fff7fc 100%);
  box-shadow:0 30px 100px rgba(76,49,92,.28),inset 0 1px 0 rgba(255,255,255,.95);
 }
-.backup-progress-close{
- position:absolute;right:19px;top:17px;z-index:2;
- width:42px;height:42px;border:1px solid rgba(218,199,229,.58);
- border-radius:50%;background:rgba(247,239,252,.92);
- color:#765c8f;font-size:18px;display:grid;place-items:center;
- box-shadow:0 5px 16px rgba(103,75,130,.08);
-}
-.backup-progress-close:hover{background:#f1e7fb;transform:translateY(-1px)}
 .backup-progress-inner{position:relative;text-align:center;padding:2px 4px 0}
 .backup-progress-art{
  width:min(100%,330px);height:190px;margin:0 auto 4px;
@@ -498,7 +490,6 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
 @keyframes backupStripeFlow{to{transform:translateX(48px)}}
 @media(max-width:600px){
  .modal.backup-progress-modal{width:min(100%,560px);max-height:90vh;padding:22px 17px 21px;border-radius:27px}
- .backup-progress-close{right:12px;top:11px;width:37px;height:37px}
  .backup-progress-art{height:156px;width:min(100%,280px);margin-bottom:2px}
  .backup-progress-title{font-size:23px;padding:0 22px}
  .backup-progress-description{font-size:12px;line-height:1.75}
@@ -756,14 +747,16 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 async function api(path,opt={}){
  const headers={...(opt.headers||{})};
  if(opt.body&&!(opt.body instanceof FormData))headers['Content-Type']='application/json';
- const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),opt.body instanceof FormData?60000:10000);
+ const backupRequest=String(path||'').startsWith('/api/admin/backups');
+ const requestTimeout=backupRequest?90000:(opt.body instanceof FormData?60000:10000);
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),requestTimeout);
  try{
   const res=await fetch(path,{...opt,headers,credentials:'same-origin',signal:controller.signal});
   let data={};try{data=await res.json()}catch{}
   if(!res.ok||data.success===false)throw new Error(data.message||'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง');
   return data;
  }catch(error){
-  if(error?.name==='AbortError')throw new Error('เซิร์ฟเวอร์ตอบสนองช้าเกินไป กรุณาลองใหม่อีกครั้ง');
+  if(error?.name==='AbortError')throw new Error(backupRequest?'การสำรองหรือกู้คืนข้อมูลใช้เวลานานกว่ากำหนด กรุณาตรวจสอบสถานะในประวัติข้อมูลสำรองก่อนเริ่มใหม่':'เซิร์ฟเวอร์ตอบสนองช้าเกินไป กรุณาลองใหม่อีกครั้ง');
   throw error;
  }finally{clearTimeout(timeout)}
 }
@@ -2566,7 +2559,7 @@ function backupProgressMarkup(job,mode,label,stage){
  const indicator=done?'<span class="backup-progress-complete"><i class="fa-solid fa-check"></i></span>':failed?'<span class="backup-progress-complete" style="background:#fff0f2;color:#b85d73"><i class="fa-solid fa-xmark"></i></span>':'<span class="backup-progress-spinner" aria-hidden="true"></span>';
  const error=failed?'<div class="backup-progress-error">'+esc(job.error_message||'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ')+'</div>':'';
  const footer=done||failed?'<div class="backup-progress-footer"><button class="btn btn-primary" onclick="closeModal()">ปิดหน้าต่าง</button></div>':'';
- return '<div class="backup-progress-inner" data-backup-progress="1"><button type="button" class="backup-progress-close" aria-label="ปิดหน้าต่าง" onclick="closeModal()"><i class="fa-solid fa-xmark"></i></button>'+backupIllustrationHtml()+'<div class="backup-progress-eyebrow"><span class="backup-progress-dot"></span> CREAMYU · DATA CARE</div><h2 class="backup-progress-title">'+esc(title)+'</h2><p class="backup-progress-description">'+esc(description)+'</p><div class="backup-progress-stage">'+esc(stageText)+'</div><div class="backup-progress-track"><div class="backup-progress-fill" style="width:'+p+'%"></div><span class="backup-progress-percent">'+p+'%</span></div><div class="backup-progress-status"><span class="backup-progress-status-icon"><i class="fa-solid '+statusIcon+'"></i></span><div class="backup-progress-status-copy"><div class="backup-progress-status-label">'+esc(label||backupPhaseLabel(job?.phase))+' · ('+p+'%)</div><div class="backup-progress-status-detail">'+esc(backupPhaseDetail(job,mode))+'</div></div>'+indicator+'</div>'+error+footer+'</div>';
+ return '<div class="backup-progress-inner" data-backup-progress="1">'+backupIllustrationHtml()+'<h2 class="backup-progress-title">'+esc(title)+'</h2><p class="backup-progress-description">'+esc(description)+'</p><div class="backup-progress-stage">'+esc(stageText)+'</div><div class="backup-progress-track"><div class="backup-progress-fill" style="width:'+p+'%"></div><span class="backup-progress-percent">'+p+'%</span></div><div class="backup-progress-status"><span class="backup-progress-status-icon"><i class="fa-solid '+statusIcon+'"></i></span><div class="backup-progress-status-copy"><div class="backup-progress-status-label">'+esc(label||backupPhaseLabel(job?.phase))+' · ('+p+'%)</div><div class="backup-progress-status-detail">'+esc(backupPhaseDetail(job,mode))+'</div></div>'+indicator+'</div>'+error+footer+'</div>';
 }
 function showBackupProgressModal(job,mode,label,stage){
  showModal(backupProgressMarkup(job,mode,label,stage));
