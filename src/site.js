@@ -739,7 +739,7 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
 <div id="toast" class="toast"><div class="toast-icon"><i class="fa-solid fa-circle-info"></i></div><h3 id="toast-title">แจ้งเตือน</h3><p id="toast-message"></p><button class="btn btn-primary" onclick="hideToast()">ตกลง</button></div>
 <script>
 const state={user:null,games:[],selectedGame:null,selectedPackage:null,activeAdmin:'orders',pages:{},config:{},emailOtpChallengeId:null,emailOtpAddress:null,accountProviders:[],facebookSdkReady:false,facebookLoginState:null,facebookChallengePromise:null};
-let activeOrderReviewPrompt=null,activeOrderReviewFacebookUrl='',orderReviewPromptPolling=null,orderReviewPromptChecking=false,orderReviewRating=0,orderReviewDismissedSession=new Set();
+let activeOrderReviewPrompt=null,activeOrderReviewFacebookUrl='',orderReviewPromptPolling=null,orderReviewPromptChecking=false,orderReviewRating=0,orderReviewDismissedSession=new Set(),orderReviewDeepLinkId='';
 let creamyuContactUrl='';
 const app=document.getElementById('app');
 const money=n=>(Number(n||0)/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2})+' บาท';
@@ -928,9 +928,13 @@ async function loadAdminCookieSettings(){
 async function init(){
  document.getElementById('year').textContent=new Date().getFullYear();
  const p=location.pathname;
- const isHome=p==='/'||p==='';
+ const currentSearch=new URLSearchParams(location.search);
+ orderReviewDeepLinkId=currentSearch.get('review_order')||(p==='/reviews'?currentSearch.get('order'):'')||'';
+ const isReviewDeepLink=!!orderReviewDeepLinkId;
+ if(isReviewDeepLink&&(p!=='/'||!currentSearch.has('review_order')))history.replaceState(history.state,'','/?review_order='+encodeURIComponent(orderReviewDeepLinkId));
+ const isHome=p==='/'||p===''||isReviewDeepLink;
  const postMatch=p.match(/^\/post\/([^/]+)\/?$/);
- const page=postMatch?'post':p==='/games'?'games':p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':p==='/reviews/all'?'reviews-all':p==='/reviews'?'reviews':p==='/messages'?'messages':p==='/ban-appeal'?'ban-appeal':'home';
+ const page=isReviewDeepLink?'home':postMatch?'post':p==='/games'?'games':p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':p==='/reviews/all'?'reviews-all':p==='/reviews'?'reviews':p==='/messages'?'messages':p==='/ban-appeal'?'ban-appeal':'home';
 
  // Render the public homepage immediately; API requests must never hold the entire page hostage.
  updateNav();
@@ -973,22 +977,39 @@ async function init(){
  }
 
  setupPwaNotifications();
- if(state.user&&state.user.role!=='admin')startOrderReviewPromptPolling();
+ if(state.user){startOrderReviewPromptPolling(!orderReviewDeepLinkId);if(orderReviewDeepLinkId)checkPendingOrderReview(orderReviewDeepLinkId);}
  const currentUrl=new URL(location.href),oauthError=currentUrl.searchParams.get('oauth_error'),connected=currentUrl.searchParams.get('connected'),oauthSuccess=currentUrl.searchParams.get('oauth')==='success';
  if(oauthError){notify(oauthError);currentUrl.searchParams.delete('oauth_error');history.replaceState(history.state,'',currentUrl.pathname+currentUrl.search+currentUrl.hash)}
  else if(connected){const labels={facebook:'Facebook',discord:'Discord',line:'LINE',x:'X',tiktok:'TikTok',steam:'Steam',roblox:'Roblox'};notify('เชื่อมต่อ '+(labels[connected]||connected)+' สำเร็จ');currentUrl.searchParams.delete('connected');history.replaceState(history.state,'',currentUrl.pathname+currentUrl.search+currentUrl.hash)}
  else if(oauthSuccess){notify('เข้าสู่ระบบด้วยแพลตฟอร์มสำเร็จ');currentUrl.searchParams.delete('oauth');history.replaceState(history.state,'',currentUrl.pathname+currentUrl.search+currentUrl.hash)}
 }
 function updateNav(){syncCreamyuContactWidgetVisibility();const route=location.pathname,active=route==='/games'?'games':route==='/orders'?'orders':route==='/'?'home':'';document.querySelectorAll('#bottom-nav [data-page]').forEach(button=>button.classList.toggle('current',button.dataset.page===active));const el=document.getElementById('nav-account');if(!el)return;const bell='<button class="btn btn-soft btn-small" onclick="go(&quot;notifications&quot;)" title="การแจ้งเตือน"><i class="fa-solid fa-bell"></i></button>';if(state.user){el.innerHTML='<div style="display:flex;gap:7px;align-items:center"><span style="color:#7d7185;font-size:12px;max-width:86px;overflow:hidden;text-overflow:ellipsis">'+esc(state.user.username)+'</span>'+bell+'<button class="btn btn-soft btn-small" onclick="go(&quot;wallet&quot;)" title="กระเป๋าเครดิต"><i class="fa-solid fa-wallet"></i></button><button class="btn btn-soft btn-small" onclick="go(&quot;orders&quot;)" title="ประวัติออเดอร์"><i class="fa-solid fa-receipt"></i></button>'+(state.user.role==='admin'?'<button class="btn btn-primary btn-small" onclick="go(&quot;admin&quot;)" title="หลังบ้าน" aria-label="หลังบ้าน"><i class="fa-solid fa-screwdriver-wrench"></i></button>':'')+'<button class="btn btn-plain" onclick="logout()" title="ออกจากระบบ"><i class="fa-solid fa-arrow-right-from-bracket"></i></button></div>'}else el.innerHTML='<button class="btn btn-primary" onclick="go(&quot;signin&quot;)"><i class="fa-regular fa-user"></i> เข้าสู่ระบบ</button>'}
-async function refreshUser(){try{const d=await api('/api/auth/me');state.user=d.user||null}catch{state.user=null}updateNav();if(state.user)syncExistingPushSubscription();if(state.user&&state.user.role!=='admin')startOrderReviewPromptPolling();else stopOrderReviewPromptPolling();showAccountRestriction()}
-async function checkPendingOrderReview(){
- if(!state.user||state.user.role==='admin'||activeOrderReviewPrompt||orderReviewPromptChecking||document.visibilityState==='hidden')return;
- const root=document.getElementById('modal-root');if(root&&root.classList.contains('show'))return;
+async function refreshUser(){try{const d=await api('/api/auth/me');state.user=d.user||null}catch{state.user=null}updateNav();if(state.user)syncExistingPushSubscription();if(state.user)startOrderReviewPromptPolling();else stopOrderReviewPromptPolling();showAccountRestriction()}
+async function checkPendingOrderReview(requestedOrderId=''){
+ if(!state.user||activeOrderReviewPrompt||orderReviewPromptChecking||document.visibilityState==='hidden')return false;
+ const root=document.getElementById('modal-root');if(root&&root.classList.contains('show'))return false;
+ const preferredOrderId=String(requestedOrderId||orderReviewDeepLinkId||'').trim();
  orderReviewPromptChecking=true;
- try{const data=await api('/api/reviews/pending'),prompt=(data.prompts||[]).find(item=>!orderReviewDismissedSession.has(item.order_id));if(prompt)openOrderReviewPopup(prompt,data.facebook_url||'https://www.facebook.com/share/1K8dtTvccY/?mibextid=wwXIfr')}
- catch(error){}finally{orderReviewPromptChecking=false}
+ try{
+  const query=preferredOrderId?'?order_id='+encodeURIComponent(preferredOrderId):'';
+  const data=await api('/api/reviews/pending'+query);
+  const prompts=data.prompts||[];
+  const prompt=preferredOrderId?prompts.find(item=>item.order_id===preferredOrderId):prompts.find(item=>!orderReviewDismissedSession.has(item.order_id));
+  if(!prompt)return false;
+  openOrderReviewPopup(prompt,data.facebook_url||'https://www.facebook.com/share/1K8dtTvccY/?mibextid=wwXIfr');
+  if(orderReviewDeepLinkId===prompt.order_id){
+   orderReviewDeepLinkId='';
+   const current=new URL(location.href);current.searchParams.delete('review_order');current.searchParams.delete('order');
+   history.replaceState(history.state,'',current.pathname+current.search+current.hash);
+  }
+  return true;
+ }catch(error){return false}finally{orderReviewPromptChecking=false}
 }
-function startOrderReviewPromptPolling(){if(!state.user||state.user.role==='admin'){stopOrderReviewPromptPolling();return}if(!orderReviewPromptPolling)orderReviewPromptPolling=setInterval(checkPendingOrderReview,5000);checkPendingOrderReview()}
+function startOrderReviewPromptPolling(checkImmediately=true){
+ if(!state.user){stopOrderReviewPromptPolling();return}
+ if(!orderReviewPromptPolling)orderReviewPromptPolling=setInterval(()=>checkPendingOrderReview(),5000);
+ if(checkImmediately)checkPendingOrderReview();
+}
 function stopOrderReviewPromptPolling(){if(orderReviewPromptPolling){clearInterval(orderReviewPromptPolling);orderReviewPromptPolling=null}orderReviewPromptChecking=false}
 function openOrderReviewPopup(prompt,facebookUrl){
  if(!prompt||activeOrderReviewPrompt)return;
