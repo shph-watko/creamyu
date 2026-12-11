@@ -4101,11 +4101,13 @@ async function notificationsPage(){
 }
 async function openMemberNotification(id,link){
  try{await api("/api/notifications/"+encodeURIComponent(id)+"/read",{method:"POST",body:"{}"});}catch{}
- if(/^https:\/\//i.test(link))location.href=link;
- else if(link.startsWith("/orders"))go("orders");
- else if(link.startsWith("/wallet"))go("wallet");
- else if(link.startsWith("/announcements"))go("announcements");
- else go("home");
+ const destination=String(link||"/").trim()||"/";
+ if(/^https:\/\//i.test(destination)){location.href=destination;return}
+ try{
+  const target=new URL(destination,location.origin);
+  if(target.origin===location.origin){location.href=target.pathname+target.search+target.hash;return}
+ }catch{}
+ go("home");
 }
 
 
