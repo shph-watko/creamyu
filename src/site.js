@@ -456,7 +456,7 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
 /* CREAMYU customer support chat */
 .chat-modal{width:min(900px,100%)!important;max-height:92vh!important;padding:20px!important;overflow:hidden!important}
 .chat-shell{display:flex;flex-direction:column;min-height:0;height:min(75vh,720px);background:#fffafd;border:1px solid #f1e5ef;border-radius:20px;overflow:hidden}
-.chat-header{display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:12px 60px 12px 14px;border-bottom:1px solid #f0e7f1;background:linear-gradient(110deg,#fff6fa,#f7f2ff);overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:none;-webkit-overflow-scrolling:touch}.chat-header::-webkit-scrollbar{display:none}.chat-header>*{flex:0 0 auto}
+.chat-header{display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:12px 60px 12px 14px;border-bottom:1px solid #f0e7f1;background:linear-gradient(110deg,#fff6fa,#f7f2ff);overflow:hidden;white-space:nowrap}.chat-header>.chat-header-identity{display:flex;align-items:center;gap:10px;flex:1 1 0%;min-width:0;overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:none;-webkit-overflow-scrolling:touch}.chat-header-identity::-webkit-scrollbar{display:none}.chat-header>.chat-status-pill,.chat-header>.btn{flex:0 0 auto}
 .chat-avatar{width:40px;height:40px;flex:0 0 40px;border-radius:15px;display:grid;place-items:center;background:linear-gradient(145deg,#d99fbd,#a990d9);color:#fff;font-size:17px;box-shadow:0 5px 13px rgba(150,105,165,.17)}
 .chat-header-info{min-width:max-content;flex:0 0 auto;white-space:nowrap}.chat-header-info strong{display:block;color:#382d41;font-size:14px;white-space:nowrap}.chat-header-info small{display:block;color:#9a8da0;font-size:10px;white-space:nowrap;overflow-wrap:normal;word-break:normal}
 .chat-status-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:99px;background:#eaf8ef;color:#57936a;font-size:10px;font-weight:600;white-space:nowrap}.chat-status-pill.closed{background:#f2edf5;color:#887a90}.chat-status-dot{width:6px;height:6px;border-radius:50%;background:#69b783}.chat-status-pill.closed .chat-status-dot{background:#aaa0b1}
@@ -619,11 +619,12 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
  }
  #modal-root.chat-open .chat-header{border-radius:22px 22px 0 0}
 }
-@media(max-width:420px){
- #modal-root.chat-open .chat-header{gap:7px;padding-left:10px}
- #modal-root.chat-open .chat-avatar{width:36px;height:36px;flex-basis:36px;border-radius:13px}
- #modal-root.chat-open .chat-status-pill{font-size:9px;padding:4px 7px}
- #modal-root.chat-open .chat-header .btn{padding:7px 8px;font-size:10px;white-space:nowrap}
+@media(max-width:480px){
+ #modal-root.chat-open .chat-header{gap:5px;padding-left:8px;padding-right:52px}
+ #modal-root.chat-open .chat-header-identity{gap:7px;min-width:0}
+ #modal-root.chat-open .chat-avatar{width:32px;height:32px;flex-basis:32px;border-radius:11px}
+ #modal-root.chat-open .chat-status-pill{display:none}
+ #modal-root.chat-open .chat-header .btn{padding:6px 7px;font-size:10px;white-space:nowrap}
  #modal-root.chat-open .chat-composer-actions{align-items:stretch}
  #modal-root.chat-open .chat-composer-actions>div{flex:1 1 100%;display:flex;align-items:center;gap:6px}
  #modal-root.chat-open .chat-composer-actions>.btn{width:100%}
@@ -712,7 +713,7 @@ async function api(path,opt={}){
 }
 function notify(message,title='แจ้งเตือน'){document.getElementById('toast-title').textContent=title;document.getElementById('toast-message').textContent=message;document.getElementById('toast').classList.add('show')}
 function hideToast(){document.getElementById('toast').classList.remove('show')}
-function closeModal(){if(typeof stopAdminChatPolling==='function')stopAdminChatPolling();const root=document.getElementById('modal-root');root.classList.remove('show','chat-open');const modal=root.querySelector('.modal');if(modal)modal.classList.remove('chat-modal')}
+function closeModal(){if(typeof adminChatProfileOpen!=='undefined'&&adminChatProfileOpen){returnFromAdminChatProfile();return}if(typeof stopAdminChatPolling==='function')stopAdminChatPolling();const root=document.getElementById('modal-root');root.classList.remove('show','chat-open');const modal=root.querySelector('.modal');if(modal)modal.classList.remove('chat-modal')}
 function showModal(html){const root=document.getElementById('modal-root'),modal=root.querySelector('.modal');root.classList.remove('chat-open');if(modal)modal.classList.remove('chat-modal');document.getElementById('modal-content').innerHTML=html;root.classList.add('show');if(typeof applyAdminPermissionControls==='function')applyAdminPermissionControls()}
 function go(page,params={}){if(page!=='messages'&&typeof stopCustomerChatPolling==='function')stopCustomerChatPolling();if(page!=='admin'&&typeof stopAdminChatPolling==='function')stopAdminChatPolling();const paths={home:'/',games:'/games',signin:'/signin',signup:'/signup',terms:'/terms',privacy:'/privacy',orders:'/orders',admin:'/admin',account:'/account',wallet:'/wallet',agent:'/agent',announcements:'/announcements',notifications:'/notifications',messages:'/messages','ban-appeal':'/ban-appeal'};const target=page==='post'?'/post/'+encodeURIComponent(params.id||''):page==='messages'&&params.threadId?'/messages?thread='+encodeURIComponent(params.threadId):(paths[page]||'/');history.pushState({page,params},'',target);render(page,params);window.scrollTo({top:0,behavior:'smooth'})}
 window.onpopstate=()=>{const p=location.pathname,postMatch=p.match(/^\/post\/([^/]+)\/?$/);if(p!=='/messages'&&typeof stopCustomerChatPolling==='function')stopCustomerChatPolling();if(p!=='/admin'&&typeof stopAdminChatPolling==='function')stopAdminChatPolling();render(postMatch?'post':p==='/games'?'games':p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':p==='/messages'?'messages':p==='/ban-appeal'?'ban-appeal':'home',{threadId:new URLSearchParams(location.search).get('thread')||''})};
@@ -1031,7 +1032,13 @@ function applyBrandIcon(url){
 function openCreamyuAdminChatProfile(){
  const data=adminChatData||{},customer=data.customer||{},orders=data.orders||[];
  const rows=orders.length?orders.map(order=>'<tr><td><strong>'+esc(order.order_no)+'</strong></td><td>'+esc(order.game_name_snapshot)+'<br><span class="help">'+esc(order.package_name_snapshot)+'</span></td><td>'+money(order.total_satang)+'</td><td><span class="status '+(order.order_status==='completed'?'ok':order.order_status==='failed'?'bad':'pending')+'">'+esc(statusText(order.order_status))+'</span></td><td><button class="btn btn-soft btn-small" onclick="openAdminChatOrderDetails(\''+esc(order.id)+'\')">ดูรายละเอียด</button></td></tr>').join(''):'<tr><td colspan="5" class="help">ลูกค้ายังไม่มีคำสั่งซื้อ</td></tr>';
- showModal('<div class="panel-head"><h2>โปรไฟล์ลูกค้า</h2><button class="btn btn-soft btn-small" onclick="renderAdminChatModal(adminChatData)">กลับสู่แชท</button></div><div class="panel-card"><strong>'+esc(customer.username||'ลูกค้า')+'</strong><div class="help">'+esc(customer.email||'ไม่มีอีเมล')+'</div><div class="help">สมัครเมื่อ '+esc(chatThaiTime(customer.created_at))+'</div><div class="help">สถานะบัญชี: '+esc(customer.account_status||'active')+'</div></div><h3 style="margin-top:18px">ประวัติคำสั่งซื้อทั้งหมด</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>เลขออเดอร์</th><th>รายการ</th><th>ยอด</th><th>สถานะ</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>');
+ adminChatProfileOpen=true;
+ showModal('<div class="panel-head"><h2>โปรไฟล์ลูกค้า</h2><button class="btn btn-soft btn-small" onclick="returnFromAdminChatProfile()">กลับสู่แชท</button></div><div class="panel-card"><strong>'+esc(customer.username||'ลูกค้า')+'</strong><div class="help">'+esc(customer.email||'ไม่มีอีเมล')+'</div><div class="help">สมัครเมื่อ '+esc(chatThaiTime(customer.created_at))+'</div><div class="help">สถานะบัญชี: '+esc(customer.account_status||'active')+'</div></div><h3 style="margin-top:18px">ประวัติคำสั่งซื้อทั้งหมด</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>เลขออเดอร์</th><th>รายการ</th><th>ยอด</th><th>สถานะ</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>');
+}
+function returnFromAdminChatProfile(){
+ adminChatProfileOpen=false;
+ if(adminChatData){renderAdminChatModal(adminChatData);return;}
+ closeModal();
 }
 function creamyuContactPanelMarkup(){
  const hasLine=!!creamyuContactUrl;
@@ -2548,7 +2555,7 @@ async function deleteAdminBackup(id){
 
 let legacyPlayerDataSecureChecked=false;
 
-let adminChatPolling=null,adminChatThreadId=null,adminChatData=null,adminChatTypingTimer=null,adminChatTypingLastSent=0;
+let adminChatPolling=null,adminChatThreadId=null,adminChatData=null,adminChatTypingTimer=null,adminChatTypingLastSent=0,adminChatProfileOpen=false;
 let customerChatPolling=null,customerChatThreadId=null,customerChatData=null,customerChatTypingTimer=null,customerChatTypingLastSent=0;
 function stopAdminChatPolling(){if(adminChatPolling){clearInterval(adminChatPolling);adminChatPolling=null}if(adminChatTypingTimer){clearTimeout(adminChatTypingTimer);adminChatTypingTimer=null}}
 function stopCustomerChatPolling(){if(customerChatPolling){clearInterval(customerChatPolling);customerChatPolling=null}if(customerChatTypingTimer){clearTimeout(customerChatTypingTimer);customerChatTypingTimer=null}customerChatThreadId=null}
@@ -2592,6 +2599,7 @@ async function openAdminChatThread(threadId){
  catch(error){notify(error.message||'เปิดการสนทนาไม่สำเร็จ')}
 }
 function renderAdminChatModal(data){
+ adminChatProfileOpen=false;
  adminChatData=data;
  const order=data.order||{},customer=data.customer||{},conversation=data.conversation||(data.thread?data:null),thread=conversation?.thread||null;
  adminChatThreadId=thread?.id||null;
@@ -2603,7 +2611,7 @@ function renderAdminChatModal(data){
  const started=thread?'<div class="help" style="padding:7px 13px;background:#fff">เริ่มการสนทนาแล้ว · '+esc(chatThaiTime(thread.started_at))+(thread.ended_at?' · จบเมื่อ '+esc(chatThaiTime(thread.ended_at)):'')+'</div>':'';
  const composer=active?'<div class="chat-order-picker"><select id="admin-chat-order-select">'+chatOrdersOptions(data.orders,order.id)+'</select><button class="btn btn-soft btn-small" type="button" onclick="sendAdminChatOrder()">แนบออเดอร์</button></div><div class="chat-composer"><textarea id="admin-chat-message" maxlength="3000" placeholder="พิมพ์ข้อความถึง '+esc(customer.username||'ลูกค้า')+'" oninput="adminChatTypingChanged()"></textarea><div class="chat-composer-actions"><div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap"><label class="chat-file-label" for="admin-chat-files"><i class="fa-solid fa-paperclip"></i> แนบรูป / ไฟล์</label><input class="chat-file-input" id="admin-chat-files" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"><span class="help" id="admin-chat-file-label">สูงสุด 5 ไฟล์ · 10 MB/ไฟล์</span></div><button class="btn btn-primary btn-small" onclick="sendAdminChatMessage()"><i class="fa-solid fa-paper-plane"></i> ส่งข้อความ</button></div></div>':'';
  const closedNote=closed?'<div class="chat-ended-note">การสนทนานี้จบแล้ว · ประวัติข้อความยังคงอยู่และอ่านได้</div>':'';
- showModal('<div class="chat-header"><span class="chat-avatar"><i class="fa-solid fa-store"></i></span><div class="chat-header-info"><button type="button" class="chat-profile-link" onclick="openCreamyuAdminChatProfile()">'+esc(customer.username||order.username||'ลูกค้า')+' <i class="fa-solid fa-arrow-up-right-from-square"></i></button><small>'+esc(customer.email||'')+' · '+(order.order_no?'ออเดอร์ '+esc(order.order_no):'ไม่มีออเดอร์แนบ')+'</small></div>'+headerStatus+'<button type="button" class="btn btn-soft btn-small" onclick="openCreamyuAdminChatProfile()">โปรไฟล์</button>'+endButton+'</div>'+started+'<div class="chat-shell" style="height:min(68vh,650px);border:0;border-radius:0"><div class="chat-messages" id="admin-chat-messages">'+messageArea+'</div>'+chatTypingHtml(!!conversation?.typing?.customer,customer.username)+'</div>'+composer+startWrap+closedNote);
+ showModal('<div class="chat-header"><div class="chat-header-identity"><span class="chat-avatar"><i class="fa-solid fa-store"></i></span><div class="chat-header-info"><button type="button" class="chat-profile-link" onclick="openCreamyuAdminChatProfile()">'+esc(customer.username||order.username||'ลูกค้า')+' <i class="fa-solid fa-arrow-up-right-from-square"></i></button><small>'+esc(customer.email||'')+' · '+(order.order_no?'ออเดอร์ '+esc(order.order_no):'ไม่มีออเดอร์แนบ')+'</small></div></div>'+headerStatus+'<button type="button" class="btn btn-soft btn-small" onclick="openCreamyuAdminChatProfile()">โปรไฟล์</button>'+endButton+'</div>'+started+'<div class="chat-shell" style="height:min(68vh,650px);border:0;border-radius:0"><div class="chat-messages" id="admin-chat-messages">'+messageArea+'</div>'+chatTypingHtml(!!conversation?.typing?.customer,customer.username)+'</div>'+composer+startWrap+closedNote);
  const root=document.getElementById('modal-root'),modal=root.querySelector('.modal');if(modal)modal.classList.add('chat-modal');root.classList.add('chat-open');
  const files=document.getElementById('admin-chat-files');if(files)files.onchange=()=>{const label=document.getElementById('admin-chat-file-label');if(label)label.textContent=files.files.length?'เลือกแล้ว '+files.files.length+' ไฟล์':'สูงสุด 5 ไฟล์ · 10 MB/ไฟล์'};
  const box=document.getElementById('admin-chat-messages');if(box)box.scrollTop=box.scrollHeight;
