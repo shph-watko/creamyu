@@ -456,9 +456,9 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
 /* CREAMYU customer support chat */
 .chat-modal{width:min(900px,100%)!important;max-height:92vh!important;padding:20px!important;overflow:hidden!important}
 .chat-shell{display:flex;flex-direction:column;min-height:0;height:min(75vh,720px);background:#fffafd;border:1px solid #f1e5ef;border-radius:20px;overflow:hidden}
-.chat-header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-bottom:1px solid #f0e7f1;background:linear-gradient(110deg,#fff6fa,#f7f2ff)}
+.chat-header{display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:12px 60px 12px 14px;border-bottom:1px solid #f0e7f1;background:linear-gradient(110deg,#fff6fa,#f7f2ff);overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:none;-webkit-overflow-scrolling:touch}.chat-header::-webkit-scrollbar{display:none}.chat-header>*{flex:0 0 auto}
 .chat-avatar{width:40px;height:40px;flex:0 0 40px;border-radius:15px;display:grid;place-items:center;background:linear-gradient(145deg,#d99fbd,#a990d9);color:#fff;font-size:17px;box-shadow:0 5px 13px rgba(150,105,165,.17)}
-.chat-header-info{min-width:0;flex:1}.chat-header-info strong{display:block;color:#382d41;font-size:14px}.chat-header-info small{display:block;color:#9a8da0;font-size:10px;overflow-wrap:anywhere}
+.chat-header-info{min-width:max-content;flex:0 0 auto;white-space:nowrap}.chat-header-info strong{display:block;color:#382d41;font-size:14px;white-space:nowrap}.chat-header-info small{display:block;color:#9a8da0;font-size:10px;white-space:nowrap;overflow-wrap:normal;word-break:normal}
 .chat-status-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:99px;background:#eaf8ef;color:#57936a;font-size:10px;font-weight:600;white-space:nowrap}.chat-status-pill.closed{background:#f2edf5;color:#887a90}.chat-status-dot{width:6px;height:6px;border-radius:50%;background:#69b783}.chat-status-pill.closed .chat-status-dot{background:#aaa0b1}
 .chat-messages{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:11px;padding:16px 13px;background:radial-gradient(ellipse at 5% 0%,rgba(249,230,241,.35),transparent 35%),#fffafd;overscroll-behavior:contain}
 .chat-system-event{align-self:center;max-width:92%;padding:6px 12px;border-radius:99px;background:#f4eff6;color:#9b8fa2;font-size:10px;text-align:center}
@@ -544,8 +544,8 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
  min-height:68px;
  padding:calc(env(safe-area-inset-top,0px) + 12px) 60px 12px 14px;
 }
-#modal-root.chat-open .chat-header-info{min-width:0}
-#modal-root.chat-open .chat-header-info small{overflow-wrap:anywhere;word-break:break-word}
+#modal-root.chat-open .chat-header-info{min-width:max-content;flex:0 0 auto;white-space:nowrap}
+#modal-root.chat-open .chat-header-info small{white-space:nowrap;overflow-wrap:normal;word-break:normal}
 #modal-root.chat-open #modal-content>.help{
  flex:0 0 auto;
  padding:9px 14px!important;
@@ -669,7 +669,7 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
 .creamyu-contact-picker-actions{display:flex;gap:8px;justify-content:flex-end;padding:10px 13px 13px;border-top:1px solid #f1e8f1;background:#fffafd}
 .creamyu-contact-picker-actions .btn{min-width:92px}
 .creamyu-contact-picker-actions .btn:disabled{opacity:.45;cursor:not-allowed}
-.chat-profile-link{padding:0;border:0;background:transparent;color:#41344a;font:inherit;font-size:14px;font-weight:700;text-align:left;cursor:pointer}
+.chat-profile-link{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:transparent;color:#41344a;font:inherit;font-size:14px;font-weight:700;text-align:left;white-space:nowrap;cursor:pointer}
 .chat-profile-link i{margin-left:4px;color:#a78daa;font-size:10px}
 @media(max-width:600px){
  .creamyu-contact-widget{right:12px;bottom:calc(98px + env(safe-area-inset-bottom,0px));width:min(310px,calc(100vw - 24px))}
