@@ -6,9 +6,9 @@ export const APP_HTML = String.raw`<!doctype html>
 <meta name="theme-color" content="#fff7fc">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="manifest" href="/manifest.webmanifest?v=2">
-<link rel="icon" type="image/jpeg" sizes="32x32" href="/app-icons/creamyu-32.jpg?v=4">
-<link rel="apple-touch-icon" sizes="180x180" href="/app-icons/creamyu-180.jpg?v=4">
+<link rel="manifest" href="/manifest.webmanifest?v=3">
+<link rel="icon" type="image/jpeg" sizes="32x32" href="/app-icons/creamyu-32.jpg?v=5">
+<link rel="apple-touch-icon" sizes="180x180" href="/app-icons/creamyu-180.jpg?v=5">
 <title>CREAMYU — เติมเกมออนไลน์</title>
 <meta name="description" content="CREAMYU ร้านเติมเกมออนไลน์ เติมง่าย สะดวก ปลอดภัย พร้อมบริการตลอด 24 ชั่วโมง">
 <link rel="preconnect" href="https://fonts.googleapis.com">
