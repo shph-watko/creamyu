@@ -724,6 +724,40 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
  .creamyu-contact-launcher{min-width:176px;min-height:47px;font-size:12px}
  .creamyu-contact-panel{border-radius:20px}
 }
+
+.home-games-head{align-items:center}
+.home-games-view-all{flex:0 0 auto;min-height:40px;padding:9px 13px;border-radius:13px;white-space:nowrap;font-size:12px}
+.install-guide-modal{width:min(570px,100%)!important;max-height:min(90dvh,850px)!important;padding:0!important;overflow:auto!important;border:1px solid #f0dfef!important;border-radius:26px!important;background:linear-gradient(145deg,#fff 0%,#fff8fc 62%,#f8f3ff 100%)!important}
+.install-guide-modal .modal-close{z-index:3;top:13px;right:13px;background:rgba(255,255,255,.94);border:1px solid #f0e4f2;box-shadow:0 4px 15px rgba(90,60,110,.1)}
+.install-guide{padding:26px 25px 22px}
+.install-guide-heading{padding-right:38px}
+.install-guide-heading h2{font-size:22px;line-height:1.35;margin:0 0 5px;color:#34283e}
+.install-guide-heading p{font-size:12px;color:#8a7d91;margin:0}
+.install-guide-tabs{display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:5px;background:#f5edf6;border:1px solid #eee2f0;border-radius:15px;margin:19px 0 15px}
+.install-guide-tab{border:0;border-radius:11px;background:transparent;color:#84778b;padding:10px 8px;font:inherit;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px}
+.install-guide-tab.active{background:#fff;color:#a45696;box-shadow:0 4px 13px rgba(117,75,122,.09)}
+.install-guide-tab i{font-size:16px}
+.install-guide-panel{border:1px solid #f0e5f0;background:rgba(255,255,255,.86);border-radius:17px;padding:16px}
+.install-guide-platform{display:flex;align-items:center;gap:8px;color:#a45c9a;font-size:12px;font-weight:700;margin-bottom:10px}
+.install-guide-platform i{font-size:17px}
+.install-guide-step{display:flex;align-items:flex-start;gap:12px;padding:11px 0;border-bottom:1px solid #f1eaf1}
+.install-guide-step:last-child{border-bottom:0;padding-bottom:2px}
+.install-guide-number{flex:0 0 32px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:#edf2ff;color:#3262c9;font-family:'Outfit','Prompt',sans-serif;font-weight:700;font-size:15px}
+.install-guide-step-copy{min-width:0;flex:1;color:#514657;font-size:13px;line-height:1.65;padding-top:2px}
+.install-guide-step-copy strong{color:#3c3144;font-weight:600}
+.install-guide-step-copy .fa-share-from-square,.install-guide-step-copy .fa-plus,.install-guide-step-copy .fa-ellipsis-vertical{color:#9465ba;margin:0 3px}
+.install-guide-note{display:flex;align-items:flex-start;gap:9px;margin-top:13px;padding:11px 12px;border-radius:12px;background:#f7f3ff;color:#756987;font-size:11px;line-height:1.6}
+.install-guide-note i{color:#8c6fc0;margin-top:2px}
+.install-guide-install{display:flex;width:100%;justify-content:center;margin-top:14px;min-height:45px}
+.install-guide-foot{font-size:11px;color:#988c9c;text-align:center;margin:13px 0 0}
+@media(max-width:600px){
+ .home-games-head{align-items:center!important;gap:9px}
+ .home-games-view-all{font-size:11px;padding:8px 9px;min-height:36px;gap:6px}
+ .install-guide{padding:24px 16px 19px}
+ .install-guide-heading h2{font-size:20px}
+ .install-guide-panel{padding:13px}
+ .install-guide-step-copy{font-size:12px}
+}
 </style>
 </head>
 <body>
@@ -763,8 +797,8 @@ async function api(path,opt={}){
 }
 function notify(message,title='แจ้งเตือน'){document.getElementById('toast-title').textContent=title;document.getElementById('toast-message').textContent=message;document.getElementById('toast').classList.add('show')}
 function hideToast(){document.getElementById('toast').classList.remove('show')}
-function closeModal(){if(activeOrderReviewPrompt){const orderId=activeOrderReviewPrompt.order_id;orderReviewDismissedSession.add(orderId);activeOrderReviewPrompt=null;activeOrderReviewFacebookUrl='';orderReviewRating=0;const root=document.getElementById('modal-root'),modal=root.querySelector('.modal');root.classList.remove('show','chat-open','review-open');if(modal)modal.classList.remove('chat-modal','review-success-modal');api('/api/reviews/prompts/'+encodeURIComponent(orderId)+'/dismiss',{method:'POST',body:'{}'}).catch(()=>{});return}if(typeof adminChatProfileOpen!=='undefined'&&adminChatProfileOpen){returnFromAdminChatProfile();return}if(typeof stopAdminChatPolling==='function')stopAdminChatPolling();const root=document.getElementById('modal-root');root.classList.remove('show','chat-open','review-open');const modal=root.querySelector('.modal');if(modal)modal.classList.remove('chat-modal','review-success-modal')}
-function showModal(html){const root=document.getElementById('modal-root'),modal=root.querySelector('.modal');root.classList.remove('chat-open','review-open');if(modal)modal.classList.remove('chat-modal','review-success-modal');document.getElementById('modal-content').innerHTML=html;root.classList.add('show');if(typeof applyAdminPermissionControls==='function')applyAdminPermissionControls()}
+function closeModal(){if(document.getElementById("modal-root")?.classList.contains("install-guide-open")){try{localStorage.setItem("creamyu_install_guide_dismissed_at",String(Date.now()))}catch{}}if(activeOrderReviewPrompt){const orderId=activeOrderReviewPrompt.order_id;orderReviewDismissedSession.add(orderId);activeOrderReviewPrompt=null;activeOrderReviewFacebookUrl='';orderReviewRating=0;const root=document.getElementById('modal-root'),modal=root.querySelector('.modal');root.classList.remove('show','chat-open','review-open','install-guide-open');if(modal)modal.classList.remove('chat-modal','review-success-modal','install-guide-modal');api('/api/reviews/prompts/'+encodeURIComponent(orderId)+'/dismiss',{method:'POST',body:'{}'}).catch(()=>{});return}if(typeof adminChatProfileOpen!=='undefined'&&adminChatProfileOpen){returnFromAdminChatProfile();return}if(typeof stopAdminChatPolling==='function')stopAdminChatPolling();const root=document.getElementById('modal-root');root.classList.remove('show','chat-open','review-open','install-guide-open');const modal=root.querySelector('.modal');if(modal)modal.classList.remove('chat-modal','review-success-modal','install-guide-modal')}
+function showModal(html){const root=document.getElementById('modal-root'),modal=root.querySelector('.modal');root.classList.remove('chat-open','review-open','install-guide-open');if(modal)modal.classList.remove('chat-modal','review-success-modal','install-guide-modal');document.getElementById('modal-content').innerHTML=html;root.classList.add('show');if(typeof applyAdminPermissionControls==='function')applyAdminPermissionControls()}
 function go(page,params={}){if(page!=='messages'&&typeof stopCustomerChatPolling==='function')stopCustomerChatPolling();if(page!=='admin'&&typeof stopAdminChatPolling==='function')stopAdminChatPolling();const paths={home:'/',games:'/games',signin:'/signin',signup:'/signup',terms:'/terms',privacy:'/privacy',orders:'/orders',admin:'/admin',account:'/account',wallet:'/wallet',agent:'/agent',announcements:'/announcements',notifications:'/notifications',messages:'/messages',reviews:'/reviews','reviews-all':'/reviews/all','ban-appeal':'/ban-appeal'};const target=page==='post'?'/post/'+encodeURIComponent(params.id||''):page==='messages'&&params.threadId?'/messages?thread='+encodeURIComponent(params.threadId):(paths[page]||'/');history.pushState({page,params},'',target);render(page,params);window.scrollTo({top:0,behavior:'smooth'})}
 window.onpopstate=()=>{const p=location.pathname,postMatch=p.match(/^\/post\/([^/]+)\/?$/);if(p!=='/messages'&&typeof stopCustomerChatPolling==='function')stopCustomerChatPolling();if(p!=='/admin'&&typeof stopAdminChatPolling==='function')stopAdminChatPolling();render(postMatch?'post':p==='/games'?'games':p==='/signup'?'signup':p==='/signin'?'signin':p==='/terms'?'terms':p==='/privacy'?'privacy':p==='/orders'?'orders':p==='/admin'?'admin':p==='/account'?'account':p==='/wallet'?'wallet':p==='/agent'?'agent':p==='/announcements'?'announcements':p==='/notifications'?'notifications':p==='/reviews/all'?'reviews-all':p==='/reviews'?'reviews':p==='/messages'?'messages':p==='/ban-appeal'?'ban-appeal':'home',{threadId:new URLSearchParams(location.search).get('thread')||''})};
 const COOKIE_CONSENT_CLIENT_DEFAULTS={
@@ -978,6 +1012,7 @@ async function init(){
  }
 
  setupPwaNotifications();
+ schedulePwaInstallGuide();
  if(state.user){startOrderReviewPromptPolling(!orderReviewDeepLinkId);if(orderReviewDeepLinkId)checkPendingOrderReview(orderReviewDeepLinkId);}
  const currentUrl=new URL(location.href),oauthError=currentUrl.searchParams.get('oauth_error'),connected=currentUrl.searchParams.get('connected'),oauthSuccess=currentUrl.searchParams.get('oauth')==='success';
  if(oauthError){notify(oauthError);currentUrl.searchParams.delete('oauth_error');history.replaceState(history.state,'',currentUrl.pathname+currentUrl.search+currentUrl.hash)}
@@ -1036,7 +1071,7 @@ async function submitOrderReview(){
  catch(error){notify(error.message||'ส่งรีวิวไม่สำเร็จ');if(button){button.disabled=false;button.innerHTML='<i class="fa-regular fa-star"></i> เขียนรีวิวเลย <i class="fa-solid fa-chevron-right"></i>'}}
 }
 
-function home(){app.innerHTML='<section class="hero"><div class="wrap"><div class="hero-card"><div class="hero-copy"><h1>CREAMYU SHOP</h1><p>เลือกเกม เลือกแพ็กเกจ แล้วสั่งซื้อได้ในไม่กี่ขั้นตอน ตรวจสอบสถานะคำสั่งซื้อได้จากบัญชีของคุณ</p><div class="hero-actions"><button id="hero-primary-btn" class="btn btn-primary" onclick="document.getElementById(&quot;games&quot;).scrollIntoView({behavior:&quot;smooth&quot;})">เลือกเกมที่ต้องการ <i class="fa-solid fa-arrow-right"></i></button><button id="hero-secondary-btn" class="btn btn-outline" onclick="go(&quot;orders&quot;)"><i class="fa-solid fa-clipboard-list"></i> ตรวจสอบออเดอร์</button></div></div><div class="hero-art" id="hero-art"><div class="orb one"></div><div class="orb two"></div><div class="hero-console"><i class="fa-solid fa-gamepad"></i></div><div class="float-tag a"><i class="fa-solid fa-bolt"></i> เติมสะดวก</div><div class="float-tag b"><i class="fa-solid fa-shield-halved"></i> ตรวจสอบทุกออเดอร์</div></div></div></div></section><section class="section" id="store-posts"><div class="wrap"><div class="section-head"><div><h2>โพสต์จากร้านค้า</h2><p class="section-sub">ข่าวสาร โปรโมชั่น และกิจกรรมจาก CREAMYU</p></div></div><div id="public-posts-feed"><div class="help">กำลังโหลดโพสต์...</div></div></div></section><section class="section"><div class="wrap"><div class="banner-row" id="dynamic-banners"></div></div></section><section class="section" id="games"><div class="wrap"><div class="section-head"><div><h2>เกมยอดนิยม</h2><p class="section-sub">เลือกเกมที่ต้องการเติมได้เลย</p></div></div><label class="game-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input id="game-search-input" type="search" placeholder="ค้นหาเกม เช่น Free Fire, RoV" aria-label="ค้นหาเกม" autocomplete="off" oninput="filterHomeGames()"></label><div class="game-grid" id="game-grid">'+gameCards(state.games)+'</div></div></section><section class="section" id="customer-reviews"><div class="wrap"><div class="section-head"><div><h2>รีวิวจากลูกค้า</h2><p class="section-sub">ความประทับใจจากลูกค้าที่ใช้บริการ CREAMYU</p></div></div><div id="public-review-list"><div class="empty">กำลังโหลดรีวิวจากลูกค้า...</div></div><div class="public-review-actions"><button id="public-reviews-more" class="btn btn-soft" style="display:none" onclick="go(&quot;reviews-all&quot;)">ดูรีวิวเพิ่มเติม <i class="fa-solid fa-arrow-right"></i></button></div></div></section><section class="section" id="how"><div class="wrap"><div class="section-head"><div><h2>ใช้บริการง่าย ๆ ใน 3 ขั้นตอน</h2></div></div><div class="banner-row"><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-gamepad"></i></div><h3>1. เลือกเกมและแพ็กเกจ</h3><p class="section-sub">เลือกสินค้าที่ต้องการและกรอก UID ผู้เล่นให้ถูกต้อง</p></div><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-cloud-arrow-up"></i></div><h3>2. ชำระเงินและแนบสลิป</h3><p class="section-sub">ส่งหลักฐานการโอนเพื่อรอแอดมินตรวจสอบ</p></div><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-circle-check"></i></div><h3>3. ติดตามสถานะ</h3><p class="section-sub">ตรวจสอบการดำเนินการได้จากประวัติคำสั่งซื้อ</p></div><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-headset"></i></div><h3>มีปัญหาให้ติดต่อแอดมิน</h3><p class="section-sub">แจ้งเลขออเดอร์เพื่อให้ทีมงานช่วยตรวจสอบ</p></div></div></div></section><section class="section" id="contact"><div class="wrap"><div class="contact-card"><div class="contact-info"><div class="contact-icon"><i class="fa-solid fa-headset"></i></div><div><strong>ต้องการความช่วยเหลือ?</strong><div class="section-sub">ติดต่อแอดมิน CREAMYU เพื่อสอบถามข้อมูลหรือแจ้งปัญหา</div></div></div><a class="btn btn-soft" id="contact-btn" href="#" target="_blank" rel="noopener"><i class="fa-brands fa-line"></i> ติดต่อแอดมิน</a></div></div></section>';loadPublicSettings();loadPublicPosts();loadPublicReviews()}
+function home(){app.innerHTML='<section class="hero"><div class="wrap"><div class="hero-card"><div class="hero-copy"><h1>CREAMYU SHOP</h1><p>เลือกเกม เลือกแพ็กเกจ แล้วสั่งซื้อได้ในไม่กี่ขั้นตอน ตรวจสอบสถานะคำสั่งซื้อได้จากบัญชีของคุณ</p><div class="hero-actions"><button id="hero-primary-btn" class="btn btn-primary" onclick="document.getElementById(&quot;games&quot;).scrollIntoView({behavior:&quot;smooth&quot;})">เลือกเกมที่ต้องการ <i class="fa-solid fa-arrow-right"></i></button><button id="hero-secondary-btn" class="btn btn-outline" onclick="go(&quot;orders&quot;)"><i class="fa-solid fa-clipboard-list"></i> ตรวจสอบออเดอร์</button></div></div><div class="hero-art" id="hero-art"><div class="orb one"></div><div class="orb two"></div><div class="hero-console"><i class="fa-solid fa-gamepad"></i></div><div class="float-tag a"><i class="fa-solid fa-bolt"></i> เติมสะดวก</div><div class="float-tag b"><i class="fa-solid fa-shield-halved"></i> ตรวจสอบทุกออเดอร์</div></div></div></div></section><section class="section" id="store-posts"><div class="wrap"><div class="section-head"><div><h2>โพสต์จากร้านค้า</h2><p class="section-sub">ข่าวสาร โปรโมชั่น และกิจกรรมจาก CREAMYU</p></div></div><div id="public-posts-feed"><div class="help">กำลังโหลดโพสต์...</div></div></div></section><section class="section"><div class="wrap"><div class="banner-row" id="dynamic-banners"></div></div></section><section class="section" id="games"><div class="wrap"><div class="section-head home-games-head"><div><h2>เกมยอดนิยม</h2><p class="section-sub">เลือกเกมที่ต้องการเติมได้เลย</p></div><button type="button" class="btn btn-soft home-games-view-all" onclick="go(&quot;games&quot;)">ดูเกมทั้งหมด <i class="fa-solid fa-arrow-right"></i></button></div><label class="game-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input id="game-search-input" type="search" placeholder="ค้นหาเกม เช่น Free Fire, RoV" aria-label="ค้นหาเกม" autocomplete="off" oninput="filterHomeGames()"></label><div class="game-grid" id="game-grid">'+gameCards(state.games)+'</div></div></section><section class="section" id="customer-reviews"><div class="wrap"><div class="section-head"><div><h2>รีวิวจากลูกค้า</h2><p class="section-sub">ความประทับใจจากลูกค้าที่ใช้บริการ CREAMYU</p></div></div><div id="public-review-list"><div class="empty">กำลังโหลดรีวิวจากลูกค้า...</div></div><div class="public-review-actions"><button id="public-reviews-more" class="btn btn-soft" style="display:none" onclick="go(&quot;reviews-all&quot;)">ดูรีวิวเพิ่มเติม <i class="fa-solid fa-arrow-right"></i></button></div></div></section><section class="section" id="how"><div class="wrap"><div class="section-head"><div><h2>ใช้บริการง่าย ๆ ใน 3 ขั้นตอน</h2></div></div><div class="banner-row"><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-gamepad"></i></div><h3>1. เลือกเกมและแพ็กเกจ</h3><p class="section-sub">เลือกสินค้าที่ต้องการและกรอก UID ผู้เล่นให้ถูกต้อง</p></div><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-cloud-arrow-up"></i></div><h3>2. ชำระเงินและแนบสลิป</h3><p class="section-sub">ส่งหลักฐานการโอนเพื่อรอแอดมินตรวจสอบ</p></div><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-circle-check"></i></div><h3>3. ติดตามสถานะ</h3><p class="section-sub">ตรวจสอบการดำเนินการได้จากประวัติคำสั่งซื้อ</p></div><div class="panel-card"><div class="contact-icon"><i class="fa-solid fa-headset"></i></div><h3>มีปัญหาให้ติดต่อแอดมิน</h3><p class="section-sub">แจ้งเลขออเดอร์เพื่อให้ทีมงานช่วยตรวจสอบ</p></div></div></div></section><section class="section" id="contact"><div class="wrap"><div class="contact-card"><div class="contact-info"><div class="contact-icon"><i class="fa-solid fa-headset"></i></div><div><strong>ต้องการความช่วยเหลือ?</strong><div class="section-sub">ติดต่อแอดมิน CREAMYU เพื่อสอบถามข้อมูลหรือแจ้งปัญหา</div></div></div><a class="btn btn-soft" id="contact-btn" href="#" target="_blank" rel="noopener"><i class="fa-brands fa-line"></i> ติดต่อแอดมิน</a></div></div></section>';loadPublicSettings();loadPublicPosts();loadPublicReviews()}
 async function loadPublicReviews(){
  const box=document.getElementById('public-review-list'),more=document.getElementById('public-reviews-more');
  if(!box)return;
@@ -1130,9 +1165,10 @@ function filterHomeGames(){
  if(!input||!grid)return;
  const query=input.value.trim().toLocaleLowerCase();
  const games=Array.isArray(state.games)?state.games:[];
- if(!query){grid.innerHTML=gameCards(games);return;}
+ if(!query){grid.innerHTML=gameCards(games.slice(0,6));return;}
  const filtered=games.filter(game=>[game.name,game.description].some(value=>String(value||"").toLocaleLowerCase().includes(query)));
- grid.innerHTML=filtered.length?gameCards(filtered):'<div class="empty" style="grid-column:1/-1"><i class="fa-solid fa-magnifying-glass"></i><div>ไม่พบเกมที่ค้นหา “'+esc(input.value.trim())+'”</div><small>ลองตรวจสอบคำค้นหาอีกครั้ง</small></div>';
+ const visible=filtered.slice(0,6);
+ grid.innerHTML=visible.length?gameCards(visible):'<div class="empty" style="grid-column:1/-1"><i class="fa-solid fa-magnifying-glass"></i><div>ไม่พบเกมที่ค้นหา “'+esc(input.value.trim())+'”</div><small>ลองตรวจสอบคำค้นหาอีกครั้ง</small></div>';
 }
 async function retryHomeGames(){
  const grid=document.getElementById('game-grid');
@@ -4053,9 +4089,83 @@ function startFacebookLogin(){
  }
 }
 
-let deferredInstallPrompt=null;
-window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();deferredInstallPrompt=event;});
-window.addEventListener("appinstalled",()=>{deferredInstallPrompt=null;notify("ติดตั้ง CREAMYU บนมือถือเรียบร้อยแล้ว");});
+let deferredInstallPrompt=null,pwaInstallPlatform="android";
+function isCREAMYUInstalled(){
+ try{return window.matchMedia("(display-mode: standalone)").matches||window.navigator.standalone===true}catch{return false}
+}
+function detectPwaInstallPlatform(){
+ const ua=navigator.userAgent||"";
+ if(/iPhone|iPad|iPod/i.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1))return "ios";
+ return "android";
+}
+window.addEventListener("beforeinstallprompt",event=>{
+ event.preventDefault();
+ deferredInstallPrompt=event;
+ if(document.getElementById("pwa-install-instructions")&&pwaInstallPlatform==="android")renderPwaInstallInstructions("android");
+});
+window.addEventListener("appinstalled",()=>{
+ deferredInstallPrompt=null;
+ if(document.getElementById("modal-root")?.classList.contains("install-guide-open"))closePwaInstallGuide();
+ notify("ติดตั้ง CREAMYU บนมือถือเรียบร้อยแล้ว");
+});
+function setPwaInstallPlatform(platform){
+ pwaInstallPlatform=platform==="ios"?"ios":"android";
+ document.querySelectorAll(".install-guide-tab").forEach(button=>button.classList.toggle("active",button.dataset.platform===pwaInstallPlatform));
+ renderPwaInstallInstructions(pwaInstallPlatform);
+}
+function renderPwaInstallInstructions(platform){
+ pwaInstallPlatform=platform==="ios"?"ios":"android";
+ const panel=document.getElementById("pwa-install-instructions");
+ if(!panel)return;
+ if(pwaInstallPlatform==="ios"){
+  panel.innerHTML='<div class="install-guide-platform"><i class="fa-brands fa-apple"></i> iPhone / iPad · เพิ่มเป็นแอปบนหน้าจอโฮม</div><div class="install-guide-step"><span class="install-guide-number">1</span><div class="install-guide-step-copy"><strong>เปิดเว็บไซต์นี้ใน Safari</strong><br>การติดตั้งบน iPhone และ iPad ต้องเปิดผ่าน Safari ไม่ใช่เบราว์เซอร์ภายใน LINE หรือแอปอื่น</div></div><div class="install-guide-step"><span class="install-guide-number">2</span><div class="install-guide-step-copy">แตะปุ่ม <strong>แชร์ <i class="fa-solid fa-arrow-up-from-bracket"></i></strong> ที่แถบเครื่องมือของ Safari</div></div><div class="install-guide-step"><span class="install-guide-number">3</span><div class="install-guide-step-copy">เลื่อนรายการลง แล้วเลือก <strong>เพิ่มไปยังหน้าจอโฮม</strong></div></div><div class="install-guide-step"><span class="install-guide-number">4</span><div class="install-guide-step-copy">หากมีตัวเลือก <strong>เปิดเป็นแอปเว็บ</strong> ให้เปิดไว้ แล้วแตะ <strong>เพิ่ม</strong></div></div><div class="install-guide-note"><i class="fa-solid fa-circle-info"></i><span>เมื่อติดตั้งแล้ว ให้แตะไอคอน CREAMYU บนหน้าจอโฮมเพื่อเปิดใช้งานแบบแอป</span></div>';
+  return;
+ }
+ const ready=!!deferredInstallPrompt;
+ panel.innerHTML='<div class="install-guide-platform"><i class="fa-brands fa-android"></i> Android · ติดตั้ง CREAMYU แบบ PWA</div>'+(ready?'<div class="install-guide-step"><span class="install-guide-number">1</span><div class="install-guide-step-copy">แตะปุ่ม <strong>ติดตั้งแอป CREAMYU</strong> ด้านล่าง</div></div><div class="install-guide-step"><span class="install-guide-number">2</span><div class="install-guide-step-copy">เมื่อ Chrome แสดงหน้าต่างยืนยัน ให้แตะ <strong>ติดตั้ง</strong></div></div><div class="install-guide-step"><span class="install-guide-number">3</span><div class="install-guide-step-copy">รอให้ติดตั้งเสร็จ แล้วเปิด CREAMYU จากไอคอนบนหน้าจอแอปได้เลย</div></div><button type="button" class="btn btn-primary install-guide-install" onclick="installCREAMYU()"><i class="fa-solid fa-download"></i> ติดตั้งแอป CREAMYU</button>':'<div class="install-guide-step"><span class="install-guide-number">1</span><div class="install-guide-step-copy"><strong>เปิดเว็บไซต์นี้ด้วย Google Chrome</strong><br>หากเปิดจาก LINE หรือ Facebook ให้เลือกเปิดใน Chrome ก่อน</div></div><div class="install-guide-step"><span class="install-guide-number">2</span><div class="install-guide-step-copy">แตะเมนู <strong><i class="fa-solid fa-ellipsis-vertical"></i> จุดสามจุด</strong> มุมขวาบนของ Chrome</div></div><div class="install-guide-step"><span class="install-guide-number">3</span><div class="install-guide-step-copy">เลือก <strong>ติดตั้งแอป</strong> หรือ <strong>เพิ่มลงในหน้าจอหลัก</strong></div></div><div class="install-guide-step"><span class="install-guide-number">4</span><div class="install-guide-step-copy">แตะ <strong>ติดตั้ง</strong> เพื่อเพิ่ม CREAMYU เป็นแอปบนอุปกรณ์</div></div>')+'<div class="install-guide-note"><i class="fa-solid fa-circle-info"></i><span>CREAMYU ใช้เทคโนโลยี PWA เมื่อติดตั้งแล้วจะเปิดเป็นหน้าต่างแอปแยกจาก Chrome</span></div>';
+}
+function showPwaInstallGuide(force=false){
+ if(isCREAMYUInstalled())return;
+ if(!force){
+  try{const dismissedAt=Number(localStorage.getItem("creamyu_install_guide_dismissed_at")||0);if(dismissedAt&&Date.now()-dismissedAt<7*24*60*60*1000)return}catch{}
+ }
+ pwaInstallPlatform=detectPwaInstallPlatform();
+ const html='<div class="install-guide"><div class="install-guide-heading"><h2>ติดตั้ง CREAMYU บนมือถือ</h2><p>เพิ่มไว้บนหน้าจอ เพื่อเปิดร้านได้สะดวกเหมือนแอป</p></div><div class="install-guide-tabs"><button type="button" class="install-guide-tab" data-platform="android" onclick="setPwaInstallPlatform(&quot;android&quot;)"><i class="fa-brands fa-android"></i> Android</button><button type="button" class="install-guide-tab" data-platform="ios" onclick="setPwaInstallPlatform(&quot;ios&quot;)"><i class="fa-brands fa-apple"></i> iPhone / iPad</button></div><div id="pwa-install-instructions" class="install-guide-panel"></div><p class="install-guide-foot">ติดตั้งฟรี · ใช้งานผ่านเว็บไซต์ CREAMYU ได้เหมือนเดิม</p><button type="button" class="btn btn-plain" style="display:flex;width:100%;justify-content:center;margin-top:5px" onclick="closePwaInstallGuide()">ไว้ภายหลังก่อน</button></div>';
+ showModal(html);
+ const root=document.getElementById("modal-root"),modal=root.querySelector(".modal"),closeButton=root.querySelector(".modal-close");
+ root.classList.add("install-guide-open");
+ if(modal)modal.classList.add("install-guide-modal");
+ if(closeButton)closeButton.onclick=closePwaInstallGuide;
+ setPwaInstallPlatform(pwaInstallPlatform);
+}
+function closePwaInstallGuide(){
+ try{localStorage.setItem("creamyu_install_guide_dismissed_at",String(Date.now()))}catch{}
+ const root=document.getElementById("modal-root");
+ if(root?.classList.contains("install-guide-open"))closeModal();
+}
+function schedulePwaInstallGuide(){
+ setTimeout(function attemptPwaInstallGuide(){
+  if(isCREAMYUInstalled())return;
+  const modalRoot=document.getElementById("modal-root");
+  if(document.getElementById("cookie-consent-overlay")||modalRoot?.classList.contains("show")){
+   setTimeout(attemptPwaInstallGuide,1000);
+   return;
+  }
+  showPwaInstallGuide(false);
+ },1800);
+}
+async function installCREAMYU(){
+ if(isCREAMYUInstalled()){closePwaInstallGuide();notify("CREAMYU ติดตั้งบนอุปกรณ์นี้แล้ว");return;}
+ if(!deferredInstallPrompt){setPwaInstallPlatform("android");notify("เปิดเว็บไซต์ด้วย Google Chrome แล้วเลือกเมนู ติดตั้งแอป หรือ เพิ่มลงในหน้าจอหลัก");return;}
+ const promptEvent=deferredInstallPrompt;
+ deferredInstallPrompt=null;
+ try{
+  await promptEvent.prompt();
+  const choice=await promptEvent.userChoice;
+  if(choice&&choice.outcome==="accepted"){closePwaInstallGuide();notify("กำลังติดตั้ง CREAMYU แบบ PWA")}
+  else{notify("คุณสามารถติดตั้ง CREAMYU ภายหลังได้จากเมนู Chrome");renderPwaInstallInstructions("android")}
+ }catch(error){notify("ไม่สามารถเปิดหน้าต่างติดตั้งอัตโนมัติได้ กรุณาใช้เมนู Chrome ตามขั้นตอนด้านบน");renderPwaInstallInstructions("android")}
+}
 function base64UrlToBytes(value){const padded=value.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-value.length%4)%4);return Uint8Array.from(atob(padded),c=>c.charCodeAt(0));}
 async function syncExistingPushSubscription(){
  try{if(!("serviceWorker" in navigator)||!("PushManager" in window))return;const reg=await navigator.serviceWorker.getRegistration("/");if(!reg)return;const sub=await reg.pushManager.getSubscription();if(sub)await api("/api/push/subscribe",{method:"POST",body:JSON.stringify(sub.toJSON())});}
@@ -4086,11 +4196,6 @@ async function setupPwaNotifications(){
    catch(error){console.warn("CREAMYU permission prompt deferred",error);}
   }else if(Notification.permission==="granted")await subscribeCREAMYUPush(reg);
  }catch(error){console.warn("CREAMYU PWA setup unavailable",error);}
-}
-async function installCREAMYU(){
- if(window.matchMedia("(display-mode: standalone)").matches){notify("CREAMYU ติดตั้งบนอุปกรณ์นี้แล้ว");return;}
- if(deferredInstallPrompt){deferredInstallPrompt.prompt();const choice=await deferredInstallPrompt.userChoice;deferredInstallPrompt=null;if(choice&&choice.outcome==="accepted")notify("กำลังติดตั้ง CREAMYU");return;}
- notify("เปิดเมนูเบราว์เซอร์ แล้วเลือก “เพิ่มลงในหน้าจอหลัก” หรือ “ติดตั้งแอป” เพื่อใช้งาน CREAMYU เหมือนแอป");
 }
 async function notificationsPage(){
  if(!state.user){app.innerHTML='<div class="page-shell"><div class="wrap"><div class="content-card"><h1>การแจ้งเตือน</h1><p class="section-sub">เข้าสู่ระบบเพื่อดูประวัติการแจ้งเตือนของคุณ</p><button class="btn btn-primary" onclick="go(&quot;signin&quot;)">เข้าสู่ระบบ</button><button class="btn btn-soft" onclick="enableCREAMYUNotifications()">เปิดรับ Web Push</button></div></div></div>';return;}
