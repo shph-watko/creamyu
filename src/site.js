@@ -2869,6 +2869,7 @@ async function openAdminChatThread(threadId){
  try{
   const data=await api('/api/admin/chat/threads/'+encodeURIComponent(threadId));
   renderAdminChatModal(data);
+  if(Number(data.unread_count||0)>0)await markAdminChatRead(threadId);
   const row=Array.from(document.querySelectorAll('.admin-chat-row')).find(item=>item.dataset.threadId===threadId);
   if(row){row.classList.remove('unread');const dot=row.querySelector('.admin-chat-unread-dot');if(dot)dot.remove()}
  }catch(error){notify(error.message||'เปิดการสนทนาไม่สำเร็จ')}
