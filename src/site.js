@@ -500,6 +500,22 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
 }
 
 
+.admin-chat-inbox-list{background:#fff;border:1px solid #f0e7f1;border-radius:20px;overflow:hidden;box-shadow:var(--shadow)}
+.admin-chat-row{width:100%;display:flex;align-items:center;gap:13px;padding:14px 16px;border:0;border-bottom:1px solid #f2edf3;background:#fff;color:inherit;text-align:left;cursor:pointer;transition:background .16s ease}
+.admin-chat-row:last-child{border-bottom:0}.admin-chat-row:hover,.admin-chat-row:focus-visible{background:#fff8fc;outline:none}
+.admin-chat-avatar{position:relative;display:grid;place-items:center;flex:0 0 52px;width:52px;height:52px;border-radius:50%;overflow:hidden;background:linear-gradient(145deg,#f4d8e8,#e8ddfa);color:#a27caa;font-size:19px}
+.admin-chat-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.admin-chat-row-body{display:block;flex:1;min-width:0}
+.admin-chat-row-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:5px}
+.admin-chat-row-heading strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#302938;font-size:14px;font-weight:650}
+.admin-chat-row-heading time{flex:0 0 auto;color:#a49aa8;font-size:10px;white-space:nowrap}
+.admin-chat-row-preview{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#918895;font-size:12px;line-height:1.55}
+.admin-chat-row-status{display:block;margin-top:3px;color:#b0a6b3;font-size:10px}
+.admin-chat-row.unread .admin-chat-row-heading strong{font-weight:800;color:#211c25}
+.admin-chat-row.unread .admin-chat-row-preview{color:#625866;font-weight:600}
+.admin-chat-row-indicator{display:flex;align-items:center;justify-content:center;flex:0 0 14px;width:14px}
+.admin-chat-unread-dot{display:block;width:9px;height:9px;border-radius:50%;background:#2998ff;box-shadow:0 0 0 3px rgba(41,152,255,.12)}
+@media(max-width:600px){.admin-chat-row{gap:11px;padding:13px 12px}.admin-chat-avatar{flex-basis:48px;width:48px;height:48px}.admin-chat-row-heading strong{font-size:13px}.admin-chat-row-heading time{font-size:9px}.admin-chat-row-preview{font-size:11px}}
 /* CREAMYU customer support chat */
 .chat-modal{width:min(900px,100%)!important;max-height:92vh!important;padding:20px!important;overflow:hidden!important}
 .chat-shell{display:flex;flex-direction:column;min-height:0;height:min(75vh,720px);background:#fffafd;border:1px solid #f1e5ef;border-radius:20px;overflow:hidden}
@@ -2834,7 +2850,12 @@ async function loadAdminChatInbox(){
  box.innerHTML='<div class="empty">กำลังโหลดการสนทนา...</div>';
  try{
   const data=await api('/api/admin/chat/inbox'),threads=data.threads||[];
-  box.innerHTML=threads.length?'<div class="table-wrap"><table class="data-table"><thead><tr><th>ลูกค้า</th><th>ข้อความล่าสุด</th><th>ออเดอร์</th><th>สถานะ</th><th></th></tr></thead><tbody>'+threads.map(thread=>'<tr><td><strong>'+esc(thread.username||'ลูกค้า')+'</strong><div class="help">'+esc(thread.email||'')+'</div></td><td>'+esc(thread.last_message||'เริ่มการสนทนา')+'<div class="help">'+esc(chatThaiTime(thread.last_message_at))+(Number(thread.unread_count)?' · ยังไม่อ่าน '+Number(thread.unread_count):'')+'</div></td><td>'+esc(thread.latest_order_no||'ไม่ได้แนบออเดอร์')+'</td><td><span class="status '+(thread.status==='active'?'ok':'pending')+'">'+(thread.status==='active'?'กำลังสนทนา':'จบแล้ว')+'</span></td><td><button class="btn btn-primary btn-small" onclick="openAdminChatThread(\''+esc(thread.id)+'\')">เปิดแชท</button></td></tr>').join('')+'</tbody></table></div>':'<div class="empty"><i class="fa-regular fa-comments"></i><div>ยังไม่มีการสนทนาจากลูกค้า</div></div>';
+  box.innerHTML=threads.length?'<div class="admin-chat-inbox-list">'+threads.map(thread=>{
+   const avatar=String(thread.avatar_url||'');
+   const image=avatar.startsWith('https://')?'<img src="'+esc(avatar)+'" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">':'';
+   const unread=Number(thread.unread_count||0)>0;
+   return '<button type="button" class="admin-chat-row'+(unread?' unread':'')+'" data-thread-id="'+esc(thread.id)+'" onclick="openAdminChatThread(this.dataset.threadId)"><span class="admin-chat-avatar">'+image+'<i class="fa-solid fa-user"></i></span><span class="admin-chat-row-body"><span class="admin-chat-row-heading"><strong>'+esc(thread.username||'ลูกค้า')+'</strong><time>'+esc(chatThaiTime(thread.last_message_at||thread.started_at))+'</time></span><span class="admin-chat-row-preview">'+esc(thread.last_message||'เริ่มการสนทนา')+'</span><span class="admin-chat-row-status">'+(thread.status==='active'?'กำลังสนทนา':'จบการสนทนา')+'</span></span><span class="admin-chat-row-indicator">'+(unread?'<span class="admin-chat-unread-dot" aria-label="มีข้อความที่ยังไม่อ่าน"></span>':'')+'</span></button>';
+  }).join('')+'</div>':'<div class="empty"><i class="fa-regular fa-comments"></i><div>ยังไม่มีการสนทนาจากลูกค้า</div></div>';
  }catch(error){box.innerHTML='<div class="empty">ไม่สามารถโหลดแชทได้: '+esc(error.message)+'</div>'}
 }
 async function openAdminChatOrderDetails(orderId){
@@ -2845,8 +2866,12 @@ async function openAdminChatOrderDetails(orderId){
 }
 async function openAdminChatThread(threadId){
  stopAdminChatPolling();
- try{const data=await api('/api/admin/chat/threads/'+encodeURIComponent(threadId));renderAdminChatModal(data)}
- catch(error){notify(error.message||'เปิดการสนทนาไม่สำเร็จ')}
+ try{
+  const data=await api('/api/admin/chat/threads/'+encodeURIComponent(threadId));
+  renderAdminChatModal(data);
+  const row=Array.from(document.querySelectorAll('.admin-chat-row')).find(item=>item.dataset.threadId===threadId);
+  if(row){row.classList.remove('unread');const dot=row.querySelector('.admin-chat-unread-dot');if(dot)dot.remove()}
+ }catch(error){notify(error.message||'เปิดการสนทนาไม่สำเร็จ')}
 }
 function renderAdminChatModal(data){
  adminChatProfileOpen=false;
