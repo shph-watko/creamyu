@@ -517,6 +517,17 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
 .admin-chat-unread-dot{display:block;width:9px;height:9px;border-radius:50%;background:#2998ff;box-shadow:0 0 0 3px rgba(41,152,255,.12)}
 @media(max-width:600px){.admin-chat-row{gap:11px;padding:13px 12px}.admin-chat-avatar{flex-basis:48px;width:48px;height:48px}.admin-chat-row-heading strong{font-size:13px}.admin-chat-row-heading time{font-size:9px}.admin-chat-row-preview{font-size:11px}}
 .package-cover-preview{width:46px;height:46px;border-radius:12px;overflow:hidden;background:#f8eff8;display:grid;place-items:center;flex:0 0 46px;color:#b18db5}
+.package-option-card{display:flex!important;flex-direction:column!important;align-items:stretch!important;justify-content:flex-start!important;gap:12px!important;width:100%;margin:7px 0!important;padding:12px!important;text-align:left!important;white-space:normal!important}
+.package-option-main{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-width:0}
+.package-option-identity{display:flex;align-items:center;gap:11px;min-width:0;flex:1;text-align:left}
+.package-option-icon{display:grid;place-items:center;flex:0 0 46px;width:46px;height:46px;border-radius:12px;background:#f8eff8;color:#b18db5;font-size:17px}
+.package-option-copy{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;color:#413849;font-weight:600}
+.package-option-copy small{display:block;margin-top:3px;color:#8b8290;font-size:12px;font-weight:400;white-space:normal}
+.package-option-price{flex:0 0 auto;text-align:right;white-space:nowrap}
+.package-option-price del{display:block;color:#a99;font-size:11px}
+.package-option-image-wrap{display:block;width:100%;overflow:hidden;border:1px solid #f0e7f1;border-radius:13px;background:#fff8fc}
+.package-option-image{display:block;width:100%;height:190px;object-fit:contain;object-position:center;background:#fff8fc}
+@media(max-width:600px){.package-option-card{padding:11px!important;gap:10px!important}.package-option-image{height:180px}.package-option-icon{flex-basis:46px;width:46px;height:46px}.package-option-copy{font-size:13px}.package-option-copy small{font-size:11px}.package-option-price{font-size:13px}}
 /* CREAMYU customer support chat */
 .chat-modal{width:min(900px,100%)!important;max-height:92vh!important;padding:20px!important;overflow:hidden!important}
 .chat-shell{display:flex;flex-direction:column;min-height:0;height:min(75vh,720px);background:#fffafd;border:1px solid #f1e5ef;border-radius:20px;overflow:hidden}
@@ -1492,8 +1503,8 @@ function renderGamePackageCountries(isAgent){
  tabs.innerHTML=gamePackageCountries.map(c=>'<button type="button" role="tab" aria-selected="'+(c.id===selectedGameCountryId?'true':'false')+'" class="country-tab '+(c.id===selectedGameCountryId?'active':'')+'" onclick="selectGameCountry(&quot;'+esc(c.id)+'&quot;)">'+esc(c.name)+'</button>').join('');
  const packages=gamePackageRows.filter(p=>p.country_id===selectedGameCountryId);
  list.innerHTML=packages.length?packages.map(p=>{
-  const image=p.image_url?'<img src="'+esc(p.image_url)+'" alt="" loading="lazy" onerror="this.style.display=\'none\'">':'';
-  return '<button class="btn btn-outline" style="width:100%;justify-content:space-between;gap:12px;margin:5px 0;padding:10px 12px" onclick="choosePackage(&quot;'+esc(p.id)+'&quot;)"><span style="display:flex;align-items:center;gap:11px;min-width:0;text-align:left"><span style="position:relative;display:grid;place-items:center;flex:0 0 46px;width:46px;height:46px;border-radius:12px;overflow:hidden;background:#f8eff8;color:#b18db5"><i class="fa-solid fa-box"></i><img src="'+esc(p.image_url||'')+'" alt="" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;'+(p.image_url?'':'display:none')+'" onerror="this.style.display=\'none\'"></span><span style="display:block;min-width:0;overflow:hidden;text-overflow:ellipsis">'+esc(p.name)+(p.detail?'<small style="display:block;color:#8b8290;font-weight:400;white-space:normal">'+esc(p.detail)+'</small>':'')+'</span></span><strong style="white-space:nowrap;flex-shrink:0">'+(p.is_promo&&!isAgent?'<del style="color:#a99;display:block">'+money(p.retail_price_satang)+'</del> ':'')+money(p.price_satang||p.retail_price_satang)+'</strong></button>';
+  const packageImage=p.image_url?'<span class="package-option-image-wrap"><img class="package-option-image" src="'+esc(p.image_url)+'" alt="'+esc(p.name)+'" loading="lazy" onerror="this.closest(\'.package-option-image-wrap\').remove()"></span>':'';
+  return '<button class="btn btn-outline package-option-card" onclick="choosePackage(&quot;'+esc(p.id)+'&quot;)"><span class="package-option-main"><span class="package-option-identity"><span class="package-option-icon"><i class="fa-solid fa-box"></i></span><span class="package-option-copy">'+esc(p.name)+(p.detail?'<small>'+esc(p.detail)+'</small>':'')+'</span></span><strong class="package-option-price">'+(p.is_promo&&!isAgent?'<del>'+money(p.retail_price_satang)+'</del> ':'')+money(p.price_satang||p.retail_price_satang)+'</strong></span>'+packageImage+'</button>';
  }).join(''):'<div class="empty"><i class="fa-solid fa-box-open"></i><div>ตัวเลือกนี้ยังไม่มีแพ็กเกจจำหน่าย</div></div>';
 }
 function selectGameCountry(countryId){
