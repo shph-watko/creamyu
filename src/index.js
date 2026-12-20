@@ -91,6 +91,7 @@ function adminApiPermission(path,method) {
   if(path==="/api/admin/create-admin/status"||path==="/api/admin/users/admin")return "@legacy";
   if(path==="/api/admin/brand-logo"&&method==="POST")return "settings.brand";
   if(path==="/api/admin/uploads/images"&&method==="POST")return "assets.upload";
+  if(path==="/api/admin/package-images"&&method==="POST")return "games.packages.manage";
   if(path==="/api/admin/overview"&&method==="GET")return "reports.view";
   if(path==="/api/admin/reviews"&&method==="GET")return "reviews.view";
   if(path==="/api/admin/reviews/settings"&&method==="GET")return "reviews.view";
@@ -2227,7 +2228,7 @@ async function api(request, env, ctx) {
     const isAgent = isActiveAgent(viewer);
     const [countries,ps] = await Promise.all([
       env.DB.prepare("SELECT id,country_code,name,sort_order FROM game_countries WHERE game_id=? AND active=1 ORDER BY sort_order,id").bind(g.id).all(),
-      env.DB.prepare("SELECT p.id,p.name,p.detail,p.country_id,c.name AS country_name,p.retail_price_satang,p.agent_price_satang,p.promo_price_satang,p.promo_active,p.promo_starts_at,p.promo_ends_at,CASE WHEN ?=1 AND p.agent_price_satang>0 THEN p.agent_price_satang WHEN p.promo_active=1 AND p.promo_price_satang>0 AND (p.promo_starts_at IS NULL OR p.promo_starts_at<=datetime('now')) AND (p.promo_ends_at IS NULL OR p.promo_ends_at>=datetime('now')) THEN p.promo_price_satang ELSE p.retail_price_satang END AS price_satang,CASE WHEN p.promo_active=1 AND p.promo_price_satang>0 AND (p.promo_starts_at IS NULL OR p.promo_starts_at<=datetime('now')) AND (p.promo_ends_at IS NULL OR p.promo_ends_at>=datetime('now')) THEN 1 ELSE 0 END AS is_promo FROM packages p LEFT JOIN game_countries c ON c.id=p.country_id WHERE p.game_id=? AND p.active=1 ORDER BY COALESCE(c.sort_order,0),COALESCE(c.name,''),p.sort_order,p.id").bind(isAgent?1:0,g.id).all()
+      env.DB.prepare("SELECT p.id,p.name,p.detail,p.image_url,p.country_id,c.name AS country_name,p.retail_price_satang,p.agent_price_satang,p.promo_price_satang,p.promo_active,p.promo_starts_at,p.promo_ends_at,CASE WHEN ?=1 AND p.agent_price_satang>0 THEN p.agent_price_satang WHEN p.promo_active=1 AND p.promo_price_satang>0 AND (p.promo_starts_at IS NULL OR p.promo_starts_at<=datetime('now')) AND (p.promo_ends_at IS NULL OR p.promo_ends_at>=datetime('now')) THEN p.promo_price_satang ELSE p.retail_price_satang END AS price_satang,CASE WHEN p.promo_active=1 AND p.promo_price_satang>0 AND (p.promo_starts_at IS NULL OR p.promo_starts_at<=datetime('now')) AND (p.promo_ends_at IS NULL OR p.promo_ends_at>=datetime('now')) THEN 1 ELSE 0 END AS is_promo FROM packages p LEFT JOIN game_countries c ON c.id=p.country_id WHERE p.game_id=? AND p.active=1 ORDER BY COALESCE(c.sort_order,0),COALESCE(c.name,''),p.sort_order,p.id").bind(isAgent?1:0,g.id).all()
     ]);
     const fields = await env.DB.prepare("SELECT f.field_key,f.label,f.input_type,f.placeholder,f.required,f.max_files,f.options,f.sort_order,s.country_id FROM game_input_fields f LEFT JOIN game_input_field_scopes s ON s.field_id=f.id WHERE f.game_id=? AND f.active=1 ORDER BY f.sort_order,f.id").bind(g.id).all();
     return json({success:true,game:g,is_agent:isAgent,countries:countries.results||[],packages:ps.results || [],fields:(fields.results||[]).map(x=>Object.assign({},x,{required:!!x.required,options:(()=>{try{const parsed=JSON.parse(x.options||"[]");return Array.isArray(parsed)?parsed:[]}catch{return[]}})()}))});
@@ -3214,6 +3215,16 @@ if(path==="/api/admin/management"&&method==="GET"){
       await env.ASSETS.put(key,bytes,{httpMetadata:{contentType:mime,cacheControl:"public, max-age=31536000, immutable"}});
       await audit(env,admin.id,"asset.image.upload","image",id,{mime_type:mime,size:bytes.length});return json({success:true,url:"/media/"+id});
     }
+    if (path === "/api/admin/package-images" && method === "POST") {
+      const form=await request.formData(),file=form.get("file");
+      if(!(file instanceof File)||file.size<1||file.size>5*1024*1024)throw new HttpError("กรุณาเลือกรูปภาพขนาดไม่เกิน 5 MB");
+      const bytes=new Uint8Array(await file.arrayBuffer()),mime=await slipMime(bytes);
+      if(!mime)throw new HttpError("รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP");
+      const id=randomId(),ext=mime==="image/png"?"png":mime==="image/webp"?"webp":"jpg",key="images/"+id+"."+ext;
+      await env.ASSETS.put(key,bytes,{httpMetadata:{contentType:mime,cacheControl:"public, max-age=31536000, immutable"},customMetadata:{uploadedBy:admin.id,kind:"package"}});
+      await audit(env,admin.id,"package.image.upload","package_image",id,{mime_type:mime,size:bytes.length});
+      return json({success:true,url:"/media/"+id},201);
+    }
     if (path === "/api/admin/announcements" && method === "GET") {
       const rows=await env.DB.prepare("SELECT a.id,a.title,a.active,a.created_at,a.updated_at,(SELECT COUNT(*) FROM announcement_attachments f WHERE f.announcement_id=a.id) AS attachment_count FROM announcements a ORDER BY a.updated_at DESC,a.created_at DESC").all();
       return json({success:true,announcements:(rows.results||[]).map(x=>Object.assign({},x,{active:!!x.active}))});
@@ -3549,6 +3560,14 @@ if(path==="/api/admin/management"&&method==="GET"){
       }
       const country=countryId?await env.DB.prepare("SELECT id FROM game_countries WHERE id=? AND game_id=? AND active=1").bind(countryId,gid).first():null;
       if(!country)throw new HttpError("กรุณาเลือกประเทศ/เซิร์ฟเวอร์ของแพ็กเกจ");
+      const existingPackage=method==="PUT"?await env.DB.prepare("SELECT image_url FROM packages WHERE id=? AND game_id=?").bind(pid,gid).first():null;
+      const imageUrl=String(b.image_url===undefined?(existingPackage?.image_url||""):(b.image_url||"")).trim();
+      if(imageUrl){
+        const imageId=imageUrl.startsWith("/media/")?imageUrl.slice(7):"";
+        if(!/^[0-9a-f-]{36}$/i.test(imageId))throw new HttpError("รูปภาพแพ็กเกจไม่ถูกต้อง");
+        const stored=await env.ASSETS.list({prefix:"images/"+imageId+".",limit:1});
+        if(!stored.objects?.length)throw new HttpError("ไม่พบรูปภาพแพ็กเกจ กรุณาอัปโหลดใหม่");
+      }
       const retail=satang(b.retail_price_satang), agentPrice=satang(Number(b.agent_price_satang||0)), cost=satang(Number(b.cost_satang||0)), provider=b.provider==="24term"?"24term":"manual";
       const promoPrice=b.promo_price_satang===null || b.promo_price_satang==="" || b.promo_price_satang===undefined ? null : satang(b.promo_price_satang);
       const promoActive=b.promo_active===true && promoPrice!==null && promoPrice>0;
@@ -3562,11 +3581,11 @@ if(path==="/api/admin/management"&&method==="GET"){
       const promoStarts=normalizePromoDate(b.promo_starts_at),promoEnds=normalizePromoDate(b.promo_ends_at);
       if(promoStarts && promoEnds && promoStarts>=promoEnds) throw new HttpError("วันสิ้นสุดโปรโมชั่นต้องอยู่หลังวันเริ่มต้น");
       if (method==="POST") {
-        await env.DB.prepare("INSERT INTO packages(id,game_id,name,detail,retail_price_satang,agent_price_satang,cost_satang,provider,provider_product_code,provider_package_id,active,promo_price_satang,promo_active,promo_starts_at,promo_ends_at,country_id,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(sort_order),0)+10 FROM packages WHERE game_id=? AND country_id=?))")
-          .bind(pid,gid,name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1,promoPrice,promoActive?1:0,promoStarts,promoEnds,countryId,gid,countryId).run();
+        await env.DB.prepare("INSERT INTO packages(id,game_id,name,detail,retail_price_satang,agent_price_satang,cost_satang,provider,provider_product_code,provider_package_id,active,promo_price_satang,promo_active,promo_starts_at,promo_ends_at,country_id,image_url,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(sort_order),0)+10 FROM packages WHERE game_id=? AND country_id=?))")
+          .bind(pid,gid,name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1,promoPrice,promoActive?1:0,promoStarts,promoEnds,countryId,imageUrl||null,gid,countryId).run();
       } else {
-        await env.DB.prepare("UPDATE packages SET country_id=?,name=?,detail=?,retail_price_satang=?,agent_price_satang=?,cost_satang=?,provider=?,provider_product_code=?,provider_package_id=?,active=?,promo_price_satang=?,promo_active=?,promo_starts_at=?,promo_ends_at=?,updated_at=datetime('now') WHERE id=? AND game_id=?")
-          .bind(countryId,name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1,promoPrice,promoActive?1:0,promoStarts,promoEnds,pid,gid).run();
+        await env.DB.prepare("UPDATE packages SET country_id=?,name=?,detail=?,retail_price_satang=?,agent_price_satang=?,cost_satang=?,provider=?,provider_product_code=?,provider_package_id=?,active=?,promo_price_satang=?,promo_active=?,promo_starts_at=?,promo_ends_at=?,image_url=?,updated_at=datetime('now') WHERE id=? AND game_id=?")
+          .bind(countryId,name,String(b.detail||"").slice(0,300),retail,agentPrice,cost,provider,String(b.provider_product_code||"").slice(0,80),String(b.provider_package_id||"").slice(0,80),b.active===false?0:1,promoPrice,promoActive?1:0,promoStarts,promoEnds,imageUrl||null,pid,gid).run();
       }
       await audit(env,admin.id,"package."+method.toLowerCase(),"package",pid); return json({success:true,id:pid},method==="POST"?201:200);
     }
