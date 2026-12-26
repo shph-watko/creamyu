@@ -3800,10 +3800,8 @@ if(path==="/api/admin/management"&&method==="GET"){
       const existingPackage=method==="PUT"?await env.DB.prepare("SELECT image_url FROM packages WHERE id=? AND game_id=?").bind(pid,gid).first():null;
       const imageUrl=String(b.image_url===undefined?(existingPackage?.image_url||""):(b.image_url||"")).trim();
       if(imageUrl){
-        const imageId=imageUrl.startsWith("/media/")?imageUrl.slice(7):"";
-        if(!/^[0-9a-f-]{36}$/i.test(imageId))throw new HttpError("รูปภาพแพ็กเกจไม่ถูกต้อง");
-        const stored=await env.ASSETS.list({prefix:"images/"+imageId+".",limit:1});
-        if(!stored.objects?.length)throw new HttpError("ไม่พบรูปภาพแพ็กเกจ กรุณาอัปโหลดใหม่");
+        if(imageUrl.startsWith("icon:")){if(!/^icon:fa-(?:solid|regular|brands) fa-[a-z0-9-]{2,60}$/.test(imageUrl))throw new HttpError("ไอคอนแพ็กเกจไม่ถูกต้อง");}
+        else{const imageId=imageUrl.startsWith("/media/")?imageUrl.slice(7):"";if(!/^[0-9a-f-]{36}$/i.test(imageId))throw new HttpError("รูปภาพแพ็กเกจไม่ถูกต้อง");const stored=await env.ASSETS.list({prefix:"images/"+imageId+".",limit:1});if(!stored.objects?.length)throw new HttpError("ไม่พบรูปภาพแพ็กเกจ กรุณาอัปโหลดใหม่");}
       }
       const retail=satang(b.retail_price_satang), agentPrice=satang(Number(b.agent_price_satang||0)), cost=satang(Number(b.cost_satang||0)), provider=b.provider==="24term"?"24term":"manual";
       const promoPrice=b.promo_price_satang===null || b.promo_price_satang==="" || b.promo_price_satang===undefined ? null : satang(b.promo_price_satang);
