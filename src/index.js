@@ -2873,8 +2873,9 @@ async function api(request, env, ctx) {
     if(path==="/api/admin/wheel"&&method==="PUT"){
       const body=await readJson(request),campaign=await env.DB.prepare("SELECT id FROM wheel_campaigns WHERE id='new-year-2026'").first();
       if(!campaign)throw new HttpError("ไม่พบการตั้งค่าวงล้อ",404);
-      const name=String(body.name||"").trim().slice(0,100);
+      const name=String(body.name||"").trim().slice(0,100),kicker=String(body.kicker_text||"CREAMYU NEW YEAR 2027").trim().slice(0,80),headline=String(body.headline_text||"NEW YEAR LUCKY WHEEL").trim().slice(0,100);
       if(!name)throw new HttpError("กรุณากรอกชื่อกิจกรรม");
+      if(!kicker||!headline)throw new HttpError("กรุณากรอกข้อความหัววงล้อให้ครบ");
       const startsAt=wheelNormalizeLocalDateTime(body.starts_at),endsAt=wheelNormalizeLocalDateTime(body.ends_at);
       if(startsAt>=endsAt)throw new HttpError("วันสิ้นสุดกิจกรรมต้องอยู่หลังวันเริ่มต้น");
       const dailyFree=Math.max(0,Math.min(10,Number.parseInt(body.daily_free_limit,10)||0));
@@ -2883,8 +2884,8 @@ async function api(request, env, ctx) {
       const active=body.active?1:0;
       const weight=await env.DB.prepare("SELECT COALESCE(SUM(weight_bp),0) AS total FROM wheel_prizes WHERE campaign_id=? AND active=1").bind(campaign.id).first();
       if(active&&Number(weight?.total||0)!==10000)throw new HttpError("ก่อนเปิดกิจกรรม ต้องตั้งโอกาสรางวัลที่เปิดใช้งานให้รวมกันเท่ากับ 100%");
-      await env.DB.prepare("UPDATE wheel_campaigns SET name=?,active=?,starts_at=?,ends_at=?,daily_free_limit=?,daily_topup_limit=?,coupon_valid_days=?,updated_at=datetime('now') WHERE id=?")
-        .bind(name,active,startsAt,endsAt,dailyFree,dailyTopup,couponDays,campaign.id).run();
+      await env.DB.prepare("UPDATE wheel_campaigns SET name=?,kicker_text=?,headline_text=?,active=?,starts_at=?,ends_at=?,daily_free_limit=?,daily_topup_limit=?,coupon_valid_days=?,updated_at=datetime('now') WHERE id=?")
+        .bind(name,kicker,headline,active,startsAt,endsAt,dailyFree,dailyTopup,couponDays,campaign.id).run();
       await audit(env,admin.id,"wheel.settings.update","wheel_campaign",campaign.id,{active,starts_at:startsAt,ends_at:endsAt,daily_free_limit:dailyFree,daily_topup_limit:dailyTopup,coupon_valid_days:couponDays});
       return json({success:true});
     }
@@ -4394,8 +4395,9 @@ if(path==="/api/admin/management"&&method==="GET"){
       const imageUrl=String(b.image_url||"").trim().slice(0,500),linkUrl=String(b.link_url||"").trim().slice(0,500);
       if(imageUrl && !/^https:\/\/[^\s]+$/i.test(imageUrl) && !/^\/media\/[0-9a-f-]{36}$/i.test(imageUrl)) throw new HttpError("รูปภาพต้องเป็นไฟล์ที่อัปโหลดหรือ URL HTTPS");
       if(linkUrl && !/^https:\/\/[^\s]+$/i.test(linkUrl)) throw new HttpError("ลิงก์แบนเนอร์ต้องเป็น HTTPS");
-      await env.DB.prepare("INSERT INTO banners(id,title,subtitle,image_url,link_url,active,sort_order) VALUES(?,?,?,?,?,?,?)")
-        .bind(bid,title,String(b.subtitle||"").slice(0,200),imageUrl,linkUrl,b.active===false?0:1,Number(b.sort_order||0)).run();
+      const width=Math.max(25,Math.min(100,Number.parseInt(b.width_percent,10)||100)),height=Math.max(100,Math.min(700,Number.parseInt(b.height_px,10)||240)),opacity=Math.max(0,Math.min(1,Number.isFinite(Number(b.overlay_opacity))?Number(b.overlay_opacity):.42));
+      await env.DB.prepare("INSERT INTO banners(id,title,subtitle,image_url,link_url,active,sort_order,width_percent,height_px,overlay_opacity) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .bind(bid,title,String(b.subtitle||"").slice(0,200),imageUrl,linkUrl,b.active===false?0:1,Number(b.sort_order||0),width,height,opacity).run();
       await audit(env,admin.id,"banner.create","banner",bid); return json({success:true,id:bid},201);
     }
     const bannerRoute=path.match(/^\/api\/admin\/banners\/([^/]+)$/);
@@ -4405,8 +4407,9 @@ if(path==="/api/admin/management"&&method==="GET"){
       const imageUrl=String(b.image_url||"").trim().slice(0,500),linkUrl=String(b.link_url||"").trim().slice(0,500);
       if(imageUrl && !/^https:\/\/[^\s]+$/i.test(imageUrl) && !/^\/media\/[0-9a-f-]{36}$/i.test(imageUrl)) throw new HttpError("รูปภาพต้องเป็นไฟล์ที่อัปโหลดหรือ URL HTTPS");
       if(linkUrl && !/^https:\/\/[^\s]+$/i.test(linkUrl)) throw new HttpError("ลิงก์แบนเนอร์ต้องเป็น HTTPS");
-      await env.DB.prepare("UPDATE banners SET title=?,subtitle=?,image_url=?,link_url=?,active=?,sort_order=?,updated_at=datetime('now') WHERE id=?")
-        .bind(title,String(b.subtitle||"").slice(0,200),imageUrl,linkUrl,b.active===false?0:1,Number(b.sort_order||0),bid).run();
+      const width=Math.max(25,Math.min(100,Number.parseInt(b.width_percent,10)||100)),height=Math.max(100,Math.min(700,Number.parseInt(b.height_px,10)||240)),opacity=Math.max(0,Math.min(1,Number.isFinite(Number(b.overlay_opacity))?Number(b.overlay_opacity):.42));
+      await env.DB.prepare("UPDATE banners SET title=?,subtitle=?,image_url=?,link_url=?,active=?,sort_order=?,width_percent=?,height_px=?,overlay_opacity=?,updated_at=datetime('now') WHERE id=?")
+        .bind(title,String(b.subtitle||"").slice(0,200),imageUrl,linkUrl,b.active===false?0:1,Number(b.sort_order||0),width,height,opacity,bid).run();
       await audit(env,admin.id,"banner.update","banner",bid); return json({success:true});
     }
     if(bannerRoute && method==="DELETE"){
