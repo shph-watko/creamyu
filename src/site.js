@@ -2465,15 +2465,14 @@ function drawLuckyWheel(prizes){
  let angle=-Math.PI/2;
  const palette=["#F4B7D4","#C9A8EA","#A99BE4","#F0C59E","#F3D98B","#A9D9C7","#F3A9AE","#D2C9E7"];
  (prizes||[]).forEach((prize,index)=>{
-  const weight=Math.max(0,Number(prize.weight_bp||0))/10000*Math.PI*2;
-  if(!weight)return;
-  const next=angle+weight;
+  const sliceAngle=(Math.PI*2)/Math.max(1,(prizes||[]).length);
+  const next=angle+sliceAngle;
   ctx.beginPath();ctx.moveTo(cx,cy);ctx.arc(cx,cy,r,angle,next);ctx.closePath();
   ctx.fillStyle=/^#[0-9a-f]{6}$/i.test(prize.color||"")?prize.color:palette[index%palette.length];ctx.fill();
   ctx.lineWidth=4;ctx.strokeStyle="#fff7e5";ctx.stroke();
   const mid=(angle+next)/2,labelRadius=178,tx=cx+Math.cos(mid)*labelRadius,ty=cy+Math.sin(mid)*labelRadius;
   const text=Number(prize.discount_satang)>0?(Number(prize.discount_satang)/100).toLocaleString("th-TH")+"฿":"วืด";
-  const arcWidth=Math.max(12,weight*labelRadius),fontSize=Math.max(9,Math.min(25,arcWidth/(Math.max(1,Array.from(text).length)*.9)));
+  const arcWidth=sliceAngle*labelRadius,fontSize=Math.max(12,Math.min(25,arcWidth/(Math.max(1,Array.from(text).length)*.9)));
   ctx.save();ctx.translate(tx,ty);ctx.rotate(mid+Math.PI/2);
   const normalized=(mid+Math.PI*2)%(Math.PI*2);if(normalized>Math.PI/2&&normalized<Math.PI*1.5)ctx.rotate(Math.PI);
   ctx.textAlign="center";ctx.textBaseline="middle";ctx.shadowColor="#6a477744";ctx.shadowBlur=4;
