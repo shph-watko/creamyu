@@ -2410,7 +2410,7 @@ async function api(request, env, ctx) {
     if(!results[0]?.meta?.changes||!results[1]?.meta?.changes)throw new HttpError("สิทธิ์หมุนนี้ถูกใช้งานไปแล้ว กรุณารีเฟรชหน้า",409);
     if(discount>0&&!results[2]?.meta?.changes)throw new HttpError("บันทึกคูปองไม่สำเร็จ กรุณาติดต่อแอดมิน",500);
     await audit(env,user.id,"wheel.spin","wheel_spin",spinId,{campaign_id:campaign.id,prize_id:selected.id,discount_satang:discount,credit_type:credit.credit_type,coupon_code:couponCode});
-    const remaining=await env.DB.prepare("SELECT COUNT(*) AS total FROM wheel_spin_credits WHERE campaign_id=? AND user_id=? AND credit_date=? AND status='available'").bind(campaign.id,user.id,today).first();
+    const remaining=await env.DB.prepare("SELECT COUNT(*) AS total FROM wheel_spin_credits WHERE campaign_id=? AND user_id=? AND status='available' AND ((credit_type='daily_free' AND credit_date=?) OR credit_type='topup')").bind(campaign.id,user.id,today).first();
     return json({success:true,spin:{id:spinId,prize_id:selected.id,prize_label:selected.label,discount_satang:discount,credit_type:credit.credit_type,rotation_degrees:rotationDegrees,coupon:discount>0?{id:couponId,code:couponCode,discount_satang:discount,expires_at:expiresAt}:null},available_spins:Number(remaining?.total||0)},201);
   }
   if (path === "/api/orders" && method === "GET") {
