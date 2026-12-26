@@ -2525,7 +2525,7 @@ async function spinLuckyWheel(){
   const coupon=spin.coupon;
   showModal('<div style="text-align:center;padding:8px 0"><div style="font-size:42px;margin-bottom:8px">'+(amount>0?'🎉':'💗')+'</div><h2 style="margin:0">วงล้อหยุดแล้ว!</h2><div class="wheel-result-prize"><small>คุณได้รับรางวัล</small><strong>'+(amount>0?'ส่วนลด '+money(amount):'ไม่ได้รับส่วนลด')+'</strong><small>'+(amount>0?'นำคูปองไปใช้ตอนสั่งซื้อได้เลย':'ขอบคุณที่ร่วมสนุก ลองใหม่ได้เมื่อมีสิทธิ์นะคะ')+'</small></div>'+(coupon?'<div style="color:#8d7790;font-size:12px">รหัสคูปองส่วนลด</div><div class="wheel-result-coupon">'+esc(coupon.code)+'</div><button class="btn btn-soft" style="width:100%" onclick="copyWheelCoupon(&quot;'+esc(coupon.code)+'&quot;)"><i class="fa-regular fa-copy"></i> คัดลอกรหัสคูปอง</button><p class="help">ใช้ได้ถึง '+esc(adminThaiDate(coupon.expires_at))+' · ใช้ได้ครั้งเดียว</p>':'')+'<button class="btn btn-primary" style="width:100%;margin-top:12px" onclick="closeModal()">ตกลง</button></div>');
  }catch(error){notify(error.message||"หมุนวงล้อไม่สำเร็จ")}
- finally{wheelSpinning=false;if(button){button.disabled=!customerWheelData?.logged_in||!customerWheelData?.campaign?.is_open||Number(customerWheelData?.available_spins||0)<1;button.innerHTML='<i class="fa-solid fa-gift"></i> หมุนวงล้อเลย!'}}
+ finally{wheelSpinning=false;if(button){button.disabled=!customerWheelData?.logged_in||!customerWheelData?.campaign?.is_open||Number(customerWheelData?.weights_total_bp)!==10000||Number(customerWheelData?.available_spins||0)<1;button.innerHTML='<i class="fa-solid fa-gift"></i> หมุนวงล้อเลย!'}}
 }
 async function copyWheelCoupon(code){
  try{await navigator.clipboard.writeText(String(code||""));notify("คัดลอกรหัสคูปองแล้ว")}
