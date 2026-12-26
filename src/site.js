@@ -636,6 +636,20 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
 .order-price-summary>small{color:#98899d;font-size:11px}
 .order-discount-line{display:block;margin-top:4px;color:#af6f9d;font-size:10px}
 .wheel-checkout-empty{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:10px 12px;margin:10px 0;border:1px dashed #ead7e7;border-radius:13px;background:#fff9fd;color:#937a91;font-size:11px}
+
+.wheel-hub>div{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1.05;text-align:center;white-space:nowrap}
+.wheel-hub strong,.wheel-hub small{display:block;line-height:1.05;white-space:nowrap}
+.wheel-hub strong{font-size:15px;letter-spacing:1.1px}
+.wheel-hub small{font-size:8px;letter-spacing:1.25px}
+.wheel-prize-item>span:last-child{line-height:1.35;word-break:normal;overflow-wrap:anywhere}
+
+@media(max-width:760px){
+ #bottom-nav.bottom-nav{box-sizing:border-box;width:auto;min-height:76px;grid-template-columns:repeat(4,minmax(0,1fr));padding:7px 8px;gap:4px;isolation:isolate;overflow:hidden}
+ #bottom-nav.bottom-nav>button{box-sizing:border-box;width:100%;min-width:0;min-height:58px;height:58px;margin:0;padding:5px 2px;gap:4px;white-space:nowrap;line-height:1.15;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+ #bottom-nav.bottom-nav>button i{display:block;flex:0 0 auto;font-size:18px;line-height:1}
+ #bottom-nav.bottom-nav>button span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:10px}
+ #bottom-nav.bottom-nav>button:focus-visible{outline:2px solid #b77b9c;outline-offset:-2px}
+}
 /* CREAMYU customer support chat */
 .chat-modal{width:min(900px,100%)!important;max-height:92vh!important;padding:20px!important;overflow:hidden!important}
 .chat-shell{display:flex;flex-direction:column;min-height:0;height:min(75vh,720px);background:#fffafd;border:1px solid #f1e5ef;border-radius:20px;overflow:hidden}
@@ -919,7 +933,7 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
 <nav class="nav-links"><a href="#games" onclick="go('home');return false">รายการเกม</a><a href="#how" onclick="scrollToHow();return false">วิธีใช้บริการ</a><a href="#contact" onclick="scrollToContact();return false">ติดต่อเรา</a></nav>
 <div class="nav-spacer"></div><div id="nav-account"><button class="btn btn-primary" onclick="go('signin')"><i class="fa-regular fa-user"></i> เข้าสู่ระบบ</button></div>
 </div></header>
-<nav id="bottom-nav" class="bottom-nav" aria-label="เมนูหลัก"><button type="button" data-page="home" onclick="go('home')"><i class="fa-solid fa-house"></i><span>หน้าแรก</span></button><button type="button" data-page="games" onclick="go(&quot;games&quot;)><i class="fa-solid fa-store"></i><span>เกม</span></button><button type="button" data-page="orders" onclick="go('orders')"><i class="fa-solid fa-receipt"></i><span>ออเดอร์</span></button><button type="button" data-page="more" onclick="showMoreMenu()"><i class="fa-solid fa-ellipsis"></i><span>เพิ่มเติม</span></button></nav>
+<nav id="bottom-nav" class="bottom-nav" aria-label="เมนูหลัก"><button type="button" data-page="home" onclick="go('home')"><i class="fa-solid fa-house"></i><span>หน้าแรก</span></button><button type="button" data-page="games" onclick="go('games')"><i class="fa-solid fa-store"></i><span>เกม</span></button><button type="button" data-page="orders" onclick="go('orders')"><i class="fa-solid fa-receipt"></i><span>ออเดอร์</span></button><button type="button" data-page="more" onclick="showMoreMenu()"><i class="fa-solid fa-ellipsis"></i><span>เพิ่มเติม</span></button></nav>
 <main id="app"><div class="page-shell"><div class="wrap">กำลังโหลด...</div></div></main>
 <footer class="footer"><div class="wrap footer-inner"><div><a class="brand" href="/" onclick="go('home');return false"><span class="brand-mark"><i class="fa-solid fa-gamepad"></i></span><span>CREAMYU</span></a><small>เติมเกมง่าย ๆ ในสไตล์ที่เป็นคุณ</small></div><div class="footer-links"><a href="#" onclick="openCookieSettings();return false">ตั้งค่าคุกกี้</a><a href="/terms" onclick="go('terms');return false">เงื่อนไขการให้บริการ</a><a href="/privacy" onclick="go('privacy');return false">นโยบายความเป็นส่วนตัว</a><a href="#" id="footer-contact-link" target="_blank" rel="noopener">ติดต่อแอดมิน</a><a href="/agent" onclick="go('agent');return false">สมัครตัวแทน</a></div><small>© <span id="year"></span> CREAMYU</small></div></footer>
 <div id="modal-root" class="modal-backdrop" onclick="if(event.target===this)closeModal()"><div class="modal"><button class="modal-close" onclick="closeModal()"><i class="fa-solid fa-xmark"></i></button><div id="modal-content"></div></div></div>
@@ -2499,7 +2513,7 @@ async function loadCustomerWheel(){
   if(note)note.textContent=!d.logged_in?"เข้าสู่ระบบเพื่อรับสิทธิ์หมุนฟรีวันละ 1 ครั้ง":!open?"กิจกรรมยังไม่เปิดหรือสิ้นสุดแล้ว":!goodOdds?"วงล้อยังอยู่ระหว่างตั้งค่า โปรดติดต่อแอดมิน":Number(d.available_spins||0)<1?"ใช้สิทธิ์วันนี้ครบแล้ว พรุ่งนี้กลับมาหมุนฟรีได้อีก": "คุณมีสิทธิ์หมุน "+d.available_spins+" ครั้ง";
   if(login)login.innerHTML=d.logged_in?"":'<button class="btn btn-soft btn-small" onclick="go(&quot;signin&quot;)><i class="fa-solid fa-right-to-bracket"></i> เข้าสู่ระบบเพื่อหมุน</button>';
   const prizeBox=document.getElementById("wheel-prize-list");
-  if(prizeBox)prizeBox.innerHTML=(d.prizes||[]).map((p,index)=>'<div class="wheel-prize-item"><span class="wheel-prize-swatch" style="background:'+esc(p.color||"#dba8c8")+'"></span><span>'+esc(p.label)+' <small style="color:#a89aaa">('+((Number(p.weight_bp||0)/100).toFixed(2).replace(/\\.00$/,""))+'%)</small></span></div>').join("")||'<div class="empty">ยังไม่มีรายการรางวัล</div>';
+  if(prizeBox)prizeBox.innerHTML=(d.prizes||[]).map(p=>'<div class="wheel-prize-item"><span class="wheel-prize-swatch" style="background:'+esc(p.color||"#dba8c8")+'"></span><span>'+esc(p.label)+'</span></div>').join("")||'<div class="empty">ยังไม่มีรายการรางวัล</div>';
   const couponBox=document.getElementById("wheel-coupons-list");
   if(couponBox){
    const rows=(d.coupons||[]).slice().sort((a,b)=>(a.status==="available"?0:1)-(b.status==="available"?0:1));
