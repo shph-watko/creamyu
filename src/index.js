@@ -2836,6 +2836,96 @@ async function api(request, env, ctx) {
     if(path.startsWith("/api/admin/management/")||path==="/api/admin/management")requireStoreOwner(admin);
     else enforceAdminApiPermission(admin,path,method);
 
+    if(path==="/api/admin/wheel"&&method==="GET"){
+      const campaign=await env.DB.prepare("SELECT * FROM wheel_campaigns WHERE id='new-year-2026'").first();
+      if(!campaign)throw new HttpError("ไม่พบการตั้งค่าวงล้อ",404);
+      const [prizes,stats]=await Promise.all([
+        env.DB.prepare("SELECT p.*,COALESCE((SELECT COUNT(*) FROM wheel_spins s WHERE s.prize_id=p.id),0) AS won_count FROM wheel_prizes p WHERE p.campaign_id=? ORDER BY p.sort_order,p.id").bind(campaign.id).all(),
+        env.DB.prepare("SELECT (SELECT COUNT(*) FROM wheel_spins WHERE campaign_id=?) AS total_spins,(SELECT COUNT(*) FROM wheel_coupons WHERE campaign_id=? AND status='available' AND expires_at>=datetime('now')) AS available_coupons,(SELECT COUNT(*) FROM wheel_coupons WHERE campaign_id=? AND status='used') AS used_coupons,(SELECT COUNT(*) FROM wheel_spin_credits WHERE campaign_id=? AND credit_type='topup') AS topup_credits").bind(campaign.id,campaign.id,campaign.id,campaign.id).first()
+      ]);
+      const totalWeight=(prizes.results||[]).filter(x=>Number(x.active)===1).reduce((sum,x)=>sum+Number(x.weight_bp||0),0);
+      return json({success:true,campaign:Object.assign({},campaign,{active:!!campaign.active}),prizes:prizes.results||[],weights_total_bp:totalWeight,stats:stats||{}});
+    }
+    if(path==="/api/admin/wheel"&&method==="PUT"){
+      const body=await readJson(request),campaign=await env.DB.prepare("SELECT id FROM wheel_campaigns WHERE id='new-year-2026'").first();
+      if(!campaign)throw new HttpError("ไม่พบการตั้งค่าวงล้อ",404);
+      const name=String(body.name||"").trim().slice(0,100);
+      if(!name)throw new HttpError("กรุณากรอกชื่อกิจกรรม");
+      const startsAt=wheelNormalizeLocalDateTime(body.starts_at),endsAt=wheelNormalizeLocalDateTime(body.ends_at);
+      if(startsAt>=endsAt)throw new HttpError("วันสิ้นสุดกิจกรรมต้องอยู่หลังวันเริ่มต้น");
+      const dailyFree=Math.max(0,Math.min(10,Number.parseInt(body.daily_free_limit,10)||0));
+      const dailyTopup=Math.max(0,Math.min(10,Number.parseInt(body.daily_topup_limit,10)||0));
+      const couponDays=Math.max(1,Math.min(90,Number.parseInt(body.coupon_valid_days,10)||7));
+      const active=body.active?1:0;
+      const weight=await env.DB.prepare("SELECT COALESCE(SUM(weight_bp),0) AS total FROM wheel_prizes WHERE campaign_id=? AND active=1").bind(campaign.id).first();
+      if(active&&Number(weight?.total||0)!==10000)throw new HttpError("ก่อนเปิดกิจกรรม ต้องตั้งโอกาสรางวัลที่เปิดใช้งานให้รวมกันเท่ากับ 100%");
+      await env.DB.prepare("UPDATE wheel_campaigns SET name=?,active=?,starts_at=?,ends_at=?,daily_free_limit=?,daily_topup_limit=?,coupon_valid_days=?,updated_at=datetime('now') WHERE id=?")
+        .bind(name,active,startsAt,endsAt,dailyFree,dailyTopup,couponDays,campaign.id).run();
+      await audit(env,admin.id,"wheel.settings.update","wheel_campaign",campaign.id,{active,starts_at:startsAt,ends_at:endsAt,daily_free_limit:dailyFree,daily_topup_limit:dailyTopup,coupon_valid_days:couponDays});
+      return json({success:true});
+    }
+    if(path==="/api/admin/wheel/prizes"&&method==="POST"){
+      const body=await readJson(request),campaign=await env.DB.prepare("SELECT id FROM wheel_campaigns WHERE id='new-year-2026'").first();
+      const label=String(body.label||"").trim().slice(0,80),discountBaht=Number(body.discount_baht),chance=Number(body.chance_percent);
+      if(!label)throw new HttpError("กรุณากรอกชื่อรางวัล");
+      if(!Number.isFinite(discountBaht)||discountBaht<0||discountBaht>10000)throw new HttpError("ส่วนลดต้องอยู่ระหว่าง 0 ถึง 10,000 บาท");
+      if(!Number.isFinite(chance)||chance<0||chance>100)throw new HttpError("โอกาสออกรางวัลต้องอยู่ระหว่าง 0 ถึง 100%");
+      const color=/^#[0-9a-f]{6}$/i.test(String(body.color||""))?String(body.color):"#DDA5C8";
+      const max=await env.DB.prepare("SELECT COALESCE(MAX(sort_order),0)+10 AS next FROM wheel_prizes WHERE campaign_id=?").bind(campaign.id).first();
+      const id=randomId();
+      await env.DB.prepare("INSERT INTO wheel_prizes(id,campaign_id,label,discount_satang,weight_bp,color,active,sort_order) VALUES(?,?,?,?,?,?,?,?)")
+        .bind(id,campaign.id,label,Math.round(discountBaht*100),Math.round(chance*100),color,body.active===false?0:1,Number(max?.next||10)).run();
+      await audit(env,admin.id,"wheel.prize.create","wheel_prize",id,{label,discount_baht:discountBaht,chance_percent:chance});
+      return json({success:true,id},201);
+    }
+    const wheelPrizeRoute=path.match(/^\/api\/admin\/wheel\/prizes\/([^/]+)$/);
+    if(wheelPrizeRoute&&method==="PUT"){
+      const id=decodeURIComponent(wheelPrizeRoute[1]),body=await readJson(request),prize=await env.DB.prepare("SELECT id FROM wheel_prizes WHERE id=? AND campaign_id='new-year-2026'").bind(id).first();
+      if(!prize)throw new HttpError("ไม่พบรางวัลที่ต้องการแก้ไข",404);
+      const label=String(body.label||"").trim().slice(0,80),discountBaht=Number(body.discount_baht),chance=Number(body.chance_percent);
+      if(!label)throw new HttpError("กรุณากรอกชื่อรางวัล");
+      if(!Number.isFinite(discountBaht)||discountBaht<0||discountBaht>10000)throw new HttpError("ส่วนลดต้องอยู่ระหว่าง 0 ถึง 10,000 บาท");
+      if(!Number.isFinite(chance)||chance<0||chance>100)throw new HttpError("โอกาสออกรางวัลต้องอยู่ระหว่าง 0 ถึง 100%");
+      const color=/^#[0-9a-f]{6}$/i.test(String(body.color||""))?String(body.color):"#DDA5C8";
+      await env.DB.prepare("UPDATE wheel_prizes SET label=?,discount_satang=?,weight_bp=?,color=?,active=?,updated_at=datetime('now') WHERE id=?")
+        .bind(label,Math.round(discountBaht*100),Math.round(chance*100),color,body.active===false?0:1,id).run();
+      await audit(env,admin.id,"wheel.prize.update","wheel_prize",id,{label,discount_baht:discountBaht,chance_percent:chance,active:body.active!==false});
+      return json({success:true});
+    }
+    if(wheelPrizeRoute&&method==="DELETE"){
+      const id=decodeURIComponent(wheelPrizeRoute[1]),prize=await env.DB.prepare("SELECT id,label FROM wheel_prizes WHERE id=? AND campaign_id='new-year-2026'").bind(id).first();
+      if(!prize)throw new HttpError("ไม่พบรางวัลที่ต้องการลบ",404);
+      const used=await env.DB.prepare("SELECT COUNT(*) AS total FROM wheel_spins WHERE prize_id=?").bind(id).first();
+      if(Number(used?.total||0)>0)await env.DB.prepare("UPDATE wheel_prizes SET active=0,updated_at=datetime('now') WHERE id=?").bind(id).run();
+      else await env.DB.prepare("DELETE FROM wheel_prizes WHERE id=?").bind(id).run();
+      await audit(env,admin.id,"wheel.prize.delete","wheel_prize",id,{label:prize.label,archived:Number(used?.total||0)>0});
+      return json({success:true,archived:Number(used?.total||0)>0});
+    }
+    if(path==="/api/admin/wheel/history"&&method==="GET"){
+      const rows=await env.DB.prepare("SELECT s.id,s.spin_date,s.created_at,s.prize_label_snapshot,s.discount_satang,s.user_id,u.username,cr.credit_type,c.id AS coupon_id,c.code AS coupon_code,c.status AS coupon_status,c.expires_at,c.used_at,o.order_no AS used_order_no FROM wheel_spins s JOIN users u ON u.id=s.user_id LEFT JOIN wheel_spin_credits cr ON cr.id=s.credit_id LEFT JOIN wheel_coupons c ON c.spin_id=s.id LEFT JOIN orders o ON o.id=c.used_order_id WHERE s.campaign_id='new-year-2026' ORDER BY s.created_at DESC LIMIT 500").all();
+      return json({success:true,history:rows.results||[]});
+    }
+    if(path==="/api/admin/wheel/coupons"&&method==="GET"){
+      const rows=await env.DB.prepare("SELECT c.id,c.code,c.discount_satang,c.status,c.expires_at,c.used_at,c.created_at,c.admin_note,u.username,u.email,s.prize_label_snapshot,o.order_no AS used_order_no FROM wheel_coupons c JOIN users u ON u.id=c.user_id LEFT JOIN wheel_spins s ON s.id=c.spin_id LEFT JOIN orders o ON o.id=c.used_order_id WHERE c.campaign_id='new-year-2026' ORDER BY c.created_at DESC LIMIT 500").all();
+      return json({success:true,coupons:rows.results||[]});
+    }
+    const wheelCouponRoute=path.match(/^\/api\/admin\/wheel\/coupons\/([^/]+)$/);
+    if(wheelCouponRoute&&method==="PATCH"){
+      const id=decodeURIComponent(wheelCouponRoute[1]),body=await readJson(request),coupon=await env.DB.prepare("SELECT * FROM wheel_coupons WHERE id=? AND campaign_id='new-year-2026'").bind(id).first();
+      if(!coupon)throw new HttpError("ไม่พบคูปองที่ต้องการแก้ไข",404);
+      if(coupon.status==="used")throw new HttpError("คูปองที่ใช้ไปแล้วไม่สามารถแก้ไขหรือเปิดใช้งานซ้ำได้ เพื่อรักษาประวัติส่วนลดในคำสั่งซื้อ",409);
+      const discount=body.discount_baht===undefined?Number(coupon.discount_satang):Math.round(Number(body.discount_baht)*100);
+      if(!Number.isFinite(discount)||discount<1||discount>1000000)throw new HttpError("จำนวนส่วนลดคูปองไม่ถูกต้อง");
+      const expires=body.expires_at===undefined?String(coupon.expires_at):wheelNormalizeLocalDateTime(body.expires_at);
+      const nextStatus=String(body.status||coupon.status);
+      if(!["available","cancelled","expired"].includes(nextStatus))throw new HttpError("สถานะคูปองไม่ถูกต้อง");
+      if(nextStatus==="available"&&expires<=wheelSqlUtc())throw new HttpError("คูปองที่เปิดใช้งานต้องมีวันหมดอายุในอนาคต");
+      const note=String(body.admin_note===undefined?coupon.admin_note:body.admin_note||"").trim().slice(0,500);
+      await env.DB.prepare("UPDATE wheel_coupons SET discount_satang=?,expires_at=?,status=?,admin_note=?,updated_at=datetime('now') WHERE id=? AND status<>'used'")
+        .bind(discount,expires,nextStatus,note,id).run();
+      await audit(env,admin.id,"wheel.coupon.update","wheel_coupon",id,{discount_satang:discount,status:nextStatus});
+      return json({success:true});
+    }
     if(path==="/api/admin/reviews"&&method==="GET"){
       const rows=await env.DB.prepare("SELECT r.id,r.rating,r.review_text,r.created_at,r.order_id,r.user_id,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.total_satang,u.username,u.email FROM order_reviews r JOIN orders o ON o.id=r.order_id JOIN users u ON u.id=r.user_id ORDER BY r.created_at DESC LIMIT 500").all();
       return json({success:true,reviews:rows.results||[]});
