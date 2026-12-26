@@ -2341,6 +2341,71 @@ async function api(request, env, ctx) {
     }catch(error){if(String(error&&error.message||"").includes("UNIQUE"))throw new HttpError("คำสั่งซื้อนี้ได้รับรีวิวแล้ว",409);throw error;}
     return json({success:true,message:"ส่งรีวิวเรียบร้อยแล้ว ขอบคุณที่ใช้บริการ CREAMYU"},201);
   }
+  if(path==="/api/wheel"&&method==="GET"){
+    const viewer=await currentUser(request,env),campaign=await env.DB.prepare("SELECT * FROM wheel_campaigns WHERE id='new-year-2026'").first();
+    const today=wheelBangkokDateKey(),active=wheelCampaignOpen(campaign),prizeRows=await env.DB.prepare("SELECT id,label,discount_satang,weight_bp,color,sort_order FROM wheel_prizes WHERE campaign_id=? AND active=1 ORDER BY sort_order,id").bind(campaign?.id||"").all();
+    let credits=[],coupons=[],history=[],available=0,freeRemaining=0,topupRemaining=0;
+    if(viewer&&campaign){
+      await env.DB.prepare("UPDATE wheel_spin_credits SET status='expired' WHERE campaign_id=? AND user_id=? AND credit_date<? AND status='available'").bind(campaign.id,viewer.id,today).run();
+      await env.DB.prepare("UPDATE wheel_coupons SET status='expired',updated_at=datetime('now') WHERE campaign_id=? AND user_id=? AND status='available' AND expires_at<datetime('now')").bind(campaign.id,viewer.id).run();
+      if(active){
+        for(let slot=1;slot<=Math.max(0,Math.min(10,Number(campaign.daily_free_limit)||0));slot++){
+          await env.DB.prepare("INSERT OR IGNORE INTO wheel_spin_credits(id,campaign_id,user_id,credit_type,credit_date,slot_index,status) VALUES(?,?,?,'daily_free',?,?,'available')").bind(randomId(),campaign.id,viewer.id,today,slot).run();
+        }
+      }
+      const [creditRows,couponRows,spinRows]=await Promise.all([
+        env.DB.prepare("SELECT id,credit_type,credit_date,status,created_at FROM wheel_spin_credits WHERE campaign_id=? AND user_id=? AND credit_date=? ORDER BY CASE credit_type WHEN 'daily_free' THEN 0 ELSE 1 END,slot_index").bind(campaign.id,viewer.id,today).all(),
+        env.DB.prepare("SELECT id,code,discount_satang,status,expires_at,used_at,created_at FROM wheel_coupons WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(viewer.id).all(),
+        env.DB.prepare("SELECT s.id,s.prize_label_snapshot,s.discount_satang,s.spin_date,s.created_at,c.code,c.status AS coupon_status FROM wheel_spins s LEFT JOIN wheel_coupons c ON c.spin_id=s.id WHERE s.campaign_id=? AND s.user_id=? ORDER BY s.created_at DESC LIMIT 12").bind(campaign.id,viewer.id).all()
+      ]);
+      credits=creditRows.results||[];
+      coupons=couponRows.results||[];
+      history=spinRows.results||[];
+      available=credits.filter(x=>x.status==='available').length;
+      freeRemaining=credits.filter(x=>x.credit_type==='daily_free'&&x.status==='available').length;
+      topupRemaining=credits.filter(x=>x.credit_type==='topup'&&x.status==='available').length;
+    }
+    const totalWeight=(prizeRows.results||[]).reduce((sum,x)=>sum+Number(x.weight_bp||0),0);
+    return json({success:true,campaign:campaign?Object.assign({},campaign,{active:!!campaign.active,is_open:active}):null,prizes:prizeRows.results||[],weights_total_bp:totalWeight,today,logged_in:!!viewer,available_spins:available,free_spins_remaining:freeRemaining,topup_spins_remaining:topupRemaining,credits,coupons,history});
+  }
+  if(path==="/api/wheel/spin"&&method==="POST"){
+    const user=await userRequired(request,env),campaign=await env.DB.prepare("SELECT * FROM wheel_campaigns WHERE id='new-year-2026'").first(),now=new Date(),today=wheelBangkokDateKey(now);
+    if(!wheelCampaignOpen(campaign,now))throw new HttpError("กิจกรรมวงล้อยังไม่เปิดหรือหมดช่วงเวลาแล้ว",409);
+    const prizesResult=await env.DB.prepare("SELECT id,label,discount_satang,weight_bp,color,sort_order FROM wheel_prizes WHERE campaign_id=? AND active=1 ORDER BY sort_order,id").bind(campaign.id).all();
+    const prizes=prizesResult.results||[],totalWeight=prizes.reduce((sum,x)=>sum+Number(x.weight_bp||0),0);
+    if(!prizes.length||totalWeight!==10000)throw new HttpError("วงล้อยังตั้งค่าโอกาสรางวัลไม่ครบ 100% กรุณาติดต่อแอดมิน",409);
+    await env.DB.prepare("UPDATE wheel_spin_credits SET status='expired' WHERE campaign_id=? AND user_id=? AND credit_date<? AND status='available'").bind(campaign.id,user.id,today).run();
+    for(let slot=1;slot<=Math.max(0,Math.min(10,Number(campaign.daily_free_limit)||0));slot++){
+      await env.DB.prepare("INSERT OR IGNORE INTO wheel_spin_credits(id,campaign_id,user_id,credit_type,credit_date,slot_index,status) VALUES(?,?,?,'daily_free',?,?,'available')").bind(randomId(),campaign.id,user.id,today,slot).run();
+    }
+    const credit=await env.DB.prepare("SELECT id,credit_type FROM wheel_spin_credits WHERE campaign_id=? AND user_id=? AND credit_date=? AND status='available' ORDER BY CASE credit_type WHEN 'daily_free' THEN 0 ELSE 1 END,slot_index LIMIT 1").bind(campaign.id,user.id,today).first();
+    if(!credit)throw new HttpError("วันนี้คุณใช้สิทธิ์หมุนครบแล้ว กลับมารับสิทธิ์ฟรีใหม่วันพรุ่งนี้ หรือเติมเกมเพื่อรับสิทธิ์เพิ่ม",409);
+    const randomPoint=wheelSecureRandomInt(10000);
+    let cumulative=0,selected=null,selectedStart=0;
+    for(const prize of prizes){
+      const weight=Number(prize.weight_bp||0);
+      if(randomPoint<cumulative+weight){selected=prize;selectedStart=cumulative;break}
+      cumulative+=weight;
+    }
+    if(!selected)selected=prizes[prizes.length-1];
+    const midDegrees=(selectedStart+Number(selected.weight_bp)/2)*360/10000;
+    const rotationDegrees=6*360+((360-midDegrees)%360);
+    const spinId=randomId(),discount=Math.max(0,Number(selected.discount_satang)||0);
+    const couponId=discount>0?randomId():null;
+    const couponCode=discount>0?"NY26-"+randomToken().slice(0,8).toUpperCase():null;
+    const expiresAt=wheelSqlUtc(new Date(Date.now()+Math.max(1,Math.min(90,Number(campaign.coupon_valid_days)||7))*86400000));
+    const statements=[
+      env.DB.prepare("UPDATE wheel_spin_credits SET status='used',used_spin_id=?,used_at=datetime('now') WHERE id=? AND user_id=? AND status='available' AND credit_date=?").bind(spinId,credit.id,user.id,today),
+      env.DB.prepare("INSERT INTO wheel_spins(id,campaign_id,credit_id,user_id,prize_id,prize_label_snapshot,discount_satang,spin_date) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1").bind(spinId,campaign.id,credit.id,user.id,selected.id,selected.label,discount,today)
+    ];
+    if(discount>0)statements.push(env.DB.prepare("INSERT INTO wheel_coupons(id,code,campaign_id,spin_id,user_id,discount_satang,status,expires_at) SELECT ?,?,?,?,?,?,'available',? WHERE EXISTS(SELECT 1 FROM wheel_spins WHERE id=?)").bind(couponId,couponCode,campaign.id,spinId,user.id,discount,expiresAt,spinId));
+    const results=await env.DB.batch(statements);
+    if(!results[0]?.meta?.changes||!results[1]?.meta?.changes)throw new HttpError("สิทธิ์หมุนนี้ถูกใช้งานไปแล้ว กรุณารีเฟรชหน้า",409);
+    if(discount>0&&!results[2]?.meta?.changes)throw new HttpError("บันทึกคูปองไม่สำเร็จ กรุณาติดต่อแอดมิน",500);
+    await audit(env,user.id,"wheel.spin","wheel_spin",spinId,{campaign_id:campaign.id,prize_id:selected.id,discount_satang:discount,credit_type:credit.credit_type,coupon_code:couponCode});
+    const remaining=await env.DB.prepare("SELECT COUNT(*) AS total FROM wheel_spin_credits WHERE campaign_id=? AND user_id=? AND credit_date=? AND status='available'").bind(campaign.id,user.id,today).first();
+    return json({success:true,spin:{id:spinId,prize_id:selected.id,prize_label:selected.label,discount_satang:discount,credit_type:credit.credit_type,rotation_degrees:rotationDegrees,coupon:discount>0?{id:couponId,code:couponCode,discount_satang:discount,expires_at:expiresAt}:null},available_spins:Number(remaining?.total||0)},201);
+  }
   if (path === "/api/orders" && method === "GET") {
     const u = await userRequired(request,env);
     const rows = await env.DB.prepare("SELECT o.id,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.player_id,o.total_satang,o.payment_status,o.order_status,o.fulfillment_status,o.provider,o.provider_order_id,o.created_at,CASE WHEN EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='purchase:'||o.order_no AND wt.type='purchase') THEN 'wallet' ELSE 'promptpay' END AS payment_method,(SELECT rr.status FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_request_status,(SELECT rr.request_type FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_request_type,(SELECT rr.admin_note FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_admin_note FROM orders o WHERE o.user_id=? ORDER BY o.created_at DESC LIMIT 100").bind(u.id).all();
