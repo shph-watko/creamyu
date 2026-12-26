@@ -1725,7 +1725,7 @@ async function openOrderPayment(id){
    else if(o.fulfillment_status==='not_started'&&['unpaid','pending_review','rejected'].includes(o.payment_status))requestArea+='<button class="btn btn-outline" style="width:100%;margin-top:12px" onclick="requestOrderChange(&quot;'+esc(o.id)+'&quot;,&quot;cancel&quot;)"><i class="fa-solid fa-ban"></i> ยกเลิกคำสั่งซื้อ</button>';
   }
   const requestNote=o.refund_admin_note?'<p class="help" style="margin-top:7px">หมายเหตุจากทีมงาน: '+esc(o.refund_admin_note)+'</p>':'';
-  showModal('<h2>คำสั่งซื้อ '+esc(o.order_no)+'</h2><p class="modal-desc">'+esc(o.game_name_snapshot)+' · '+esc(o.package_name_snapshot)+'</p><div class="notice-box">ยอดชำระ <strong>'+money(o.total_satang)+'</strong><br>สถานะ: '+esc(statusText(o.order_status))+'</div>'+renderPaymentMethods(payment)+dynamicQr+slipForm+requestArea+requestNote);
+  showModal('<h2>คำสั่งซื้อ '+esc(o.order_no)+'</h2><p class="modal-desc">'+esc(o.game_name_snapshot)+' · '+esc(o.package_name_snapshot)+'</p><div class="notice-box">'+(Number(o.discount_satang)>0?'<div style="display:flex;justify-content:space-between;gap:8px"><span>ส่วนลดคูปอง</span><strong>-'+money(o.discount_satang)+'</strong></div>':'')+'<div style="display:flex;justify-content:space-between;gap:8px"><span>ยอดชำระ</span><strong>'+money(o.total_satang)+'</strong></div><div class="help" style="margin-top:5px">สถานะ: '+esc(statusText(o.order_status))+'</div></div>'+renderPaymentMethods(payment)+dynamicQr+slipForm+requestArea+requestNote);
  }catch(e){notify(e.message)}
 }
 function requestOrderChange(id,action){
