@@ -2144,7 +2144,7 @@ async function api(request, env, ctx) {
   }
 
   if (path === "/api/banners" && method === "GET") {
-    const rows = await env.DB.prepare("SELECT id,title,subtitle,image_url,link_url,sort_order,text_size_px,text_color,text_outline_color,text_outline_width_px FROM banners WHERE active=1 ORDER BY sort_order,id LIMIT 12").all();
+    const rows = await env.DB.prepare("SELECT id,title,subtitle,image_url,link_url,sort_order,width_percent,height_px,overlay_opacity,text_size_px,text_color,text_outline_color,text_outline_width_px FROM banners WHERE active=1 ORDER BY sort_order,id LIMIT 12").all();
     return json({success:true,banners:rows.results||[]});
   }
   
