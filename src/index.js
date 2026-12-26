@@ -2458,28 +2458,43 @@ async function api(request, env, ctx) {
     const promoActive=Number(p.promo_active)===1 && Number(p.promo_price_satang||0)>0 &&
       (!p.promo_starts_at || String(p.promo_starts_at)<=currentUtc) &&
       (!p.promo_ends_at || String(p.promo_ends_at)>=currentUtc);
-    const price = isAgent && p.agent_price_satang>0 ? p.agent_price_satang : promoActive ? p.promo_price_satang : p.retail_price_satang;
+    const basePrice = isAgent && p.agent_price_satang>0 ? p.agent_price_satang : promoActive ? p.promo_price_satang : p.retail_price_satang;
+    const couponId=String(b.coupon_id||"").trim();
+    let coupon=null,discount=0;
+    if(couponId){
+      coupon=await env.DB.prepare("SELECT id,code,discount_satang FROM wheel_coupons WHERE id=? AND user_id=? AND status='available' AND expires_at>=datetime('now')").bind(couponId,u.id).first();
+      if(!coupon)throw new HttpError("คูปองนี้ถูกใช้ไปแล้ว หมดอายุ หรือไม่ใช่คูปองของบัญชีคุณ กรุณาเลือกคูปองใหม่",409);
+      discount=Math.min(Number(coupon.discount_satang)||0,Math.max(0,basePrice-1));
+      if(discount<1)throw new HttpError("ยอดสั่งซื้อนี้ไม่สามารถใช้ส่วนลดคูปองได้",409);
+    }
+    const price=Math.max(1,basePrice-discount);
     const oid = randomId(), no = orderNumber(), useWallet = b.pay_with_wallet===true;
     const paymentStatus = useWallet ? "approved" : "unpaid";
     const orderStatus = useWallet ? "paid" : "awaiting_payment";
     const statements = [];
     if (useWallet) {
-      statements.push(env.DB.prepare("UPDATE wallets SET balance_satang=balance_satang-?,updated_at=datetime('now') WHERE user_id=? AND balance_satang>=?").bind(price,u.id,price));
+      statements.push(env.DB.prepare("UPDATE wallets SET balance_satang=balance_satang-?,updated_at=datetime('now') WHERE user_id=? AND balance_satang>=? AND (? IS NULL OR EXISTS(SELECT 1 FROM wheel_coupons WHERE id=? AND user_id=? AND status='available' AND expires_at>=datetime('now')))").bind(price,u.id,price,couponId||null,couponId||null,u.id));
       statements.push(env.DB.prepare("INSERT INTO wallet_transactions(id,user_id,type,amount_satang,status,reference,description) SELECT ?,?,'purchase',?,'completed',?,'ชำระคำสั่งซื้อด้วยเครดิต' WHERE changes()=1").bind(randomId(),u.id,price,"purchase:"+no));
-      statements.push(env.DB.prepare("INSERT INTO orders(id,order_no,user_id,game_id,package_id,game_name_snapshot,package_name_snapshot,player_id,player_note,player_data_enc,total_satang,cost_satang,payment_status,order_status,provider,provider_reference) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM wallet_transactions WHERE reference=? AND type='purchase')").bind(oid,no,u.id,p.gid,p.id,p.game_name,p.name,player,note,playerDataEnc,price,p.cost_satang,paymentStatus,orderStatus,p.provider,no,"purchase:"+no));
+      statements.push(env.DB.prepare("INSERT INTO orders(id,order_no,user_id,game_id,package_id,game_name_snapshot,package_name_snapshot,player_id,player_note,player_data_enc,total_satang,cost_satang,payment_status,order_status,provider,provider_reference,coupon_id,discount_satang) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM wallet_transactions WHERE reference=? AND type='purchase') AND (? IS NULL OR EXISTS(SELECT 1 FROM wheel_coupons WHERE id=? AND user_id=? AND status='available' AND expires_at>=datetime('now')))").bind(oid,no,u.id,p.gid,p.id,p.game_name,p.name,player,note,playerDataEnc,price,p.cost_satang,paymentStatus,orderStatus,p.provider,no,couponId||null,discount,"purchase:"+no,couponId||null,couponId||null,u.id));
+      if(couponId)statements.push(env.DB.prepare("UPDATE wheel_coupons SET status='used',used_order_id=?,used_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND user_id=? AND status='available' AND EXISTS(SELECT 1 FROM orders WHERE id=? AND coupon_id=?)").bind(oid,couponId,u.id,oid,couponId));
+    } else if(couponId) {
+      statements.push(env.DB.prepare("INSERT INTO orders(id,order_no,user_id,game_id,package_id,game_name_snapshot,package_name_snapshot,player_id,player_note,player_data_enc,total_satang,cost_satang,payment_status,order_status,provider,provider_reference,coupon_id,discount_satang) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM wheel_coupons WHERE id=? AND user_id=? AND status='available' AND expires_at>=datetime('now'))").bind(oid,no,u.id,p.gid,p.id,p.game_name,p.name,player,note,playerDataEnc,price,p.cost_satang,paymentStatus,orderStatus,p.provider,no,couponId,discount,couponId,u.id));
+      statements.push(env.DB.prepare("UPDATE wheel_coupons SET status='used',used_order_id=?,used_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND user_id=? AND status='available' AND EXISTS(SELECT 1 FROM orders WHERE id=? AND coupon_id=?)").bind(oid,couponId,u.id,oid,couponId));
     } else {
-      statements.push(env.DB.prepare("INSERT INTO orders(id,order_no,user_id,game_id,package_id,game_name_snapshot,package_name_snapshot,player_id,player_note,player_data_enc,total_satang,cost_satang,payment_status,order_status,provider,provider_reference) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      statements.push(env.DB.prepare("INSERT INTO orders(id,order_no,user_id,game_id,package_id,game_name_snapshot,package_name_snapshot,player_id,player_note,player_data_enc,total_satang,cost_satang,payment_status,order_status,provider,provider_reference,coupon_id,discount_satang) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, ?,NULL,0)")
         .bind(oid,no,u.id,p.gid,p.id,p.game_name,p.name,player,note,playerDataEnc,price,p.cost_satang,paymentStatus,orderStatus,p.provider,no));
     }
     const results = await env.DB.batch(statements);
-    if (useWallet && (!results[0].meta.changes || !results[1].meta.changes || !results[2].meta.changes)) {
+    if (useWallet && (!results[0]?.meta?.changes || !results[1]?.meta?.changes || !results[2]?.meta?.changes || (couponId&&!results[3]?.meta?.changes))) {
+      if(couponId&&!results[0]?.meta?.changes)throw new HttpError("คูปองนี้ไม่พร้อมใช้งานแล้ว หรือเครดิตคงเหลือไม่เพียงพอ กรุณาตรวจสอบอีกครั้ง",409);
       throw new HttpError("เครดิตคงเหลือไม่เพียงพอ กรุณาเติมเครดิตก่อนสั่งซื้อ",409);
     }
-    await createAdminAlert(env,ctx,{type:useWallet?"wallet_order":"new_order",title:useWallet?"มีคำสั่งซื้อใหม่ (ชำระด้วยเครดิต)":"มีคำสั่งซื้อใหม่",message:"เลขออเดอร์ "+no+" · "+p.game_name+" · "+p.name+" · ลูกค้า "+u.username+" · "+(price/100).toFixed(2)+" บาท",entity_type:"order",entity_id:oid,link_url:"/admin"});
-    await createUserNotification(env,u.id,{title:"ได้รับคำสั่งซื้อแล้ว",message:"คำสั่งซื้อ "+no+" · "+p.game_name+" · "+p.name+" · "+(price/100).toFixed(2)+" บาท",link_url:"/orders",category:"order"},ctx,{push:true,email:true});
+    if(!useWallet&&couponId&&(!results[0]?.meta?.changes||!results[1]?.meta?.changes))throw new HttpError("คูปองนี้ถูกใช้ไปแล้วหรือหมดอายุ กรุณาเลือกคูปองใหม่",409);
+    await createAdminAlert(env,ctx,{type:useWallet?"wallet_order":"new_order",title:useWallet?"มีคำสั่งซื้อใหม่ (ชำระด้วยเครดิต)":"มีคำสั่งซื้อใหม่",message:"เลขออเดอร์ "+no+" · "+p.game_name+" · "+p.name+" · ลูกค้า "+u.username+(discount?" · ใช้คูปองลด "+(discount/100).toFixed(2)+" บาท":"")+" · "+(price/100).toFixed(2)+" บาท",entity_type:"order",entity_id:oid,link_url:"/admin"});
+    await createUserNotification(env,u.id,{title:"ได้รับคำสั่งซื้อแล้ว",message:"คำสั่งซื้อ "+no+" · "+p.game_name+" · "+p.name+(discount?" · ใช้ส่วนลด "+(discount/100).toFixed(2)+" บาท":"")+" · ยอดชำระ "+(price/100).toFixed(2)+" บาท",link_url:"/orders",category:"order"},ctx,{push:true,email:true});
     let fulfillment=null;
     if(useWallet && p.provider==="24term") fulfillment=await submit24TermOrder(env,oid,ctx);
-    return json({success:true,order:{id:oid,order_no:no,total_satang:price,payment_method:useWallet?"wallet":"promptpay",payment_status:paymentStatus,fulfillment:fulfillment?.submitted?"processing":fulfillment?.reason||null}},201);
+    return json({success:true,order:{id:oid,order_no:no,total_satang:price,discount_satang:discount,coupon_code:coupon?.code||null,payment_method:useWallet?"wallet":"promptpay",payment_status:paymentStatus,fulfillment:fulfillment?.submitted?"processing":fulfillment?.reason||null}},201);
   }
   const customerRefundRoute=path.match(/^\/api\/orders\/([^/]+)\/refund-request$/);
   if(customerRefundRoute&&method==="POST"){
