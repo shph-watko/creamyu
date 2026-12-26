@@ -2144,7 +2144,7 @@ async function api(request, env, ctx) {
   }
 
   if (path === "/api/banners" && method === "GET") {
-    const rows = await env.DB.prepare("SELECT id,title,subtitle,image_url,link_url,sort_order FROM banners WHERE active=1 ORDER BY sort_order,id LIMIT 12").all();
+    const rows = await env.DB.prepare("SELECT id,title,subtitle,image_url,link_url,sort_order,text_size_px,text_color,text_outline_color,text_outline_width_px FROM banners WHERE active=1 ORDER BY sort_order,id LIMIT 12").all();
     return json({success:true,banners:rows.results||[]});
   }
   
@@ -4394,8 +4394,8 @@ if(path==="/api/admin/management"&&method==="GET"){
       if(imageUrl && !/^https:\/\/[^\s]+$/i.test(imageUrl) && !/^\/media\/[0-9a-f-]{36}$/i.test(imageUrl)) throw new HttpError("รูปภาพต้องเป็นไฟล์ที่อัปโหลดหรือ URL HTTPS");
       if(linkUrl && !/^https:\/\/[^\s]+$/i.test(linkUrl)) throw new HttpError("ลิงก์แบนเนอร์ต้องเป็น HTTPS");
       const width=Math.max(25,Math.min(100,Number.parseInt(b.width_percent,10)||100)),height=Math.max(100,Math.min(700,Number.parseInt(b.height_px,10)||240)),opacity=Math.max(0,Math.min(1,Number.isFinite(Number(b.overlay_opacity))?Number(b.overlay_opacity):1)),textSize=Math.max(12,Math.min(48,Number.parseInt(b.text_size_px,10)||22)),textColor=/^#[0-9a-f]{6}$/i.test(String(b.text_color||""))?String(b.text_color).toLowerCase():"#ffffff";
-      await env.DB.prepare("INSERT INTO banners(id,title,subtitle,image_url,link_url,active,sort_order,width_percent,height_px,overlay_opacity,text_size_px,text_color) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
-        .bind(bid,title,String(b.subtitle||"").slice(0,200),imageUrl,linkUrl,b.active===false?0:1,Number(b.sort_order||0),width,height,opacity,textSize,textColor).run();
+      await env.DB.prepare("INSERT INTO banners(id,title,subtitle,image_url,link_url,active,sort_order,width_percent,height_px,overlay_opacity,text_size_px,text_color,text_outline_color,text_outline_width_px) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(bid,title,String(b.subtitle||"").slice(0,200),imageUrl,linkUrl,b.active===false?0:1,Number(b.sort_order||0),width,height,opacity,textSize,textColor,/^#[0-9a-f]{6}$/i.test(String(b.text_outline_color||""))?String(b.text_outline_color).toLowerCase():"#000000",Math.max(0,Math.min(6,Number(b.text_outline_width_px)||0))).run();
       await audit(env,admin.id,"banner.create","banner",bid); return json({success:true,id:bid},201);
     }
     const bannerRoute=path.match(/^\/api\/admin\/banners\/([^/]+)$/);
@@ -4406,8 +4406,8 @@ if(path==="/api/admin/management"&&method==="GET"){
       if(imageUrl && !/^https:\/\/[^\s]+$/i.test(imageUrl) && !/^\/media\/[0-9a-f-]{36}$/i.test(imageUrl)) throw new HttpError("รูปภาพต้องเป็นไฟล์ที่อัปโหลดหรือ URL HTTPS");
       if(linkUrl && !/^https:\/\/[^\s]+$/i.test(linkUrl)) throw new HttpError("ลิงก์แบนเนอร์ต้องเป็น HTTPS");
       const width=Math.max(25,Math.min(100,Number.parseInt(b.width_percent,10)||100)),height=Math.max(100,Math.min(700,Number.parseInt(b.height_px,10)||240)),opacity=Math.max(0,Math.min(1,Number.isFinite(Number(b.overlay_opacity))?Number(b.overlay_opacity):1)),textSize=Math.max(12,Math.min(48,Number.parseInt(b.text_size_px,10)||22)),textColor=/^#[0-9a-f]{6}$/i.test(String(b.text_color||""))?String(b.text_color).toLowerCase():"#ffffff";
-      await env.DB.prepare("UPDATE banners SET title=?,subtitle=?,image_url=?,link_url=?,active=?,sort_order=?,width_percent=?,height_px=?,overlay_opacity=?,text_size_px=?,text_color=?,updated_at=datetime('now') WHERE id=?")
-        .bind(title,String(b.subtitle||"").slice(0,200),imageUrl,linkUrl,b.active===false?0:1,Number(b.sort_order||0),width,height,opacity,textSize,textColor,bid).run();
+      await env.DB.prepare("UPDATE banners SET title=?,subtitle=?,image_url=?,link_url=?,active=?,sort_order=?,width_percent=?,height_px=?,overlay_opacity=?,text_size_px=?,text_color=?,text_outline_color=?,text_outline_width_px=?,updated_at=datetime('now') WHERE id=?")
+        .bind(title,String(b.subtitle||"").slice(0,200),imageUrl,linkUrl,b.active===false?0:1,Number(b.sort_order||0),width,height,opacity,textSize,textColor,/^#[0-9a-f]{6}$/i.test(String(b.text_outline_color||""))?String(b.text_outline_color).toLowerCase():"#000000",Math.max(0,Math.min(6,Number(b.text_outline_width_px)||0)),bid).run();
       await audit(env,admin.id,"banner.update","banner",bid); return json({success:true});
     }
     if(bannerRoute && method==="DELETE"){
