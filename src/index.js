@@ -4395,9 +4395,9 @@ if(path==="/api/admin/management"&&method==="GET"){
       const imageUrl=String(b.image_url||"").trim().slice(0,500),linkUrl=String(b.link_url||"").trim().slice(0,500);
       if(imageUrl && !/^https:\/\/[^\s]+$/i.test(imageUrl) && !/^\/media\/[0-9a-f-]{36}$/i.test(imageUrl)) throw new HttpError("รูปภาพต้องเป็นไฟล์ที่อัปโหลดหรือ URL HTTPS");
       if(linkUrl && !/^https:\/\/[^\s]+$/i.test(linkUrl)) throw new HttpError("ลิงก์แบนเนอร์ต้องเป็น HTTPS");
-      const width=Math.max(25,Math.min(100,Number.parseInt(b.width_percent,10)||100)),height=Math.max(100,Math.min(700,Number.parseInt(b.height_px,10)||240)),opacity=Math.max(0,Math.min(1,Number.isFinite(Number(b.overlay_opacity))?Number(b.overlay_opacity):.42));
-      await env.DB.prepare("INSERT INTO banners(id,title,subtitle,image_url,link_url,active,sort_order,width_percent,height_px,overlay_opacity) VALUES(?,?,?,?,?,?,?,?,?,?)")
-        .bind(bid,title,String(b.subtitle||"").slice(0,200),imageUrl,linkUrl,b.active===false?0:1,Number(b.sort_order||0),width,height,opacity).run();
+      const width=Math.max(25,Math.min(100,Number.parseInt(b.width_percent,10)||100)),height=Math.max(100,Math.min(700,Number.parseInt(b.height_px,10)||240)),opacity=Math.max(0,Math.min(1,Number.isFinite(Number(b.overlay_opacity))?Number(b.overlay_opacity):1)),textSize=Math.max(12,Math.min(48,Number.parseInt(b.text_size_px,10)||22)),textColor=/^#[0-9a-f]{6}$/i.test(String(b.text_color||""))?String(b.text_color).toLowerCase():"#ffffff";
+      await env.DB.prepare("INSERT INTO banners(id,title,subtitle,image_url,link_url,active,sort_order,width_percent,height_px,overlay_opacity,text_size_px,text_color) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(bid,title,String(b.subtitle||"").slice(0,200),imageUrl,linkUrl,b.active===false?0:1,Number(b.sort_order||0),width,height,opacity,textSize,textColor).run();
       await audit(env,admin.id,"banner.create","banner",bid); return json({success:true,id:bid},201);
     }
     const bannerRoute=path.match(/^\/api\/admin\/banners\/([^/]+)$/);
@@ -4407,9 +4407,9 @@ if(path==="/api/admin/management"&&method==="GET"){
       const imageUrl=String(b.image_url||"").trim().slice(0,500),linkUrl=String(b.link_url||"").trim().slice(0,500);
       if(imageUrl && !/^https:\/\/[^\s]+$/i.test(imageUrl) && !/^\/media\/[0-9a-f-]{36}$/i.test(imageUrl)) throw new HttpError("รูปภาพต้องเป็นไฟล์ที่อัปโหลดหรือ URL HTTPS");
       if(linkUrl && !/^https:\/\/[^\s]+$/i.test(linkUrl)) throw new HttpError("ลิงก์แบนเนอร์ต้องเป็น HTTPS");
-      const width=Math.max(25,Math.min(100,Number.parseInt(b.width_percent,10)||100)),height=Math.max(100,Math.min(700,Number.parseInt(b.height_px,10)||240)),opacity=Math.max(0,Math.min(1,Number.isFinite(Number(b.overlay_opacity))?Number(b.overlay_opacity):.42));
-      await env.DB.prepare("UPDATE banners SET title=?,subtitle=?,image_url=?,link_url=?,active=?,sort_order=?,width_percent=?,height_px=?,overlay_opacity=?,updated_at=datetime('now') WHERE id=?")
-        .bind(title,String(b.subtitle||"").slice(0,200),imageUrl,linkUrl,b.active===false?0:1,Number(b.sort_order||0),width,height,opacity,bid).run();
+      const width=Math.max(25,Math.min(100,Number.parseInt(b.width_percent,10)||100)),height=Math.max(100,Math.min(700,Number.parseInt(b.height_px,10)||240)),opacity=Math.max(0,Math.min(1,Number.isFinite(Number(b.overlay_opacity))?Number(b.overlay_opacity):1)),textSize=Math.max(12,Math.min(48,Number.parseInt(b.text_size_px,10)||22)),textColor=/^#[0-9a-f]{6}$/i.test(String(b.text_color||""))?String(b.text_color).toLowerCase():"#ffffff";
+      await env.DB.prepare("UPDATE banners SET title=?,subtitle=?,image_url=?,link_url=?,active=?,sort_order=?,width_percent=?,height_px=?,overlay_opacity=?,text_size_px=?,text_color=?,updated_at=datetime('now') WHERE id=?")
+        .bind(title,String(b.subtitle||"").slice(0,200),imageUrl,linkUrl,b.active===false?0:1,Number(b.sort_order||0),width,height,opacity,textSize,textColor,bid).run();
       await audit(env,admin.id,"banner.update","banner",bid); return json({success:true});
     }
     if(bannerRoute && method==="DELETE"){
