@@ -2395,7 +2395,9 @@ async function api(request, env, ctx) {
       cumulative+=weight;
     }
     if(!selected)selected=prizes[prizes.length-1];
-    const midDegrees=(selectedStart+Number(selected.weight_bp)/2)*360/10000;
+    const selectedIndex=prizes.findIndex(prize=>prize.id===selected.id);
+    if(selectedIndex<0)throw new HttpError("ไม่พบช่องรางวัลที่สุ่มได้ กรุณาลองใหม่",500);
+    const midDegrees=(selectedIndex+0.5)*360/prizes.length;
     const rotationDegrees=6*360+((360-midDegrees)%360);
     const spinId=randomId(),discount=Math.max(0,Number(selected.discount_satang)||0);
     const couponId=discount>0?randomId():null;
