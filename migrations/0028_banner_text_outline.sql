@@ -1,0 +1,2 @@
+ALTER TABLE banners ADD COLUMN text_outline_color TEXT NOT NULL DEFAULT '#000000';
+ALTER TABLE banners ADD COLUMN text_outline_width_px REAL NOT NULL DEFAULT 0;
