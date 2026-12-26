@@ -1190,6 +1190,13 @@ function wheelCampaignOpen(campaign,when=new Date()){
  const local=wheelBangkokDateTime(when);
  return local>=String(campaign.starts_at||"")&&local<String(campaign.ends_at||"");
 }
+function wheelBangkokInputToUtc(value){
+ const raw=String(value||"").trim();
+ if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw))throw new HttpError("กรุณากำหนดวันหมดอายุให้ถูกต้อง");
+ const date=new Date(raw+":00+07:00");
+ if(!Number.isFinite(date.getTime()))throw new HttpError("วันหมดอายุไม่ถูกต้อง");
+ return wheelSqlUtc(date);
+}
 function wheelNormalizeLocalDateTime(value){
  const raw=String(value||"").trim().replace("T"," ");
  if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})?$/.test(raw))throw new HttpError("กรุณากำหนดวันและเวลาให้ถูกต้อง");
@@ -2346,7 +2353,7 @@ async function api(request, env, ctx) {
     const today=wheelBangkokDateKey(),active=wheelCampaignOpen(campaign),prizeRows=await env.DB.prepare("SELECT id,label,discount_satang,weight_bp,color,sort_order FROM wheel_prizes WHERE campaign_id=? AND active=1 ORDER BY sort_order,id").bind(campaign?.id||"").all();
     let credits=[],coupons=[],history=[],available=0,freeRemaining=0,topupRemaining=0;
     if(viewer&&campaign){
-      await env.DB.prepare("UPDATE wheel_spin_credits SET status='expired' WHERE campaign_id=? AND user_id=? AND credit_date<? AND status='available'").bind(campaign.id,viewer.id,today).run();
+      await env.DB.prepare("UPDATE wheel_spin_credits SET status='expired' WHERE campaign_id=? AND user_id=? AND credit_type='daily_free' AND credit_date<? AND status='available'").bind(campaign.id,viewer.id,today).run();
       await env.DB.prepare("UPDATE wheel_coupons SET status='expired',updated_at=datetime('now') WHERE campaign_id=? AND user_id=? AND status='available' AND expires_at<datetime('now')").bind(campaign.id,viewer.id).run();
       if(active){
         for(let slot=1;slot<=Math.max(0,Math.min(10,Number(campaign.daily_free_limit)||0));slot++){
@@ -2354,7 +2361,7 @@ async function api(request, env, ctx) {
         }
       }
       const [creditRows,couponRows,spinRows]=await Promise.all([
-        env.DB.prepare("SELECT id,credit_type,credit_date,status,created_at FROM wheel_spin_credits WHERE campaign_id=? AND user_id=? AND credit_date=? ORDER BY CASE credit_type WHEN 'daily_free' THEN 0 ELSE 1 END,slot_index").bind(campaign.id,viewer.id,today).all(),
+        env.DB.prepare("SELECT id,credit_type,credit_date,status,created_at FROM wheel_spin_credits WHERE campaign_id=? AND user_id=? AND status IN ('available','used') AND ((credit_type='daily_free' AND credit_date=?) OR credit_type='topup') ORDER BY CASE credit_type WHEN 'daily_free' THEN 0 ELSE 1 END,credit_date,slot_index").bind(campaign.id,viewer.id,today).all(),
         env.DB.prepare("SELECT id,code,discount_satang,status,expires_at,used_at,created_at FROM wheel_coupons WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(viewer.id).all(),
         env.DB.prepare("SELECT s.id,s.prize_label_snapshot,s.discount_satang,s.spin_date,s.created_at,c.code,c.status AS coupon_status FROM wheel_spins s LEFT JOIN wheel_coupons c ON c.spin_id=s.id WHERE s.campaign_id=? AND s.user_id=? ORDER BY s.created_at DESC LIMIT 12").bind(campaign.id,viewer.id).all()
       ]);
@@ -2362,7 +2369,7 @@ async function api(request, env, ctx) {
       coupons=couponRows.results||[];
       history=spinRows.results||[];
       available=credits.filter(x=>x.status==='available').length;
-      freeRemaining=credits.filter(x=>x.credit_type==='daily_free'&&x.status==='available').length;
+      freeRemaining=credits.filter(x=>x.credit_type==='daily_free'&&x.credit_date===today&&x.status==='available').length;
       topupRemaining=credits.filter(x=>x.credit_type==='topup'&&x.status==='available').length;
     }
     const totalWeight=(prizeRows.results||[]).reduce((sum,x)=>sum+Number(x.weight_bp||0),0);
@@ -2374,11 +2381,11 @@ async function api(request, env, ctx) {
     const prizesResult=await env.DB.prepare("SELECT id,label,discount_satang,weight_bp,color,sort_order FROM wheel_prizes WHERE campaign_id=? AND active=1 ORDER BY sort_order,id").bind(campaign.id).all();
     const prizes=prizesResult.results||[],totalWeight=prizes.reduce((sum,x)=>sum+Number(x.weight_bp||0),0);
     if(!prizes.length||totalWeight!==10000)throw new HttpError("วงล้อยังตั้งค่าโอกาสรางวัลไม่ครบ 100% กรุณาติดต่อแอดมิน",409);
-    await env.DB.prepare("UPDATE wheel_spin_credits SET status='expired' WHERE campaign_id=? AND user_id=? AND credit_date<? AND status='available'").bind(campaign.id,user.id,today).run();
+    await env.DB.prepare("UPDATE wheel_spin_credits SET status='expired' WHERE campaign_id=? AND user_id=? AND credit_type='daily_free' AND credit_date<? AND status='available'").bind(campaign.id,user.id,today).run();
     for(let slot=1;slot<=Math.max(0,Math.min(10,Number(campaign.daily_free_limit)||0));slot++){
       await env.DB.prepare("INSERT OR IGNORE INTO wheel_spin_credits(id,campaign_id,user_id,credit_type,credit_date,slot_index,status) VALUES(?,?,?,'daily_free',?,?,'available')").bind(randomId(),campaign.id,user.id,today,slot).run();
     }
-    const credit=await env.DB.prepare("SELECT id,credit_type FROM wheel_spin_credits WHERE campaign_id=? AND user_id=? AND credit_date=? AND status='available' ORDER BY CASE credit_type WHEN 'daily_free' THEN 0 ELSE 1 END,slot_index LIMIT 1").bind(campaign.id,user.id,today).first();
+    const credit=await env.DB.prepare("SELECT id,credit_type FROM wheel_spin_credits WHERE campaign_id=? AND user_id=? AND status='available' AND ((credit_type='daily_free' AND credit_date=?) OR credit_type='topup') ORDER BY CASE credit_type WHEN 'daily_free' THEN 0 ELSE 1 END,credit_date,slot_index LIMIT 1").bind(campaign.id,user.id,today).first();
     if(!credit)throw new HttpError("วันนี้คุณใช้สิทธิ์หมุนครบแล้ว กลับมารับสิทธิ์ฟรีใหม่วันพรุ่งนี้ หรือเติมเกมเพื่อรับสิทธิ์เพิ่ม",409);
     const randomPoint=wheelSecureRandomInt(10000);
     let cumulative=0,selected=null,selectedStart=0;
@@ -2395,7 +2402,7 @@ async function api(request, env, ctx) {
     const couponCode=discount>0?"NY26-"+randomToken().slice(0,8).toUpperCase():null;
     const expiresAt=wheelSqlUtc(new Date(Date.now()+Math.max(1,Math.min(90,Number(campaign.coupon_valid_days)||7))*86400000));
     const statements=[
-      env.DB.prepare("UPDATE wheel_spin_credits SET status='used',used_spin_id=?,used_at=datetime('now') WHERE id=? AND user_id=? AND status='available' AND credit_date=?").bind(spinId,credit.id,user.id,today),
+      env.DB.prepare("UPDATE wheel_spin_credits SET status='used',used_spin_id=?,used_at=datetime('now') WHERE id=? AND user_id=? AND status='available'").bind(spinId,credit.id,user.id),
       env.DB.prepare("INSERT INTO wheel_spins(id,campaign_id,credit_id,user_id,prize_id,prize_label_snapshot,discount_satang,spin_date) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1").bind(spinId,campaign.id,credit.id,user.id,selected.id,selected.label,discount,today)
     ];
     if(discount>0)statements.push(env.DB.prepare("INSERT INTO wheel_coupons(id,code,campaign_id,spin_id,user_id,discount_satang,status,expires_at) SELECT ?,?,?,?,?,?,'available',? WHERE EXISTS(SELECT 1 FROM wheel_spins WHERE id=?)").bind(couponId,couponCode,campaign.id,spinId,user.id,discount,expiresAt,spinId));
@@ -2408,7 +2415,7 @@ async function api(request, env, ctx) {
   }
   if (path === "/api/orders" && method === "GET") {
     const u = await userRequired(request,env);
-    const rows = await env.DB.prepare("SELECT o.id,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.player_id,o.total_satang,o.payment_status,o.order_status,o.fulfillment_status,o.provider,o.provider_order_id,o.created_at,CASE WHEN EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='purchase:'||o.order_no AND wt.type='purchase') THEN 'wallet' ELSE 'promptpay' END AS payment_method,(SELECT rr.status FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_request_status,(SELECT rr.request_type FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_request_type,(SELECT rr.admin_note FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_admin_note FROM orders o WHERE o.user_id=? ORDER BY o.created_at DESC LIMIT 100").bind(u.id).all();
+    const rows = await env.DB.prepare("SELECT o.id,o.order_no,o.game_name_snapshot,o.package_name_snapshot,o.player_id,o.total_satang,o.discount_satang,o.coupon_id,o.payment_status,o.order_status,o.fulfillment_status,o.provider,o.provider_order_id,o.created_at,CASE WHEN EXISTS(SELECT 1 FROM wallet_transactions wt WHERE wt.reference='purchase:'||o.order_no AND wt.type='purchase') THEN 'wallet' ELSE 'promptpay' END AS payment_method,(SELECT rr.status FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_request_status,(SELECT rr.request_type FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_request_type,(SELECT rr.admin_note FROM order_refund_requests rr WHERE rr.order_id=o.id ORDER BY rr.created_at DESC LIMIT 1) AS refund_admin_note FROM orders o WHERE o.user_id=? ORDER BY o.created_at DESC LIMIT 100").bind(u.id).all();
     return json({success:true,orders:rows.results || []});
   }
   if (path === "/api/orders" && method === "POST") {
@@ -2931,7 +2938,7 @@ async function api(request, env, ctx) {
       if(coupon.status==="used")throw new HttpError("คูปองที่ใช้ไปแล้วไม่สามารถแก้ไขหรือเปิดใช้งานซ้ำได้ เพื่อรักษาประวัติส่วนลดในคำสั่งซื้อ",409);
       const discount=body.discount_baht===undefined?Number(coupon.discount_satang):Math.round(Number(body.discount_baht)*100);
       if(!Number.isFinite(discount)||discount<1||discount>1000000)throw new HttpError("จำนวนส่วนลดคูปองไม่ถูกต้อง");
-      const expires=body.expires_at===undefined?String(coupon.expires_at):wheelNormalizeLocalDateTime(body.expires_at);
+      const expires=body.expires_at===undefined?String(coupon.expires_at):wheelBangkokInputToUtc(body.expires_at);
       const nextStatus=String(body.status||coupon.status);
       if(!["available","cancelled","expired"].includes(nextStatus))throw new HttpError("สถานะคูปองไม่ถูกต้อง");
       if(nextStatus==="available"&&expires<=wheelSqlUtc())throw new HttpError("คูปองที่เปิดใช้งานต้องมีวันหมดอายุในอนาคต");
