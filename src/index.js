@@ -57,7 +57,7 @@ async function getCookieConsentSettings(env){
   }
   return output;
 }
-const ADMIN_PERMISSION_KEYS = new Set(["dashboard.view","orders.view","orders.view_sensitive","orders.chat.view","orders.chat.send","orders.chat.end","orders.review_payment","orders.fulfill","orders.fulfill_24term","orders.delete","orders.refund","orders.refunds.view","orders.refunds.review","orders.sync_24term","games.view","games.create","games.edit","games.delete","games.packages.view","games.packages.manage","games.fields.view","games.fields.manage","games.import_24term","pages.view","pages.edit","settings.view","settings.edit","settings.brand","website.settings.view","website.settings.edit","posts.view","posts.manage","posts.moderate","posts.orders.view","members.view","members.restrict","members.credit","appeals.view","appeals.review","wallet.view","wallet.review","wallet.delete","agents.view","agents.manage","banners.view","banners.create","banners.edit","banners.delete","announcements.view","announcements.create","announcements.edit","announcements.delete","announcements.attachments","assets.upload","notifications.view","notifications.send","notifications.campaigns","notifications.campaigns_delete","reports.view","reviews.view","reviews.settings"]);
+const ADMIN_PERMISSION_KEYS = new Set(["dashboard.view","wheel.view","wheel.manage","orders.view","orders.view_sensitive","orders.chat.view","orders.chat.send","orders.chat.end","orders.review_payment","orders.fulfill","orders.fulfill_24term","orders.delete","orders.refund","orders.refunds.view","orders.refunds.review","orders.sync_24term","games.view","games.create","games.edit","games.delete","games.packages.view","games.packages.manage","games.fields.view","games.fields.manage","games.import_24term","pages.view","pages.edit","settings.view","settings.edit","settings.brand","website.settings.view","website.settings.edit","posts.view","posts.manage","posts.moderate","posts.orders.view","members.view","members.restrict","members.credit","appeals.view","appeals.review","wallet.view","wallet.review","wallet.delete","agents.view","agents.manage","banners.view","banners.create","banners.edit","banners.delete","announcements.view","announcements.create","announcements.edit","announcements.delete","announcements.attachments","assets.upload","notifications.view","notifications.send","notifications.campaigns","notifications.campaigns_delete","reports.view","reviews.view","reviews.settings"]);
 function parseAdminPermissions(value) {
   try {
     const parsed=Array.isArray(value)?value:JSON.parse(String(value||"[]"));
@@ -69,6 +69,7 @@ function validateAdminPermissions(value) {
   const selected=new Set(value.map(x=>String(x||"")).filter(x=>ADMIN_PERMISSION_KEYS.has(x)));
   if(!selected.size) throw new HttpError("กรุณาเลือกสิทธิ์อย่างน้อย 1 รายการ");
   const dependencies={
+    "wheel.manage":["wheel.view"],
     "orders.view_sensitive":["orders.view"],"orders.review_payment":["orders.view"],"orders.fulfill":["orders.view"],"orders.fulfill_24term":["orders.view"],"orders.delete":["orders.view"],"orders.refund":["orders.view"],"orders.refunds.view":["orders.view"],"orders.refunds.review":["orders.refunds.view"],"orders.chat.view":["orders.view"],"orders.chat.send":["orders.chat.view"],"orders.chat.end":["orders.chat.view"],"orders.sync_24term":["orders.view"],
     "games.create":["games.view","assets.upload"],"games.edit":["games.view","assets.upload"],"games.delete":["games.view"],"games.packages.view":["games.view"],"games.packages.manage":["games.view"],"games.fields.view":["games.view"],"games.fields.manage":["games.view"],"games.import_24term":["games.view"],
     "pages.edit":["pages.view"],"settings.edit":["settings.view","assets.upload"],"settings.brand":["settings.view"],"website.settings.edit":["website.settings.view","assets.upload"],"posts.manage":["posts.view","assets.upload"],"posts.moderate":["posts.view"],"posts.orders.view":["posts.view"],
@@ -86,6 +87,13 @@ function hasAdminPermission(user,key) {
   return isStoreOwner(user)||parseAdminPermissions(user?.admin_permissions_json||user?.admin_permissions).includes(key);
 }
 function adminApiPermission(path,method) {
+  if(path==="/api/admin/wheel"&&method==="GET")return "wheel.view";
+  if(path==="/api/admin/wheel"&&method==="PUT")return "wheel.manage";
+  if(path==="/api/admin/wheel/prizes"&&method==="POST")return "wheel.manage";
+  if(/^\/api\/admin\/wheel\/prizes\/[^/]+$/.test(path)&&["PUT","DELETE"].includes(method))return "wheel.manage";
+  if(path==="/api/admin/wheel/history"&&method==="GET")return "wheel.view";
+  if(path==="/api/admin/wheel/coupons"&&method==="GET")return "wheel.view";
+  if(/^\/api\/admin\/wheel\/coupons\/[^/]+$/.test(path)&&method==="PATCH")return "wheel.manage";
   if(path==="/api/admin/access"&&method==="GET")return null;
   if(path==="/api/admin/management"||path.startsWith("/api/admin/management/"))return "@owner";
   if(path==="/api/admin/create-admin/status"||path==="/api/admin/users/admin")return "@legacy";
@@ -1165,9 +1173,58 @@ async function createUserNotification(env,userId,values,ctx,channels){
 }
 
 
+function wheelBangkokDateTime(date=new Date()){
+ const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(date).filter(x=>x.type!=="literal").map(x=>[x.type,x.value]));
+ return parts.year+"-"+parts.month+"-"+parts.day+" "+parts.hour+":"+parts.minute+":"+parts.second;
+}
+function wheelBangkokDateKey(date=new Date()){return wheelBangkokDateTime(date).slice(0,10)}
+function wheelSqlUtc(date=new Date()){return date.toISOString().replace("T"," ").replace(/\.\d{3}Z$/,"")}
+function wheelParseUtc(value){
+ if(!value)return new Date();
+ const raw=String(value).trim();
+ const parsed=new Date(raw.includes("T")?raw:raw.replace(" ","T")+"Z");
+ return Number.isFinite(parsed.getTime())?parsed:new Date();
+}
+function wheelCampaignOpen(campaign,when=new Date()){
+ if(!campaign||Number(campaign.active)!==1)return false;
+ const local=wheelBangkokDateTime(when);
+ return local>=String(campaign.starts_at||"")&&local<String(campaign.ends_at||"");
+}
+function wheelNormalizeLocalDateTime(value){
+ const raw=String(value||"").trim().replace("T"," ");
+ if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})?$/.test(raw))throw new HttpError("กรุณากำหนดวันและเวลาให้ถูกต้อง");
+ return raw.length===16?raw+":00":raw;
+}
+function wheelSecureRandomInt(maxExclusive){
+ if(!Number.isSafeInteger(maxExclusive)||maxExclusive<1||maxExclusive>0x100000000)throw new Error("invalid_random_range");
+ const range=0x100000000,limit=range-(range%maxExclusive),buffer=new Uint32Array(1);
+ let value=0;
+ do{crypto.getRandomValues(buffer);value=buffer[0]}while(value>=limit);
+ return value%maxExclusive;
+}
+async function grantWheelTopupCredit(env,orderId){
+ const order=await env.DB.prepare("SELECT id,user_id,completed_at FROM orders WHERE id=? AND order_status='completed' AND fulfillment_status='completed'").bind(orderId).first();
+ if(!order||!order.completed_at)return false;
+ const campaign=await env.DB.prepare("SELECT * FROM wheel_campaigns WHERE id='new-year-2026'").first();
+ const completedAt=wheelParseUtc(order.completed_at),localTime=wheelBangkokDateTime(completedAt),creditDate=localTime.slice(0,10);
+ if(!wheelCampaignOpen(campaign,completedAt)||Number(campaign.daily_topup_limit||0)<1)return false;
+ const existing=await env.DB.prepare("SELECT id FROM wheel_spin_credits WHERE earning_order_id=? LIMIT 1").bind(order.id).first();
+ if(existing)return false;
+ const slot=await env.DB.prepare("SELECT COUNT(*) AS total FROM wheel_spin_credits WHERE campaign_id=? AND user_id=? AND credit_type='topup' AND credit_date=?").bind(campaign.id,order.user_id,creditDate).first();
+ const nextSlot=Number(slot?.total||0)+1,limit=Math.max(0,Math.min(10,Number(campaign.daily_topup_limit)||0));
+ if(nextSlot>limit)return false;
+ const result=await env.DB.prepare("INSERT OR IGNORE INTO wheel_spin_credits(id,campaign_id,user_id,credit_type,credit_date,slot_index,earning_order_id,status) SELECT ?,?,?, 'topup',?,?,?,'available' WHERE (SELECT COUNT(*) FROM wheel_spin_credits WHERE campaign_id=? AND user_id=? AND credit_type='topup' AND credit_date=?)<?")
+  .bind(randomId(),campaign.id,order.user_id,creditDate,nextSlot,order.id,campaign.id,order.user_id,creditDate,limit).run();
+ if(result.meta.changes){
+  await audit(env,order.user_id,"wheel.credit.earned","wheel_spin_credit",order.id,{credit_type:"topup",credit_date:creditDate});
+  return true;
+ }
+ return false;
+}
 async function notifyOrderReviewReady(env,orderId,ctx){
   const order=await env.DB.prepare("SELECT id,user_id,order_no,game_name_snapshot,package_name_snapshot FROM orders WHERE id=? AND order_status='completed'").bind(orderId).first();
   if(!order)return false;
+  await grantWheelTopupCredit(env,orderId);
   await env.DB.prepare("INSERT OR IGNORE INTO order_review_prompts(order_id,user_id,status) VALUES(?,?,'pending')").bind(order.id,order.user_id).run();
   const claim=await env.DB.prepare("UPDATE order_review_prompts SET notified_at='dispatching',updated_at=datetime('now') WHERE order_id=? AND status='pending' AND notified_at IS NULL RETURNING order_id").bind(order.id).first();
   if(!claim)return false;
