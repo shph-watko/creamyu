@@ -2595,7 +2595,7 @@ async function bannerCropCreateUpload(){
 async function bannerEditor(id){
  let x={title:'',subtitle:'',image_url:'',link_url:'',active:1,sort_order:0,width_percent:100,height_px:240,aspect_ratio:'16:9',overlay_opacity:1,text_size_px:22,text_color:'#ffffff',text_outline_color:'#000000',text_outline_width_px:0};
  if(id)x=(await api('/api/admin/banners')).banners.find(y=>y.id===id)||x;
- const savedRatio=String(x.aspect_ratio||'16:9'),selectedRatio=BANNER_RATIO_PRESETS.some(p=>p.id===savedRatio)?savedRatio:'custom';
+ const savedRatio=String(x.aspect_ratio||'16:9'),selectedRatio=BANNER_RATIO_PRESETS.some(p=>p.id===savedRatio)?savedRatio:'custom',savedCustomParts=/^\d{1,4}:\d{1,4}$/.test(savedRatio)?savedRatio.split(':').map(Number):[1600,900];
  const ratioOptions=['แนวนอน','สี่เหลี่ยม','แนวตั้ง','กำหนดเอง'].map(group=>'<optgroup label="'+group+'">'+BANNER_RATIO_PRESETS.filter(p=>p.group===group).map(p=>'<option value="'+p.id+'" '+(p.id===selectedRatio?'selected':'')+'>'+p.id+' · '+p.name+(p.id==='custom'?'':' ('+p.w+'×'+p.h+')')+'</option>').join('')+'</optgroup>').join('');
  const html='<h2>'+(id?'แก้ไขแบนเนอร์':'เพิ่มแบนเนอร์')+'</h2><form id="banner-form">'+
  '<div class="field"><label>หัวข้อ</label><input name="title" required maxlength="100" value="'+esc(x.title)+'" oninput="previewBannerSettings()"></div>'+
@@ -2617,8 +2617,8 @@ async function bannerEditor(id){
  showModal(html);
  bannerCropState=null;bannerCropBindCanvas();
  const form=document.getElementById('banner-form');form.elements.aspect_ratio.value=selectedRatio;
- form.elements.custom_width.value=selectedRatio==='custom'?1600:bannerRatioPreset(selectedRatio).w;
- form.elements.custom_height.value=selectedRatio==='custom'?900:bannerRatioPreset(selectedRatio).h;
+ form.elements.custom_width.value=selectedRatio==='custom'?savedCustomParts[0]:bannerRatioPreset(selectedRatio).w;
+ form.elements.custom_height.value=selectedRatio==='custom'?savedCustomParts[1]:bannerRatioPreset(selectedRatio).h;
  if(x.image_url)bannerCropLoadImage(x.image_url);
  form.onsubmit=async e=>{
   e.preventDefault();const submit=form.querySelector('button[type="submit"],button:not([type])');if(submit)submit.disabled=true;
