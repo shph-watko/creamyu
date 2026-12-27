@@ -1654,7 +1654,7 @@ async function api(request, env, ctx) {
   if (path === "/api/config" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env)),google_client_id:env.GOOGLE_CLIENT_ID || "",facebook_app_id:env.FACEBOOK_APP_ID||"",line_liff_id:env.LINE_LIFF_ID||"",oauth_providers:Object.fromEntries(providerStatus(env).map(p=>[p.id,p.available])),cookie_consent:await getCookieConsentSettings(env)});
   if (path === "/api/auth/me" && method === "GET") return json({success:true,user:exposeUser(await currentUser(request,env))});
   if (path === "/api/public-settings" && method === "GET") {
-    const rows=await env.DB.prepare("SELECT key,value FROM site_settings WHERE key IN ('store_contact_url','promptpay_id','promptpay_qr_url','bank_code','bank_name','bank_account_number','bank_account_name','truemoney_phone','truemoney_account_name','truemoney_qr_url','brand_icon_url','hero_image_url','hero_primary_button_bg','hero_primary_button_text','hero_secondary_button_bg','hero_secondary_button_text','hero_bg_overlay_color','hero_bg_overlay_opacity','hero_bg_zoom','hero_bg_position','hero_title_color','hero_copy_color','hero_title_size','hero_copy_size','hero_button_scale','hero_title_weight','hero_copy_weight','hero_button_weight','hero_primary_button_opacity','hero_secondary_button_opacity')").all();
+    const rows=await env.DB.prepare("SELECT key,value FROM site_settings WHERE key IN ('store_contact_url','promptpay_id','promptpay_qr_url','bank_code','bank_name','bank_account_number','bank_account_name','truemoney_phone','truemoney_account_name','truemoney_qr_url','brand_icon_url','hero_image_url','hero_primary_button_bg','hero_primary_button_text','hero_secondary_button_bg','hero_secondary_button_text','hero_bg_overlay_color','hero_bg_overlay_opacity','hero_bg_zoom','hero_bg_position','hero_title_color','hero_copy_color','hero_title_size','hero_copy_size','hero_button_scale','hero_title_weight','hero_copy_weight','hero_button_weight','hero_primary_button_opacity','hero_secondary_button_opacity','theme_bg_color','theme_bg_image_url','site_theme')").all();
     const s=Object.fromEntries((rows.results||[]).map(x=>[x.key,x.value]));
     return json({
       success:true,
@@ -1668,7 +1668,8 @@ async function api(request, env, ctx) {
         hero_title_color:s.hero_title_color||"#2d2334",hero_copy_color:s.hero_copy_color||"#65596d",
         hero_title_size:s.hero_title_size??"50",hero_copy_size:s.hero_copy_size??"15",hero_button_scale:s.hero_button_scale??"100",
         hero_title_weight:s.hero_title_weight??"700",hero_copy_weight:s.hero_copy_weight??"500",hero_button_weight:s.hero_button_weight??"600",
-        primary_button_opacity:s.hero_primary_button_opacity??"100",secondary_button_opacity:s.hero_secondary_button_opacity??"100"
+        primary_button_opacity:s.hero_primary_button_opacity??"100",secondary_button_opacity:s.hero_secondary_button_opacity??"100",
+        theme_bg_color:s.theme_bg_color||"#ffffff",theme_bg_image_url:s.theme_bg_image_url||"",site_theme:s.site_theme||"default"
       },
       payment:{
         dynamic_promptpay_enabled:!!(env.THUNDER_API_KEY&&s.promptpay_id),
@@ -3932,7 +3933,7 @@ if(path==="/api/admin/management"&&method==="GET"){
       return json({success:true,version:nextVersion,settings:Object.assign(output,{version:nextVersion})});
     }
     if(path==="/api/admin/website-settings"&&method==="GET"){
-      const rows=await env.DB.prepare("SELECT key,value FROM site_settings WHERE key IN ('brand_icon_url','hero_image_url','hero_primary_button_bg','hero_primary_button_text','hero_secondary_button_bg','hero_secondary_button_text','hero_bg_overlay_color','hero_bg_overlay_opacity','hero_bg_zoom','hero_bg_position','hero_title_color','hero_copy_color','hero_title_size','hero_copy_size','hero_button_scale','hero_title_weight','hero_copy_weight','hero_button_weight','hero_primary_button_opacity','hero_secondary_button_opacity')").all();
+      const rows=await env.DB.prepare("SELECT key,value FROM site_settings WHERE key IN ('brand_icon_url','hero_image_url','hero_primary_button_bg','hero_primary_button_text','hero_secondary_button_bg','hero_secondary_button_text','hero_bg_overlay_color','hero_bg_overlay_opacity','hero_bg_zoom','hero_bg_position','hero_title_color','hero_copy_color','hero_title_size','hero_copy_size','hero_button_scale','hero_title_weight','hero_copy_weight','hero_button_weight','hero_primary_button_opacity','hero_secondary_button_opacity','theme_bg_color','theme_bg_image_url','site_theme')").all();
       const values=Object.fromEntries((rows.results||[]).map(x=>[x.key,x.value]));
       return json({success:true,settings:{
         brand_icon_url:values.brand_icon_url||"",hero_image_url:values.hero_image_url||"",
@@ -3945,15 +3946,16 @@ if(path==="/api/admin/management"&&method==="GET"){
         hero_button_scale:values.hero_button_scale??"100",
         hero_title_weight:values.hero_title_weight??"700",hero_copy_weight:values.hero_copy_weight??"500",hero_button_weight:values.hero_button_weight??"600",
         primary_button_opacity:values.hero_primary_button_opacity??"100",
-        secondary_button_opacity:values.hero_secondary_button_opacity??"100"
+        secondary_button_opacity:values.hero_secondary_button_opacity??"100",
+        theme_bg_color:values.theme_bg_color||"#ffffff",theme_bg_image_url:values.theme_bg_image_url||"",site_theme:values.site_theme||"default"
       }});
     }
     if(path==="/api/admin/website-settings"&&method==="PUT"){
       const body=await readJson(request),rows=await env.DB.prepare("SELECT key,value FROM site_settings").all(),current=Object.fromEntries((rows.results||[]).map(x=>[x.key,x.value]));
       const value=(key,max)=>String(body[key]===undefined?(current[key]||""):(body[key]||"")).trim().slice(0,max);
-      const brand=value("brand_icon_url",100),hero=value("hero_image_url",100);
+      const brand=value("brand_icon_url",100),hero=value("hero_image_url",100),themeImage=value("theme_bg_image_url",100);
       const isImageUrl=v=>!v||(/^\/media\/[0-9a-f-]{36}$/i.test(v));
-      if(!isImageUrl(brand)||!isImageUrl(hero))throw new HttpError("กรุณาใช้รูปภาพที่อัปโหลดผ่านระบบ CREAMYU");
+      if(!isImageUrl(brand)||!isImageUrl(hero)||!isImageUrl(themeImage))throw new HttpError("กรุณาใช้รูปภาพที่อัปโหลดผ่านระบบ CREAMYU");
       const color=(key,fallback)=>{const result=value(key,7)||fallback;if(!/^#[0-9a-f]{6}$/i.test(result))throw new HttpError("รหัสสีไม่ถูกต้อง");return result.toLowerCase();};
       const number=(key,fallback,min,max)=>{
         const raw=body[key]===undefined?(current[key]??fallback):body[key],n=Number(raw);
@@ -3981,7 +3983,9 @@ if(path==="/api/admin/management"&&method==="GET"){
         ["hero_copy_weight",weight("hero_copy_weight",500)],
         ["hero_button_weight",weight("hero_button_weight",600)],
         ["hero_primary_button_opacity",number("primary_button_opacity",100,20,100)],
-        ["hero_secondary_button_opacity",number("secondary_button_opacity",100,20,100)]
+        ["hero_secondary_button_opacity",number("secondary_button_opacity",100,20,100)],
+        ["theme_bg_color",color("theme_bg_color","#ffffff")],["theme_bg_image_url",themeImage],
+        ["site_theme",["default","cream","sakura","lavender","ocean","mint","peach","sunset","midnight","christmas","halloween","newyear","valentine","summer","autumn","galaxy"].includes(value("site_theme",30))?value("site_theme",30):"default"]
       ];
       await env.DB.batch(entries.map(([key,value])=>env.DB.prepare("INSERT INTO site_settings(key,value,updated_by,updated_at) VALUES(?,?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(key,value,admin.id)));
       await audit(env,admin.id,"website.settings.update","settings","website",{brand_icon:!!brand,hero_image:!!hero});
