@@ -3835,6 +3835,7 @@ function setWebsiteColor(key,value){
  if(hidden)hidden.value=color;if(picker)picker.value=color;if(text)text.value=color;
  updateWebsiteColorPreview();
  updateWebsiteHeroPreview();
+ updateWebsiteThemePreview();
 }
 function updateWebsiteColorPreview(){
  const read=key=>document.getElementById('website-'+key)?.value||'';
@@ -3859,6 +3860,7 @@ async function uploadWebsiteImage(input,field){
   if(preview)preview.innerHTML='<img src="'+esc(result.url)+'" alt="ตัวอย่างรูปภาพ">';
   const status=document.getElementById('website-'+field+'-status');if(status)status.textContent='อัปโหลดแล้ว — กดบันทึกการตั้งค่าเพื่อใช้งาน';
   if(field==='hero_image_url')updateWebsiteHeroPreview();
+  if(field==='theme_bg_image_url')initWebsiteThemeImageSampler(result.url||'');
   notify('อัปโหลดรูปภาพแล้ว กรุณากดบันทึกการตั้งค่า');
  }catch(error){notify(error.message||'อัปโหลดรูปภาพไม่สำเร็จ')}
  finally{input.disabled=false;input.value=''}
@@ -3867,6 +3869,7 @@ function clearWebsiteImage(field){
  const hidden=document.getElementById('website-'+field),preview=document.getElementById('website-'+field+'-preview'),status=document.getElementById('website-'+field+'-status');
  if(hidden)hidden.value='';if(preview)preview.innerHTML='<span class="help">ยังไม่ได้เลือกรูปภาพ</span>';if(status)status.textContent='ลบรูปที่เลือกแล้ว — กดบันทึกการตั้งค่าเพื่อยืนยัน';
  if(field==='hero_image_url')updateWebsiteHeroPreview();
+ if(field==='theme_bg_image_url')initWebsiteThemeImageSampler('');
 }
 function websiteHeroValue(key){return document.getElementById('website-'+key)?.value??''}
 function setWebsiteHeroPreset(mode){
@@ -3941,7 +3944,7 @@ async function loadAdminWebsiteSettings(){
 
   box.innerHTML='<form id="website-settings-form">'+
    imageCard('brand_icon_url','ภาพแทนไอคอนข้างชื่อ CREAMYU','ภาพนี้จะแทนไอคอนรูปจอยเกมบนแถบเมนูด้านบน แนะนำภาพสี่เหลี่ยมพื้นหลังโปร่งใส','512 × 512 px')+
-   imageCard('hero_image_url','ภาพพื้นหลังกรอบหลักหน้าแรก','ภาพนี้จะแสดงเต็มพื้นที่กรอบ CREAMYU SHOP โดยข้อความและปุ่มยังอยู่ด้านหน้า สามารถปรับโทนสี ความโปร่งแสง ขนาดภาพ และตำแหน่งได้ด้านล่าง','1200 × 800 px หรือ 1600 × 900 px')+
+   imageCard('hero_image_url','ภาพพื้นหลังกรอบหลักหน้าแรก','ภาพนี้จะแสดงเต็มพื้นที่กรอบ CREAMYU SHOP โดยข้อความและปุ่มยังอยู่ด้านหน้า สามารถปรับโทนสี ความโปร่งแสง ขนาดภาพ และตำแหน่งได้ด้านล่าง','1200 × 800 px หรือ 1600 × 900 px')+siteThemeEditor(v,editable)+
    '<div class="panel-card" style="padding:15px;margin-bottom:14px"><h3 style="margin:0 0 5px">สีปุ่มหน้าแรก</h3><p class="help">เลือกได้จากชุดสีปกติ สีพาสเทล หรือแตะช่องสีเพื่อเลือกสีอื่นได้ทุกเฉด</p>'+
    colorCard('primary_button_bg','สีพื้นหลังปุ่มเลือกเกม',v.primary_button_bg||'#b97794','all')+
    colorCard('primary_button_text','สีข้อความปุ่มเลือกเกม',v.primary_button_text||'#ffffff','all')+
@@ -3962,11 +3965,13 @@ async function loadAdminWebsiteSettings(){
   if(copyPrimary&&mainPrimary){copyPrimary.style.background=mainPrimary.style.background;copyPrimary.style.color=mainPrimary.style.color}
   if(copySecondary&&mainSecondary){copySecondary.style.background=mainSecondary.style.background;copySecondary.style.color=mainSecondary.style.color}
   updateWebsiteHeroPreview();
+  initWebsiteThemeImageSampler(v.theme_bg_image_url||'');
+  updateWebsiteThemePreview();
   document.getElementById('website-settings-form').onsubmit=async e=>{
    e.preventDefault();
    const value=key=>document.getElementById('website-'+key)?.value||'';
    const body={
-    brand_icon_url:value('brand_icon_url'),hero_image_url:value('hero_image_url'),
+    brand_icon_url:value('brand_icon_url'),hero_image_url:value('hero_image_url'),theme_bg_color:value('theme_bg_color'),theme_bg_image_url:value('theme_bg_image_url'),site_theme:value('site_theme')||'default',
     primary_button_bg:value('primary_button_bg'),primary_button_text:value('primary_button_text'),
     secondary_button_bg:value('secondary_button_bg'),secondary_button_text:value('secondary_button_text'),
     hero_bg_overlay_color:value('hero_bg_overlay_color'),hero_bg_overlay_opacity:value('hero_bg_overlay_opacity'),
