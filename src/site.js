@@ -2546,7 +2546,7 @@ function bannerCropDraw(){
  state.offsetX=Math.max(-maxX,Math.min(maxX,state.offsetX||0));state.offsetY=Math.max(-maxY,Math.min(maxY,state.offsetY||0));
  const x=(w-drawW)/2+state.offsetX,y=(h-drawH)/2+state.offsetY;
  ctx.clearRect(0,0,w,h);ctx.fillStyle='#f5f1f5';ctx.fillRect(0,0,w,h);ctx.drawImage(state.img,x,y,drawW,drawH);
- const preview=document.getElementById('banner-live-image');if(preview){preview.src=canvas.toDataURL('image/jpeg',.86);preview.style.display='block';}
+ const preview=document.getElementById('banner-live-image');if(preview&&!state.drag){preview.src=canvas.toDataURL('image/jpeg',.86);preview.style.display='block';}
  const label=document.getElementById('banner-crop-dimensions');if(label)label.textContent=w+' × '+h+' px';
 }
 function bannerCropLoadImage(source){
@@ -2560,7 +2560,7 @@ function bannerCropBindCanvas(){
  const canvas=document.getElementById('banner-crop-canvas');if(!canvas)return;
  canvas.onpointerdown=e=>{if(!bannerCropState?.img)return;canvas.setPointerCapture(e.pointerId);bannerCropState.drag={x:e.clientX,y:e.clientY,ox:bannerCropState.offsetX,oy:bannerCropState.offsetY};canvas.style.cursor='grabbing';};
  canvas.onpointermove=e=>{const st=bannerCropState;if(!st?.drag)return;const rect=canvas.getBoundingClientRect(),sx=canvas.width/rect.width,sy=canvas.height/rect.height;st.offsetX=st.drag.ox+(e.clientX-st.drag.x)*sx;st.offsetY=st.drag.oy+(e.clientY-st.drag.y)*sy;bannerCropDraw();};
- const stop=()=>{if(bannerCropState)bannerCropState.drag=null;canvas.style.cursor='grab'};
+ const stop=()=>{if(bannerCropState){bannerCropState.drag=null;bannerCropDraw();}canvas.style.cursor='grab'};
  canvas.onpointerup=stop;canvas.onpointercancel=stop;canvas.onlostpointercapture=stop;
 }
 function bannerCropChooseFile(input){
@@ -2624,7 +2624,7 @@ async function bannerEditor(id){
   e.preventDefault();const submit=form.querySelector('button[type="submit"],button:not([type])');if(submit)submit.disabled=true;
   try{
    const data=new FormData(form),ratioId=form.elements.aspect_ratio.value,dimensions=bannerCropDimensions();
-   if(ratioId==='custom'&&(!Number.isInteger(Number(form.elements.custom_width.value))||!Number.isInteger(Number(form.elements.custom_height.value))||Number(form.elements.custom_width.value)<200||Number(form.elements.custom_height.value)<200||Number(form.elements.custom_width.value)>4096||Number(form.elements.custom_height.value)>4096))throw new Error('กำหนดขนาดเองได้ตั้งแต่ 200 ถึง 4096 px');
+   if(ratioId==='custom'&&(!Number.isInteger(Number(form.elements.custom_width.value))||!Number.isInteger(Number(form.elements.custom_height.value))||Number(form.elements.custom_width.value)<200||Number(form.elements.custom_height.value)<200||Number(form.elements.custom_width.value)>4096||Number(form.elements.custom_height.value)>4096||Number(form.elements.custom_width.value)/Number(form.elements.custom_height.value)<0.1||Number(form.elements.custom_width.value)/Number(form.elements.custom_height.value)>10))throw new Error('กำหนดขนาด 200–4096 px และอัตราส่วนต้องอยู่ระหว่าง 1:10 ถึง 10:1');
    const aspectRatio=ratioId==='custom'?String(Number(form.elements.custom_width.value))+':'+String(Number(form.elements.custom_height.value)):ratioId;
    let imageUrl=x.image_url;
    if(bannerCropState?.loading)throw new Error('กรุณารอให้ภาพโหลดเสร็จก่อนบันทึก');
