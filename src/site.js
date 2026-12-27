@@ -975,6 +975,15 @@ body[data-site-theme] .notice-box{color:var(--site-ink-color)}
 body[data-site-theme] .admin-side,
 body[data-site-theme] .admin-main,
 body[data-site-theme] .admin-section{background:transparent}
+
+.banner-crop-stage{display:grid;place-items:center;width:100%;max-height:440px;overflow:auto;background:repeating-conic-gradient(#eee 0% 25%,#fff 0% 50%) 50%/18px 18px;border:1px solid var(--line);border-radius:12px;padding:10px}
+#banner-crop-canvas{display:block;max-width:100%;max-height:420px;width:auto;height:auto;object-fit:contain;cursor:grab;touch-action:none;box-shadow:0 2px 12px rgba(0,0,0,.12)}
+.banner-crop-tools{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;margin-top:10px}
+.banner-crop-tools input{grid-column:1/-1;width:100%}
+.banner-live-preview{position:relative;overflow:hidden;border:1px solid #eadfe8;border-radius:14px;background:#f8edf5;display:flex;align-items:center;padding:4%;max-width:100%;margin-inline:auto}
+.banner-live-copy{position:relative;z-index:1;display:grid;gap:4px;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.35);max-width:100%;overflow-wrap:anywhere}
+.banner-live-copy strong{font-weight:700}.banner-live-copy span{font-size:.85em}
+@media(max-width:520px){.banner-crop-stage{max-height:360px}#banner-crop-canvas{max-height:340px}}
 </style>
 </head>
 <body>
@@ -2499,22 +2508,144 @@ async function saveAgentAction(id){const action=document.getElementById('agent-a
 async function restoreAgent(id){try{await api('/api/admin/agents/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({action:'restore'})});notify('คืนสิทธิ์ตัวแทนแล้ว');await loadAdminAgents();loadAdminData();}catch(error){notify(error.message);}}
 
 async function loadAdminBanners(){const box=document.getElementById('admin-banners-list');if(!box)return;try{const d=await api('/api/admin/banners');box.innerHTML=d.banners.length?d.banners.map(x=>'<div class="contact-card" style="margin-bottom:9px"><div><strong>'+esc(x.title)+'</strong><div class="help">'+esc(x.subtitle)+' · '+(x.active?'แสดงอยู่':'ซ่อนอยู่')+'</div></div><div style="display:flex;gap:6px"><button class="btn btn-soft btn-small" data-admin-permission="banners.edit" onclick="bannerEditor(&quot;'+esc(x.id)+'&quot;)">แก้ไข</button><button class="btn btn-danger btn-small" data-admin-permission="banners.delete" onclick="deleteBanner(&quot;'+esc(x.id)+'&quot;)">ลบ</button></div></div>').join(''):'<div class="empty">ยังไม่มีแบนเนอร์</div>'}catch(e){box.textContent='โหลดแบนเนอร์ไม่ได้'}}
+const BANNER_RATIO_PRESETS=[
+ {id:'16:9',name:'วิดีโอ / แบนเนอร์กว้าง',w:1920,h:1080,group:'แนวนอน'},
+ {id:'16:10',name:'จอกว้าง',w:1920,h:1200,group:'แนวนอน'},
+ {id:'3:2',name:'ภาพถ่ายแนวนอน',w:1800,h:1200,group:'แนวนอน'},
+ {id:'4:3',name:'มาตรฐาน',w:1600,h:1200,group:'แนวนอน'},
+ {id:'5:4',name:'แนวนอนกะทัดรัด',w:1500,h:1200,group:'แนวนอน'},
+ {id:'2:1',name:'พาโนรามา',w:2000,h:1000,group:'แนวนอน'},
+ {id:'21:9',name:'อัลตราไวด์',w:2520,h:1080,group:'แนวนอน'},
+ {id:'3:1',name:'แถบยาว',w:2400,h:800,group:'แนวนอน'},
+ {id:'4:1',name:'แถบพาโนรามา',w:2400,h:600,group:'แนวนอน'},
+ {id:'1:1',name:'สี่เหลี่ยมจัตุรัส',w:1200,h:1200,group:'สี่เหลี่ยม'},
+ {id:'4:5',name:'โพสต์แนวตั้ง',w:1080,h:1350,group:'แนวตั้ง'},
+ {id:'3:4',name:'ภาพบุคคล',w:1200,h:1600,group:'แนวตั้ง'},
+ {id:'2:3',name:'โปสเตอร์',w:1200,h:1800,group:'แนวตั้ง'},
+ {id:'5:7',name:'โปสเตอร์มาตรฐาน',w:1000,h:1400,group:'แนวตั้ง'},
+ {id:'9:16',name:'สตอรี่ / มือถือ',w:1080,h:1920,group:'แนวตั้ง'},
+ {id:'1:2',name:'แนวตั้งยาว',w:900,h:1800,group:'แนวตั้ง'},
+ {id:'1:3',name:'แถบแนวตั้ง',w:800,h:2400,group:'แนวตั้ง'},
+ {id:'custom',name:'กำหนดขนาดเอง',w:1600,h:900,group:'กำหนดเอง'}
+];
+let bannerCropState=null;
+function bannerRatioPreset(id){return BANNER_RATIO_PRESETS.find(x=>x.id===id)||BANNER_RATIO_PRESETS[0]}
+function bannerCropDimensions(){
+ const form=document.getElementById('banner-form');if(!form)return {w:1920,h:1080};
+ const id=form.elements.aspect_ratio.value,p=bannerRatioPreset(id);
+ let w=p.w,h=p.h;
+ if(id==='custom'){w=Number(form.elements.custom_width.value)||1600;h=Number(form.elements.custom_height.value)||900;}
+ const scale=Math.min(1,2560/Math.max(w,h));return {w:Math.max(200,Math.round(w*scale)),h:Math.max(200,Math.round(h*scale))};
+}
+function bannerCropDraw(){
+ const state=bannerCropState;if(!state?.img||!state.canvas)return;
+ const dims=bannerCropDimensions(),w=dims.w,h=dims.h,canvas=state.canvas,ctx=canvas.getContext('2d');
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+ const scale=Math.max(w/state.img.naturalWidth,h/state.img.naturalHeight)*(state.zoom||1);
+ const drawW=state.img.naturalWidth*scale,drawH=state.img.naturalHeight*scale,maxX=Math.max(0,(drawW-w)/2),maxY=Math.max(0,(drawH-h)/2);
+ state.offsetX=Math.max(-maxX,Math.min(maxX,state.offsetX||0));state.offsetY=Math.max(-maxY,Math.min(maxY,state.offsetY||0));
+ const x=(w-drawW)/2+state.offsetX,y=(h-drawH)/2+state.offsetY;
+ ctx.clearRect(0,0,w,h);ctx.fillStyle='#f5f1f5';ctx.fillRect(0,0,w,h);ctx.drawImage(state.img,x,y,drawW,drawH);
+ const preview=document.getElementById('banner-live-image');if(preview){preview.src=canvas.toDataURL('image/jpeg',.86);preview.style.display='block';}
+ const label=document.getElementById('banner-crop-dimensions');if(label)label.textContent=w+' × '+h+' px';
+}
+function bannerCropLoadImage(source){
+ const canvas=document.getElementById('banner-crop-canvas');if(!canvas)return;
+ const img=new Image();img.crossOrigin='anonymous';
+ img.onload=()=>{bannerCropState={img,canvas,zoom:1,offsetX:0,offsetY:0,drag:null};bannerCropDraw();const status=document.getElementById('banner-crop-status');if(status)status.textContent='ลากภาพเพื่อจัดตำแหน่ง · ใช้แถบซูมเพื่อขยาย/ย่อ';};
+ img.onerror=()=>{const status=document.getElementById('banner-crop-status');if(status)status.textContent='เปิดภาพไม่ได้ กรุณาเลือกรูปภาพใหม่';notify('ไม่สามารถเปิดภาพเพื่อครอปได้ กรุณาเลือกรูปภาพใหม่')};
+ img.src=source;
+}
+function bannerCropBindCanvas(){
+ const canvas=document.getElementById('banner-crop-canvas');if(!canvas)return;
+ canvas.onpointerdown=e=>{if(!bannerCropState?.img)return;canvas.setPointerCapture(e.pointerId);bannerCropState.drag={x:e.clientX,y:e.clientY,ox:bannerCropState.offsetX,oy:bannerCropState.offsetY};canvas.style.cursor='grabbing';};
+ canvas.onpointermove=e=>{const st=bannerCropState;if(!st?.drag)return;const rect=canvas.getBoundingClientRect(),sx=canvas.width/rect.width,sy=canvas.height/rect.height;st.offsetX=st.drag.ox+(e.clientX-st.drag.x)*sx;st.offsetY=st.drag.oy+(e.clientY-st.drag.y)*sy;bannerCropDraw();};
+ const stop=()=>{if(bannerCropState)bannerCropState.drag=null;canvas.style.cursor='grab'};
+ canvas.onpointerup=stop;canvas.onpointercancel=stop;canvas.onlostpointercapture=stop;
+}
+function bannerCropChooseFile(input){
+ const file=input?.files?.[0];if(!file)return;
+ if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024){input.value='';notify('รองรับ JPG, PNG และ WEBP ขนาดไม่เกิน 5 MB');return;}
+ bannerCropLoadImage(URL.createObjectURL(file));
+}
+function bannerCropUpdateZoom(value){
+ if(!bannerCropState)return;bannerCropState.zoom=Math.max(1,Math.min(3,Number(value)/100||1));bannerCropDraw();
+ const label=document.getElementById('banner-crop-zoom-value');if(label)label.textContent=Math.round(bannerCropState.zoom*100)+'%';
+}
+function bannerCropUpdateRatio(){
+ const form=document.getElementById('banner-form');if(!form)return;
+ const custom=form.elements.aspect_ratio.value==='custom',box=document.getElementById('banner-custom-dimensions');
+ if(box)box.style.display=custom?'grid':'none';
+ if(bannerCropState){bannerCropState.offsetX=0;bannerCropState.offsetY=0;bannerCropState.zoom=1;const zoom=document.getElementById('banner-crop-zoom');if(zoom)zoom.value='100';const label=document.getElementById('banner-crop-zoom-value');if(label)label.textContent='100%';bannerCropDraw();}
+ previewBannerSettings();
+}
+function bannerCropReset(){
+ if(!bannerCropState)return;bannerCropState.offsetX=0;bannerCropState.offsetY=0;bannerCropState.zoom=1;
+ const zoom=document.getElementById('banner-crop-zoom');if(zoom)zoom.value='100';
+ const label=document.getElementById('banner-crop-zoom-value');if(label)label.textContent='100%';bannerCropDraw();
+}
+async function bannerCropCreateUpload(){
+ const state=bannerCropState;if(!state?.img)return '';
+ const blob=await new Promise(resolve=>state.canvas.toBlob(resolve,'image/jpeg',.88));
+ if(!blob)throw new Error('สร้างภาพที่ครอปไม่สำเร็จ');
+ if(blob.size>5*1024*1024)throw new Error('ภาพหลังครอปมีขนาดเกิน 5 MB กรุณาเลือกรูปภาพอื่น');
+ const file=new File([blob],'creamyu-banner-'+Date.now()+'.jpg',{type:'image/jpeg',lastModified:Date.now()});
+ const result=await uploadImageFile(file);return result.url;
+}
 async function bannerEditor(id){
- let x={title:'',subtitle:'',image_url:'',link_url:'',active:1,sort_order:0,width_percent:100,height_px:240,overlay_opacity:1,text_size_px:22,text_color:'#ffffff',text_outline_color:'#000000',text_outline_width_px:0};
+ let x={title:'',subtitle:'',image_url:'',link_url:'',active:1,sort_order:0,width_percent:100,height_px:240,aspect_ratio:'16:9',overlay_opacity:1,text_size_px:22,text_color:'#ffffff',text_outline_color:'#000000',text_outline_width_px:0};
  if(id)x=(await api('/api/admin/banners')).banners.find(y=>y.id===id)||x;
- showModal('<h2>'+(id?'แก้ไขแบนเนอร์':'เพิ่มแบนเนอร์')+'</h2><form id="banner-form"><div class="field"><label>หัวข้อ</label><input name="title" required value="'+esc(x.title)+'" oninput="previewBannerSettings()"></div><div class="field"><label>ข้อความรอง</label><input name="subtitle" value="'+esc(x.subtitle)+'" oninput="previewBannerSettings()"></div><div class="field"><label>เลือกรูปภาพจากเครื่อง</label><input id="banner-image-file" name="image_file" type="file" accept="image/png,image/jpeg,image/webp"><div id="banner-image-preview">'+(x.image_url?'<img class="slip-preview" src="'+esc(x.image_url)+'" alt="ภาพแบนเนอร์">':'')+'</div><span class="help">รองรับ JPG, PNG และ WEBP ไม่เกิน 5 MB</span></div><div class="field"><label>ความกว้าง <strong id="banner-width-value">'+Number(x.width_percent||100)+'%</strong></label><input name="width_percent" type="range" min="25" max="100" value="'+Number(x.width_percent||100)+'" oninput="previewBannerSettings()"></div><div class="field"><label>ความสูง <strong id="banner-height-value">'+Number(x.height_px||240)+' px</strong></label><input name="height_px" type="range" min="100" max="700" step="10" value="'+Number(x.height_px||240)+'" oninput="previewBannerSettings()"></div><div class="field"><label>ความชัดของภาพ (100% = ภาพชัดเต็มที่) <strong id="banner-opacity-value">'+Math.round(Number(x.overlay_opacity??1)*100)+'%</strong></label><input name="overlay_opacity" type="range" min="0" max="100" value="'+Math.round(Number(x.overlay_opacity??1)*100)+'" oninput="previewBannerSettings()"></div><div class="field"><label>ขนาดข้อความ <strong id="banner-text-size-value">'+Number(x.text_size_px||22)+' px</strong></label><input name="text_size_px" type="range" min="12" max="48" step="1" value="'+Number(x.text_size_px||22)+'" oninput="previewBannerSettings()"></div><div class="field"><label>สีข้อความ</label><div style="display:flex;align-items:center;gap:12px"><input name="text_color" type="color" value="'+esc(x.text_color||'#ffffff')+'" oninput="previewBannerSettings()" style="width:64px;height:42px;padding:3px"><strong id="banner-text-color-value">'+esc(x.text_color||'#ffffff')+'</strong></div></div><div class="field"><label>สีขอบตัวอักษร</label><div style="display:flex;align-items:center;gap:12px"><input name="text_outline_color" type="color" value="'+esc(x.text_outline_color||'#000000')+'" oninput="previewBannerSettings()" style="width:64px;height:42px;padding:3px"><strong id="banner-text-outline-color-value">'+esc(x.text_outline_color||'#000000')+'</strong></div></div><div class="field"><label>ความหนาขอบตัวอักษร <strong id="banner-text-outline-width-value">'+Number(x.text_outline_width_px||0)+' px</strong></label><input name="text_outline_width_px" type="range" min="0" max="6" step="0.5" value="'+Number(x.text_outline_width_px||0)+'" oninput="previewBannerSettings()"><span class="help">0 px = ไม่แสดงขอบ · ปรับได้สูงสุด 6 px</span></div><div class="field"><label>พรีวิว</label><div id="banner-live-preview" style="position:relative;overflow:hidden;border:1px solid #eadfe8;border-radius:16px;min-height:100px;background:#f8edf5;display:flex;align-items:center;padding:16px"><img id="banner-live-image" src="'+esc(x.image_url||'')+'" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:'+Number(x.overlay_opacity??1)+';'+(x.image_url?'':'display:none;')+'"><div style="position:relative;z-index:1;color:'+(x.text_color||'#ffffff')+'"><strong id="banner-live-title" style="font-size:'+Number(x.text_size_px||22)+'px">'+esc(x.title||'ตัวอย่างแบนเนอร์')+'</strong><div id="banner-live-subtitle" style="font-size:'+Math.round(Number(x.text_size_px||22)*.68)+'px">'+esc(x.subtitle||'ข้อความรอง')+'</div></div></div></div><div class="field"><label>ลิงก์เมื่อคลิก</label><input name="link_url" value="'+esc(x.link_url)+'" placeholder="https://..."></div><div class="field"><label>ลำดับแสดง</label><input name="sort_order" type="number" value="'+x.sort_order+'"></div><label class="check-line"><input type="checkbox" name="active" '+(x.active?'checked':'')+'> เปิดแสดงบนเว็บไซต์</label><button class="btn btn-primary" style="width:100%">บันทึก</button></form>');
- document.getElementById('banner-image-file').onchange=()=>{previewImageUpload('banner-image-file','banner-image-preview');const f=document.getElementById('banner-image-file').files?.[0];if(f){const img=document.getElementById('banner-live-image');img.src=URL.createObjectURL(f);img.style.display='block';img.parentElement.querySelector('div').style.color='white'}};
- document.getElementById('banner-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);let imageUrl=x.image_url;if(f.get('image_file')?.size){try{imageUrl=(await uploadImageFile(f.get('image_file'))).url}catch(err){notify(err.message);return}}const body={title:f.get('title'),subtitle:f.get('subtitle'),image_url:imageUrl,link_url:f.get('link_url'),sort_order:Number(f.get('sort_order')),active:!!f.get('active'),width_percent:Number(f.get('width_percent')),height_px:Number(f.get('height_px')),overlay_opacity:Number(f.get('overlay_opacity'))/100,text_size_px:Number(f.get('text_size_px')),text_color:f.get('text_color'),text_outline_color:f.get('text_outline_color'),text_outline_width_px:Number(f.get('text_outline_width_px'))};try{await api('/api/admin/banners'+(id?'/'+id:''),{method:id?'PUT':'POST',body:JSON.stringify(body)});closeModal();loadAdminBanners();notify('บันทึกแบนเนอร์แล้ว')}catch(err){notify(err.message)}};
+ const savedRatio=String(x.aspect_ratio||'16:9'),selectedRatio=BANNER_RATIO_PRESETS.some(p=>p.id===savedRatio)?savedRatio:'custom';
+ const ratioOptions=['แนวนอน','สี่เหลี่ยม','แนวตั้ง','กำหนดเอง'].map(group=>'<optgroup label="'+group+'">'+BANNER_RATIO_PRESETS.filter(p=>p.group===group).map(p=>'<option value="'+p.id+'" '+(p.id===selectedRatio?'selected':'')+'>'+p.id+' · '+p.name+(p.id==='custom'?'':' ('+p.w+'×'+p.h+')')+'</option>').join('')+'</optgroup>').join('');
+ const html='<h2>'+(id?'แก้ไขแบนเนอร์':'เพิ่มแบนเนอร์')+'</h2><form id="banner-form">'+
+ '<div class="field"><label>หัวข้อ</label><input name="title" required maxlength="100" value="'+esc(x.title)+'" oninput="previewBannerSettings()"></div>'+
+ '<div class="field"><label>ข้อความรอง</label><input name="subtitle" maxlength="200" value="'+esc(x.subtitle)+'" oninput="previewBannerSettings()"></div>'+
+ '<div class="field"><label>1. เลือกเทมเพลตอัตราส่วนภาพ</label><select name="aspect_ratio" onchange="bannerCropUpdateRatio()">'+ratioOptions+'</select><span class="help">เลือกขนาดให้เหมาะกับตำแหน่งแบนเนอร์ ภาพจะถูกครอปให้ตรงอัตราส่วนโดยไม่บิดเบี้ยว</span></div>'+
+ '<div id="banner-custom-dimensions" style="display:'+(selectedRatio==='custom'?'grid':'none')+';grid-template-columns:1fr 1fr;gap:10px"><div class="field"><label>ความกว้าง (px)</label><input name="custom_width" type="number" min="200" max="4096" value="1600" oninput="bannerCropUpdateRatio()"></div><div class="field"><label>ความสูง (px)</label><input name="custom_height" type="number" min="200" max="4096" value="900" oninput="bannerCropUpdateRatio()"></div></div>'+
+ '<div class="field"><label>2. อัปโหลดภาพ</label><input id="banner-image-file" name="image_file" type="file" accept="image/jpeg,image/png,image/webp" onchange="bannerCropChooseFile(this)"><span class="help">รองรับ JPG, PNG และ WEBP ไม่เกิน 5 MB · ภาพจะถูกครอปและบันทึกตามขนาดที่เลือก</span></div>'+
+ '<div class="field"><label>3. จัดตำแหน่งและครอปภาพ</label><div id="banner-crop-status" class="help">เลือกรูปภาพเพื่อเริ่มครอป หรือปรับภาพเดิมได้ทันที</div><div class="banner-crop-stage"><canvas id="banner-crop-canvas" width="1920" height="1080" aria-label="พื้นที่ครอปภาพแบนเนอร์"></canvas></div><div class="banner-crop-tools"><label>ซูม <strong id="banner-crop-zoom-value">100%</strong></label><input id="banner-crop-zoom" type="range" min="100" max="300" step="1" value="100" oninput="bannerCropUpdateZoom(this.value)"><button type="button" class="btn btn-soft btn-small" onclick="bannerCropReset()">จัดตำแหน่งใหม่</button><span id="banner-crop-dimensions" class="help"></span></div></div>'+
+ '<div class="field"><label>ความกว้างแบนเนอร์ในหน้าเว็บ <strong id="banner-width-value">'+Number(x.width_percent||100)+'%</strong></label><input name="width_percent" type="range" min="25" max="100" value="'+Number(x.width_percent||100)+'" oninput="previewBannerSettings()"></div>'+
+ '<div class="field"><label>ความชัดของภาพ <strong id="banner-opacity-value">'+Math.round(Number(x.overlay_opacity??1)*100)+'%</strong></label><input name="overlay_opacity" type="range" min="0" max="100" value="'+Math.round(Number(x.overlay_opacity??1)*100)+'" oninput="previewBannerSettings()"></div>'+
+ '<div class="field"><label>ขนาดข้อความ <strong id="banner-text-size-value">'+Number(x.text_size_px||22)+' px</strong></label><input name="text_size_px" type="range" min="12" max="48" step="1" value="'+Number(x.text_size_px||22)+'" oninput="previewBannerSettings()"></div>'+
+ '<div class="field"><label>สีข้อความ</label><div style="display:flex;align-items:center;gap:12px"><input name="text_color" type="color" value="'+esc(x.text_color||'#ffffff')+'" oninput="previewBannerSettings()" style="width:64px;height:42px;padding:3px"><strong id="banner-text-color-value">'+esc(x.text_color||'#ffffff')+'</strong></div></div>'+
+ '<div class="field"><label>สีขอบตัวอักษร</label><div style="display:flex;align-items:center;gap:12px"><input name="text_outline_color" type="color" value="'+esc(x.text_outline_color||'#000000')+'" oninput="previewBannerSettings()" style="width:64px;height:42px;padding:3px"><strong id="banner-text-outline-color-value">'+esc(x.text_outline_color||'#000000')+'</strong></div></div>'+
+ '<div class="field"><label>ความหนาขอบตัวอักษร <strong id="banner-text-outline-width-value">'+Number(x.text_outline_width_px||0)+' px</strong></label><input name="text_outline_width_px" type="range" min="0" max="6" step="0.5" value="'+Number(x.text_outline_width_px||0)+'" oninput="previewBannerSettings()"></div>'+
+ '<div class="field"><label>ตัวอย่างแบนเนอร์ (ตามอัตราส่วนจริง)</label><div id="banner-live-preview" class="banner-live-preview" style="width:'+Number(x.width_percent||100)+'%;aspect-ratio:16 / 9"><img id="banner-live-image" src="" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none"><div class="banner-live-copy"><strong id="banner-live-title">'+esc(x.title||'ตัวอย่างแบนเนอร์')+'</strong><span id="banner-live-subtitle">'+esc(x.subtitle||'ข้อความรอง')+'</span></div></div></div>'+
+ '<div class="field"><label>ลิงก์เมื่อคลิก</label><input name="link_url" type="url" value="'+esc(x.link_url)+'" placeholder="https://..."></div>'+
+ '<div class="field"><label>ลำดับแสดง</label><input name="sort_order" type="number" value="'+Number(x.sort_order)||0+'"></div>'+
+ '<label class="check-line"><input type="checkbox" name="active" '+(x.active?'checked':'')+'> เปิดแสดงบนเว็บไซต์</label><button class="btn btn-primary" style="width:100%">บันทึกแบนเนอร์</button></form>';
+ showModal(html);
+ bannerCropState=null;bannerCropBindCanvas();
+ const form=document.getElementById('banner-form');form.elements.aspect_ratio.value=selectedRatio;
+ form.elements.custom_width.value=selectedRatio==='custom'?1600:bannerRatioPreset(selectedRatio).w;
+ form.elements.custom_height.value=selectedRatio==='custom'?900:bannerRatioPreset(selectedRatio).h;
+ if(x.image_url)bannerCropLoadImage(x.image_url);
+ form.onsubmit=async e=>{
+  e.preventDefault();const submit=form.querySelector('button[type="submit"],button:not([type])');if(submit)submit.disabled=true;
+  try{
+   const data=new FormData(form),ratioId=form.elements.aspect_ratio.value,dimensions=bannerCropDimensions();
+   if(ratioId==='custom'&&(!Number.isInteger(Number(form.elements.custom_width.value))||!Number.isInteger(Number(form.elements.custom_height.value))||Number(form.elements.custom_width.value)<200||Number(form.elements.custom_height.value)<200||Number(form.elements.custom_width.value)>4096||Number(form.elements.custom_height.value)>4096))throw new Error('กำหนดขนาดเองได้ตั้งแต่ 200 ถึง 4096 px');
+   const aspectRatio=ratioId==='custom'?String(Number(form.elements.custom_width.value))+':'+String(Number(form.elements.custom_height.value)):ratioId;
+   let imageUrl=x.image_url;if(bannerCropState?.img){notify('กำลังครอปและอัปโหลดภาพแบนเนอร์');imageUrl=await bannerCropCreateUpload();}
+   if(!imageUrl)throw new Error('กรุณาอัปโหลดรูปภาพแบนเนอร์');
+   const body={title:data.get('title'),subtitle:data.get('subtitle'),image_url:imageUrl,link_url:data.get('link_url'),sort_order:Number(data.get('sort_order')),active:!!data.get('active'),width_percent:Number(data.get('width_percent')),height_px:Math.round(1000*dimensions.h/dimensions.w),aspect_ratio:aspectRatio,overlay_opacity:Number(data.get('overlay_opacity'))/100,text_size_px:Number(data.get('text_size_px')),text_color:data.get('text_color'),text_outline_color:data.get('text_outline_color'),text_outline_width_px:Number(data.get('text_outline_width_px'))};
+   await api('/api/admin/banners'+(id?'/'+id:''),{method:id?'PUT':'POST',body:JSON.stringify(body)});
+   closeModal();await loadAdminBanners();notify('บันทึกแบนเนอร์และขนาดภาพแล้ว');
+  }catch(err){notify(err.message||'บันทึกแบนเนอร์ไม่สำเร็จ');if(submit)submit.disabled=false;}
+ };
  previewBannerSettings();
 }
 function previewBannerSettings(){
  const form=document.getElementById('banner-form');if(!form)return;
- const width=Number(form.elements.width_percent.value),height=Number(form.elements.height_px.value),opacity=Number(form.elements.overlay_opacity.value)/100,textSize=Number(form.elements.text_size_px.value),textColor=form.elements.text_color.value,outlineColor=form.elements.text_outline_color.value,outlineWidth=Number(form.elements.text_outline_width_px.value),outlineShadow=outlineWidth>0?Array.from({length:8},(_,n)=>{const a=n*Math.PI/4;return (Math.cos(a)*outlineWidth)+'px '+(Math.sin(a)*outlineWidth)+'px 0 '+outlineColor}).join(','):'none';
- const preview=document.getElementById('banner-live-preview'),image=document.getElementById('banner-live-image');
- preview.style.width=width+'%';preview.style.height=height+'px';preview.style.minHeight=height+'px';image.style.opacity=opacity;
- const title=document.getElementById('banner-live-title'),subtitle=document.getElementById('banner-live-subtitle');title.style.fontSize=textSize+'px';title.style.setProperty('color',textColor,'important');title.style.webkitTextFillColor=textColor;title.style.textShadow=outlineShadow;subtitle.style.fontSize=Math.round(textSize*.68)+'px';subtitle.style.setProperty('color',textColor,'important');subtitle.style.webkitTextFillColor=textColor;subtitle.style.textShadow=outlineShadow;
- document.getElementById('banner-width-value').textContent=width+'%';document.getElementById('banner-height-value').textContent=height+' px';document.getElementById('banner-opacity-value').textContent=Math.round(opacity*100)+'%';document.getElementById('banner-text-size-value').textContent=textSize+' px';document.getElementById('banner-text-color-value').textContent=textColor;document.getElementById('banner-text-outline-color-value').textContent=outlineColor;document.getElementById('banner-text-outline-width-value').textContent=outlineWidth+' px';
- document.getElementById('banner-live-title').textContent=form.elements.title.value||'ตัวอย่างแบนเนอร์';document.getElementById('banner-live-subtitle').textContent=form.elements.subtitle.value||'ข้อความรอง';
+ const width=Number(form.elements.width_percent.value),opacity=Number(form.elements.overlay_opacity.value)/100,textSize=Number(form.elements.text_size_px.value),textColor=form.elements.text_color.value,outlineColor=form.elements.text_outline_color.value,outlineWidth=Number(form.elements.text_outline_width_px.value);
+ const ratio=form.elements.aspect_ratio.value==='custom'?Number(form.elements.custom_width.value)/Math.max(1,Number(form.elements.custom_height.value)):(()=>{const p=bannerRatioPreset(form.elements.aspect_ratio.value);return p.w/p.h})();
+ const outlineShadow=outlineWidth>0?Array.from({length:8},(_,n)=>{const a=n*Math.PI/4;return (Math.cos(a)*outlineWidth)+'px '+(Math.sin(a)*outlineWidth)+'px 0 '+outlineColor}).join(','):'none';
+ const preview=document.getElementById('banner-live-preview'),image=document.getElementById('banner-live-image'),title=document.getElementById('banner-live-title'),subtitle=document.getElementById('banner-live-subtitle');
+ preview.style.width=width+'%';preview.style.aspectRatio=String(ratio);preview.style.height='auto';preview.style.minHeight='0';image.style.opacity=opacity;
+ title.style.fontSize=textSize+'px';title.style.color=textColor;title.style.webkitTextFillColor=textColor;title.style.textShadow=outlineShadow;
+ subtitle.style.fontSize=Math.round(textSize*.68)+'px';subtitle.style.color=textColor;subtitle.style.webkitTextFillColor=textColor;subtitle.style.textShadow=outlineShadow;
+ document.getElementById('banner-width-value').textContent=width+'%';document.getElementById('banner-opacity-value').textContent=Math.round(opacity*100)+'%';document.getElementById('banner-text-size-value').textContent=textSize+' px';document.getElementById('banner-text-color-value').textContent=textColor;document.getElementById('banner-text-outline-color-value').textContent=outlineColor;document.getElementById('banner-text-outline-width-value').textContent=outlineWidth+' px';
+ title.textContent=form.elements.title.value||'ตัวอย่างแบนเนอร์';subtitle.textContent=form.elements.subtitle.value||'ข้อความรอง';
 }
 function deleteBanner(id){showModal('<h2>ยืนยันการลบแบนเนอร์</h2><p class="modal-desc">เมื่อลบแล้ว แบนเนอร์นี้จะไม่แสดงบนเว็บไซต์</p><button class="btn btn-danger" style="width:100%" onclick="confirmDeleteBanner(&quot;'+esc(id)+'&quot;)">ยืนยันลบแบนเนอร์</button>')}
 async function confirmDeleteBanner(id){try{await api('/api/admin/banners/'+encodeURIComponent(id),{method:'DELETE'});closeModal();loadAdminBanners();notify('ลบแบนเนอร์แล้ว')}catch(e){notify(e.message)}}
