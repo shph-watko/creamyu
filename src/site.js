@@ -960,6 +960,21 @@ body[data-site-theme="newyear"]{--site-accent-color:#bd983f}
 .site-theme-live-preview{display:grid;gap:8px;border:1px solid var(--site-border-color);border-radius:16px;padding:16px;background:var(--site-bg-color);color:var(--site-ink-color);margin-top:14px}
 .site-theme-live-preview button{justify-self:start;border:0;border-radius:20px;padding:7px 14px;color:#fff;background:var(--site-accent-color)}
 @media(max-width:520px){.site-theme-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.site-color-presets>div{grid-template-columns:repeat(7,1fr);gap:6px}}
+
+body[data-site-theme] .site-header,
+body[data-site-theme] .footer,
+body[data-site-theme] .bottom-nav{background-color:var(--site-surface-color);border-color:var(--site-border-color)}
+body[data-site-theme] .auth-card,
+body[data-site-theme] .content-card,
+body[data-site-theme] .panel-card,
+body[data-site-theme] .stat,
+body[data-site-theme] .game-card,
+body[data-site-theme] .post-card,
+body[data-site-theme] .public-review-card,
+body[data-site-theme] .notice-box{color:var(--site-ink-color)}
+body[data-site-theme] .admin-side,
+body[data-site-theme] .admin-main,
+body[data-site-theme] .admin-section{background:transparent}
 </style>
 </head>
 <body>
@@ -4021,6 +4036,12 @@ function applyWebsiteTheme(website){
  document.documentElement.style.setProperty('--site-ink-color',theme.ink);
  document.documentElement.style.setProperty('--site-accent-color',theme.accent);
  document.documentElement.style.setProperty('--site-border-color',theme.border);
+ document.documentElement.style.setProperty('--ink',theme.ink);
+ document.documentElement.style.setProperty('--line',theme.border);
+ document.documentElement.style.setProperty('--white',theme.surface);
+ document.documentElement.style.setProperty('--soft',bg);
+ document.documentElement.style.setProperty('--pink',theme.accent);
+ document.documentElement.style.setProperty('--purple',theme.accent);
  document.body.style.backgroundColor=bg;
  document.body.style.backgroundImage=image?'url("'+image+'")':'none';
  document.body.style.backgroundSize='cover';document.body.style.backgroundPosition='center top';document.body.style.backgroundAttachment='fixed';document.body.style.backgroundRepeat='no-repeat';
