@@ -525,9 +525,8 @@ html.has-custom-brand-icon i.fa-gamepad::before{content:""!important;display:blo
 .package-option-copy small{display:block;margin-top:3px;color:#8b8290;font-size:12px;font-weight:400;white-space:normal}
 .package-option-price{flex:0 0 auto;text-align:right;white-space:nowrap}
 .package-option-price del{display:block;color:#a99;font-size:11px}
-.package-option-image-wrap{display:block;width:100%;overflow:hidden;border:1px solid #f0e7f1;border-radius:13px;background:#fff8fc}
-.package-option-image{display:block;width:100%;height:190px;object-fit:contain;object-position:center;background:#fff8fc}
-@media(max-width:600px){.package-option-card{padding:11px!important;gap:10px!important}.package-option-image{height:180px}.package-option-icon{flex-basis:46px;width:46px;height:46px}.package-option-copy{font-size:13px}.package-option-copy small{font-size:11px}.package-option-price{font-size:13px}}
+.package-option-icon img{display:block;object-fit:contain;max-width:100%;max-height:100%;border-radius:9px}.package-option-icon i{line-height:1}
+@media(max-width:600px){.package-option-card{padding:11px!important;gap:10px!important}.package-option-copy{font-size:13px}.package-option-copy small{font-size:11px}.package-option-price{font-size:13px}}
 
 /* CREAMYU New Year Lucky Wheel */
 .wheel-promo-section{padding:0 0 24px;background:transparent}
@@ -1627,9 +1626,9 @@ function renderGamePackageCountries(isAgent){
  tabs.innerHTML=gamePackageCountries.map(c=>'<button type="button" role="tab" aria-selected="'+(c.id===selectedGameCountryId?'true':'false')+'" class="country-tab '+(c.id===selectedGameCountryId?'active':'')+'" onclick="selectGameCountry(&quot;'+esc(c.id)+'&quot;)">'+esc(c.name)+'</button>').join('');
  const packages=gamePackageRows.filter(p=>p.country_id===selectedGameCountryId);
  list.innerHTML=packages.length?packages.map(p=>{
-  const packageImage=p.image_url&&!p.image_url.startsWith('icon:')?'<span class="package-option-image-wrap"><img class="package-option-image" src="'+esc(p.image_url)+'" alt="'+esc(p.name)+'" loading="lazy" onerror="this.closest(\'.package-option-image-wrap\').remove()"></span>':'';
-  const packageIcon=p.image_url?.startsWith('icon:')?'<i class="'+esc(p.image_url.slice(5))+'"></i>':'<i class="fa-solid fa-box"></i>';
-  return '<button class="btn btn-outline package-option-card" onclick="choosePackage(&quot;'+esc(p.id)+'&quot;)"><span class="package-option-main"><span class="package-option-identity"><span class="package-option-icon">'+packageIcon+'</span><span class="package-option-copy">'+esc(p.name)+(p.detail?'<small>'+esc(p.detail)+'</small>':'')+'</span></span><strong class="package-option-price">'+(p.is_promo&&!isAgent?'<del>'+money(p.retail_price_satang)+'</del> ':'')+money(p.price_satang||p.retail_price_satang)+'</strong></span>'+packageImage+'</button>';
+  const iconSize=Math.max(28,Math.min(100,Number(p.icon_size_px)||46));
+  const packageIcon=p.image_url&&!p.image_url.startsWith('icon:')?'<img src="'+esc(p.image_url)+'" alt="'+esc(p.name)+'" loading="lazy" style="width:'+iconSize+'px;height:'+iconSize+'px;max-width:100%;max-height:100%;object-fit:contain;border-radius:9px">':p.image_url?.startsWith('icon:')?'<i class="'+esc(p.image_url.slice(5))+'"></i>':'<i class="fa-solid fa-box"></i>';
+  return '<button class="btn btn-outline package-option-card" onclick="choosePackage(&quot;'+esc(p.id)+'&quot;)"><span class="package-option-main"><span class="package-option-identity"><span class="package-option-icon" style="width:'+iconSize+'px;height:'+iconSize+'px;flex-basis:'+iconSize+'px;font-size:'+Math.round(iconSize*.48)+'px">'+packageIcon+'</span><span class="package-option-copy">'+esc(p.name)+(p.detail?'<small>'+esc(p.detail)+'</small>':'')+'</span></span><strong class="package-option-price">'+(p.is_promo&&!isAgent?'<del>'+money(p.retail_price_satang)+'</del> ':'')+money(p.price_satang||p.retail_price_satang)+'</strong></span></button>';
  }).join(''):'<div class="empty"><i class="fa-solid fa-box-open"></i><div>ตัวเลือกนี้ยังไม่มีแพ็กเกจจำหน่าย</div></div>';
 }
 function selectGameCountry(countryId){
