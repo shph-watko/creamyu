@@ -943,7 +943,7 @@ body[data-site-theme="galaxy"] .auth-card,body[data-site-theme="galaxy"] .conten
 .site-theme-effects{position:fixed;inset:0;z-index:40;overflow:hidden;pointer-events:none}
 .site-theme-particle{position:absolute;top:-12vh;color:var(--site-accent-color);opacity:.72;animation:site-theme-fall linear infinite;filter:drop-shadow(0 2px 3px rgba(0,0,0,.08));user-select:none}
 @keyframes site-theme-fall{0%{transform:translate3d(0,-12vh,0) rotate(0deg);opacity:0}10%{opacity:.72}90%{opacity:.72}100%{transform:translate3d(35px,115vh,0) rotate(360deg);opacity:0}}
-body[data-site-theme="christmas"]{--site-accent-color:#b82e45}
+body[data-site-theme="christmas"]{--site-accent-color:#b82e45}body[data-site-theme="christmas"] .site-theme-particle{color:#ffffff;text-shadow:0 0 7px rgba(125,170,140,.85)}
 body[data-site-theme="halloween"]{--site-accent-color:#f18b36}
 body[data-site-theme="newyear"]{--site-accent-color:#bd983f}
 .site-theme-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0}
