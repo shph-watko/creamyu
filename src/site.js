@@ -2551,9 +2551,9 @@ function bannerCropDraw(){
 }
 function bannerCropLoadImage(source){
  const canvas=document.getElementById('banner-crop-canvas');if(!canvas)return;
- const img=new Image();img.crossOrigin='anonymous';
- img.onload=()=>{bannerCropState={img,canvas,zoom:1,offsetX:0,offsetY:0,drag:null};bannerCropDraw();const status=document.getElementById('banner-crop-status');if(status)status.textContent='ลากภาพเพื่อจัดตำแหน่ง · ใช้แถบซูมเพื่อขยาย/ย่อ';};
- img.onerror=()=>{const status=document.getElementById('banner-crop-status');if(status)status.textContent='เปิดภาพไม่ได้ กรุณาเลือกรูปภาพใหม่';notify('ไม่สามารถเปิดภาพเพื่อครอปได้ กรุณาเลือกรูปภาพใหม่')};
+ const img=new Image();img.crossOrigin='anonymous';bannerCropState={loading:true,canvas};
+ img.onload=()=>{bannerCropState={img,canvas,zoom:1,offsetX:0,offsetY:0,drag:null};if(source.startsWith('blob:'))URL.revokeObjectURL(source);bannerCropDraw();const status=document.getElementById('banner-crop-status');if(status)status.textContent='ลากภาพเพื่อจัดตำแหน่ง · ใช้แถบซูมเพื่อขยาย/ย่อ';};
+ img.onerror=()=>{bannerCropState=null;const status=document.getElementById('banner-crop-status');if(status)status.textContent='เปิดภาพไม่ได้ กรุณาเลือกรูปภาพใหม่';notify('ไม่สามารถเปิดภาพเพื่อครอปได้ กรุณาเลือกรูปภาพใหม่')};
  img.src=source;
 }
 function bannerCropBindCanvas(){
@@ -2626,7 +2626,10 @@ async function bannerEditor(id){
    const data=new FormData(form),ratioId=form.elements.aspect_ratio.value,dimensions=bannerCropDimensions();
    if(ratioId==='custom'&&(!Number.isInteger(Number(form.elements.custom_width.value))||!Number.isInteger(Number(form.elements.custom_height.value))||Number(form.elements.custom_width.value)<200||Number(form.elements.custom_height.value)<200||Number(form.elements.custom_width.value)>4096||Number(form.elements.custom_height.value)>4096))throw new Error('กำหนดขนาดเองได้ตั้งแต่ 200 ถึง 4096 px');
    const aspectRatio=ratioId==='custom'?String(Number(form.elements.custom_width.value))+':'+String(Number(form.elements.custom_height.value)):ratioId;
-   let imageUrl=x.image_url;if(bannerCropState?.img){notify('กำลังครอปและอัปโหลดภาพแบนเนอร์');imageUrl=await bannerCropCreateUpload();}
+   let imageUrl=x.image_url;
+   if(bannerCropState?.loading)throw new Error('กรุณารอให้ภาพโหลดเสร็จก่อนบันทึก');
+   if(bannerCropState?.img){notify('กำลังครอปและอัปโหลดภาพแบนเนอร์');imageUrl=await bannerCropCreateUpload();}
+   else if(imageUrl)throw new Error('ไม่สามารถเตรียมภาพเดิมสำหรับครอปได้ กรุณาอัปโหลดภาพอีกครั้ง');
    if(!imageUrl)throw new Error('กรุณาอัปโหลดรูปภาพแบนเนอร์');
    const body={title:data.get('title'),subtitle:data.get('subtitle'),image_url:imageUrl,link_url:data.get('link_url'),sort_order:Number(data.get('sort_order')),active:!!data.get('active'),width_percent:Number(data.get('width_percent')),height_px:Math.round(1000*dimensions.h/dimensions.w),aspect_ratio:aspectRatio,overlay_opacity:Number(data.get('overlay_opacity'))/100,text_size_px:Number(data.get('text_size_px')),text_color:data.get('text_color'),text_outline_color:data.get('text_outline_color'),text_outline_width_px:Number(data.get('text_outline_width_px'))};
    await api('/api/admin/banners'+(id?'/'+id:''),{method:id?'PUT':'POST',body:JSON.stringify(body)});
