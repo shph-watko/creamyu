@@ -2612,7 +2612,7 @@ async function bannerEditor(id){
  '<div class="field"><label>ความหนาขอบตัวอักษร <strong id="banner-text-outline-width-value">'+Number(x.text_outline_width_px||0)+' px</strong></label><input name="text_outline_width_px" type="range" min="0" max="6" step="0.5" value="'+Number(x.text_outline_width_px||0)+'" oninput="previewBannerSettings()"></div>'+
  '<div class="field"><label>ตัวอย่างแบนเนอร์ (ตามอัตราส่วนจริง)</label><div id="banner-live-preview" class="banner-live-preview" style="width:'+Number(x.width_percent||100)+'%;aspect-ratio:16 / 9"><img id="banner-live-image" src="" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none"><div class="banner-live-copy"><strong id="banner-live-title">'+esc(x.title||'ตัวอย่างแบนเนอร์')+'</strong><span id="banner-live-subtitle">'+esc(x.subtitle||'ข้อความรอง')+'</span></div></div></div>'+
  '<div class="field"><label>ลิงก์เมื่อคลิก</label><input name="link_url" type="url" value="'+esc(x.link_url)+'" placeholder="https://..."></div>'+
- '<div class="field"><label>ลำดับแสดง</label><input name="sort_order" type="number" value="'+Number(x.sort_order)||0+'"></div>'+
+ '<div class="field"><label>ลำดับแสดง</label><input name="sort_order" type="number" value="'+(Number(x.sort_order)||0)+'"></div>'+
  '<label class="check-line"><input type="checkbox" name="active" '+(x.active?'checked':'')+'> เปิดแสดงบนเว็บไซต์</label><button class="btn btn-primary" style="width:100%">บันทึกแบนเนอร์</button></form>';
  showModal(html);
  bannerCropState=null;bannerCropBindCanvas();
