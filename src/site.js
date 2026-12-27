@@ -3918,6 +3918,74 @@ function websiteHeroWeightControl(key,title,value,editable){
  const choices=[300,400,500,600,700,800,900],labels={300:'บางมาก',400:'บาง',500:'ปกติ',600:'กึ่งหนา',700:'หนา',800:'หนามาก',900:'หนาพิเศษ'};
  return '<div class="field"><label for="website-'+key+'">'+title+'</label><select id="website-'+key+'" onchange="updateWebsiteHeroPreview()" '+(editable?'':'disabled')+'>'+choices.map(weight=>'<option value="'+weight+'" '+(Number(value)===weight?'selected':'')+'>'+labels[weight]+' ('+weight+')</option>').join('')+'</select></div>';
 }
+
+const WEBSITE_THEME_PRESETS=[
+{id:'default',name:'มินิมอล',desc:'ขาวสะอาด เรียบหรู',bg:'#ffffff',surface:'#ffffff',ink:'#30283a',accent:'#b97794',border:'#f0e7f1',effect:'none'},
+{id:'cream',name:'ครีมละมุน',desc:'ครีม เบจ อบอุ่น',bg:'#f7f2e9',surface:'#fffdf8',ink:'#514638',accent:'#b28b64',border:'#e9dece',effect:'none'},
+{id:'sakura',name:'ซากุระ',desc:'ชมพูพาสเทล',bg:'#fff1f6',surface:'#fffafd',ink:'#573d4c',accent:'#d982aa',border:'#f4d7e4',effect:'petals'},
+{id:'lavender',name:'ลาเวนเดอร์',desc:'ม่วงอ่อนนุ่ม',bg:'#f3efff',surface:'#fcfaff',ink:'#443b5e',accent:'#9275d5',border:'#e2d8fa',effect:'sparkles'},
+{id:'ocean',name:'มหาสมุทร',desc:'ฟ้าใสสะอาด',bg:'#edf7ff',surface:'#fbfdff',ink:'#24455c',accent:'#388db8',border:'#cfe8f6',effect:'bubbles'},
+{id:'mint',name:'มิ้นต์',desc:'เขียวอ่อนสบายตา',bg:'#eef8f1',surface:'#fbfffc',ink:'#315344',accent:'#4d9b77',border:'#d5eadc',effect:'none'},
+{id:'peach',name:'พีช',desc:'ส้มพีชอบอุ่น',bg:'#fff2eb',surface:'#fffaf7',ink:'#624337',accent:'#dc936f',border:'#f2ddcf',effect:'none'},
+{id:'sunset',name:'ซันเซ็ต',desc:'ชมพูส้มไล่เฉด',bg:'#fff0ed',surface:'#fffaf9',ink:'#633d4b',accent:'#d87583',border:'#f4d8d7',effect:'sparkles'},
+{id:'midnight',name:'มิดไนท์',desc:'กลางคืนหรูหรา',bg:'#171522',surface:'#242234',ink:'#f5f0ff',accent:'#b39be8',border:'#3b3651',effect:'stars'},
+{id:'christmas',name:'คริสต์มาส',desc:'แดง เขียว หิมะตก',bg:'#eef6ef',surface:'#fbfffb',ink:'#234634',accent:'#b82e45',border:'#d5e8d9',effect:'snow'},
+{id:'halloween',name:'ฮาโลวีน',desc:'ส้ม ม่วง ค้างคาว',bg:'#211a2b',surface:'#30243a',ink:'#fff1df',accent:'#f18b36',border:'#4b3456',effect:'bats'},
+{id:'newyear',name:'ปีใหม่',desc:'ทอง แชมเปญ ประกายดาว',bg:'#f8f3e7',surface:'#fffdf7',ink:'#4b3e27',accent:'#b68a35',border:'#eadfbe',effect:'confetti'},
+{id:'valentine',name:'วาเลนไทน์',desc:'ชมพูแดง หัวใจ',bg:'#fff0f4',surface:'#fffafd',ink:'#5b3042',accent:'#db648c',border:'#f3d4e0',effect:'hearts'},
+{id:'summer',name:'ซัมเมอร์',desc:'เหลืองสดใส',bg:'#fff9e8',surface:'#fffef8',ink:'#584b28',accent:'#d2a52b',border:'#f0e5bd',effect:'sunshine'},
+{id:'autumn',name:'ฤดูใบไม้ร่วง',desc:'น้ำตาล ส้ม เอิร์ธโทน',bg:'#f5eee6',surface:'#fffbf6',ink:'#554033',accent:'#b87943',border:'#e8d8c8',effect:'leaves'},
+{id:'galaxy',name:'กาแล็กซี',desc:'ม่วง น้ำเงิน อวกาศ',bg:'#17182e',surface:'#252744',ink:'#f1efff',accent:'#9a8cf0',border:'#41436a',effect:'stars'}
+];
+function siteThemeEditor(v,editable){
+ const selected=String(v.site_theme||'default'),theme=WEBSITE_THEME_PRESETS.find(x=>x.id===selected)||WEBSITE_THEME_PRESETS[0],bg=v.theme_bg_color||theme.bg;
+ const options=WEBSITE_THEME_PRESETS.map(t=>'<option value="'+t.id+'" '+(t.id===selected?'selected':'')+'>'+t.name+' — '+t.desc+'</option>').join('');
+ const cards=WEBSITE_THEME_PRESETS.map(t=>'<button type="button" class="site-theme-choice '+(t.id===selected?'active':'')+'" onclick="selectWebsiteTheme(\''+t.id+'\')" '+(editable?'':'disabled')+'><span style="background:'+t.bg+';border-color:'+t.border+'"><i style="background:'+t.accent+'"></i></span><strong>'+t.name+'</strong><small>'+t.desc+'</small></button>').join('');
+ const colors=['#ffffff','#faf9f6','#f5f1eb','#eee9e2','#e8e2da','#ded8d0','#d2d0cc','#c5c3bf','#fdf2f4','#f8e6ed','#f2d7e3','#ead0e8','#f2edff','#e8e1fa','#d9d0f2','#c5b9e8','#eff8f4','#dcefe6','#c7e4d6','#b4d8c8','#eff7ff','#dceefa','#c8e3f4','#afd3e8','#fff8e9','#f5e8c8','#ecd9a7','#dfc78e'];
+ return '<div class="panel-card site-theme-editor" style="padding:15px;margin:14px 0"><h3 style="margin:0 0 5px">ธีมและพื้นหลังทั้งเว็บไซต์</h3><p class="help">เลือกธีมสำเร็จรูป หรือกำหนดสีพื้นหลังเองได้ทุกเฉด ใช้ได้กับหน้าหลัก หน้าร้าน หน้าเกม หน้าสมาชิก และหน้าระบบต่าง ๆ</p><div class="field"><label for="website-site_theme">เลือกธีมเว็บไซต์</label><select id="website-site_theme" '+(editable?'':'disabled')+' onchange="selectWebsiteTheme(this.value)">'+options+'</select></div><div class="site-theme-grid">'+cards+'</div><div class="field"><label>สีพื้นหลังเว็บไซต์</label><div class="website-color-row"><input type="color" id="website-picker-theme_bg_color" value="'+bg+'" '+(editable?'':'disabled')+' oninput="setWebsiteColor(\'theme_bg_color\',this.value)"><input class="field" id="website-text-theme_bg_color" value="'+bg+'" maxlength="7" '+(editable?'':'disabled')+' oninput="setWebsiteColor(\'theme_bg_color\',this.value)" style="margin:0"></div><input type="hidden" id="website-theme_bg_color" value="'+bg+'"></div><div class="site-color-presets"><strong>ชุดสีมินิมอล · พาสเทล · เอิร์ธโทน</strong><div>'+colors.map(c=>'<button type="button" title="'+c+'" style="background:'+c+'" onclick="setWebsiteColor(\'theme_bg_color\',\''+c+'\')" '+(editable?'':'disabled')+'></button>').join('')+'</div><small>ใช้ตัวเลือกสีเพื่อเลือกได้ทุกสีและทุกเฉด หรือเลือกจากชุดสีด้านบน</small></div><div class="field"><label>ภาพพื้นหลังเว็บไซต์ (ไม่บังคับ)</label><div id="website-theme_bg_image_url-preview" class="website-image-preview"><span class="help">ยังไม่ได้เลือกรูปภาพ</span></div><input type="file" accept="image/jpeg,image/png,image/webp" '+(editable?'':'disabled')+' onchange="uploadWebsiteImage(this,\'theme_bg_image_url\')"><input type="hidden" id="website-theme_bg_image_url" value="'+esc(v.theme_bg_image_url||'')+'"><div class="help">อัปโหลดภาพ JPG, PNG หรือ WEBP ไม่เกิน 5 MB</div><button type="button" class="btn btn-outline btn-small" style="margin-top:8px" onclick="clearWebsiteImage(\'theme_bg_image_url\')" '+(editable?'':'disabled')+'>นำรูปภาพออก</button></div><div class="field"><label>ดูดสีจากภาพที่อัปโหลด</label><p class="help">แตะตำแหน่งบนภาพเพื่อเลือกสีนั้นเป็นสีพื้นหลังเว็บไซต์</p><div id="website-theme-image-sampler" class="theme-image-sampler"><span class="help">อัปโหลดภาพก่อน แล้วแตะบนภาพเพื่อดูดสี</span></div><div id="website-theme-sample-result" class="help">ยังไม่ได้เลือกสีจากภาพ</div></div><div id="website-theme-live-preview" class="site-theme-live-preview"><strong>ตัวอย่างธีมเว็บไซต์</strong><span>CREAMYU SHOP · เลือกเกมที่ชอบได้เลย</span><button type="button">ตัวอย่างปุ่ม</button></div></div>';
+}
+function selectWebsiteTheme(id){
+ const theme=WEBSITE_THEME_PRESETS.find(x=>x.id===id)||WEBSITE_THEME_PRESETS[0],select=document.getElementById('website-site_theme');
+ if(select)select.value=theme.id;
+ setWebsiteColor('theme_bg_color',theme.bg);
+ document.querySelectorAll('.site-theme-choice').forEach(button=>button.classList.toggle('active',button.getAttribute('onclick')?.includes("'"+theme.id+"'")));
+ updateWebsiteThemePreview();
+}
+function updateWebsiteThemePreview(){
+ const id=document.getElementById('website-site_theme')?.value||'default',theme=WEBSITE_THEME_PRESETS.find(x=>x.id===id)||WEBSITE_THEME_PRESETS[0],color=document.getElementById('website-theme_bg_color')?.value||theme.bg,card=document.getElementById('website-theme-live-preview');
+ if(card){card.style.background=color;card.style.color=theme.ink;card.style.borderColor=theme.border;const button=card.querySelector('button');if(button)button.style.background=theme.accent;}
+}
+function initWebsiteThemeImageSampler(url){
+ const root=document.getElementById('website-theme-image-sampler');if(!root)return;
+ if(!url){root.innerHTML='<span class="help">อัปโหลดภาพก่อน แล้วแตะบนภาพเพื่อดูดสี</span>';return;}
+ root.innerHTML='<canvas id="website-theme-sampler-canvas" width="360" height="180" aria-label="แตะภาพเพื่อดูดสี"></canvas>';
+ const canvas=document.getElementById('website-theme-sampler-canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true}),img=new Image();
+ img.onload=()=>{const scale=Math.min(canvas.width/img.naturalWidth,canvas.height/img.naturalHeight);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,(canvas.width-img.naturalWidth*scale)/2,(canvas.height-img.naturalHeight*scale)/2,img.naturalWidth*scale,img.naturalHeight*scale);canvas.dataset.ready='1';};
+ img.onerror=()=>{root.innerHTML='<span class="help">ไม่สามารถเปิดภาพเพื่อดูดสีได้ กรุณาอัปโหลดภาพใหม่</span>';};
+ img.src=url;
+ canvas.onclick=event=>{if(canvas.dataset.ready!=='1')return;const rect=canvas.getBoundingClientRect(),x=Math.max(0,Math.min(canvas.width-1,Math.floor((event.clientX-rect.left)/rect.width*canvas.width))),y=Math.max(0,Math.min(canvas.height-1,Math.floor((event.clientY-rect.top)/rect.height*canvas.height))),pixel=ctx.getImageData(x,y,1,1).data,hex='#'+[pixel[0],pixel[1],pixel[2]].map(n=>n.toString(16).padStart(2,'0')).join('');setWebsiteColor('theme_bg_color',hex);const out=document.getElementById('website-theme-sample-result');if(out)out.innerHTML='สีที่เลือก <strong>'+hex+'</strong> <span style="display:inline-block;width:20px;height:20px;vertical-align:middle;border-radius:5px;background:'+hex+'"></span>';};
+}
+function applyWebsiteTheme(website){
+ const theme=WEBSITE_THEME_PRESETS.find(x=>x.id===website.site_theme)||WEBSITE_THEME_PRESETS[0],bg=/^#[0-9a-f]{6}$/i.test(website.theme_bg_color||'')?website.theme_bg_color:theme.bg,image=String(website.theme_bg_image_url||'').startsWith('/media/')?website.theme_bg_image_url:'';
+ document.body.dataset.siteTheme=theme.id;
+ document.documentElement.style.setProperty('--site-bg-color',bg);
+ document.documentElement.style.setProperty('--site-surface-color',theme.surface);
+ document.documentElement.style.setProperty('--site-ink-color',theme.ink);
+ document.documentElement.style.setProperty('--site-accent-color',theme.accent);
+ document.documentElement.style.setProperty('--site-border-color',theme.border);
+ document.body.style.backgroundColor=bg;
+ document.body.style.backgroundImage=image?'url("'+image+'")':'none';
+ document.body.style.backgroundSize='cover';document.body.style.backgroundPosition='center top';document.body.style.backgroundAttachment='fixed';document.body.style.backgroundRepeat='no-repeat';
+ mountWebsiteThemeEffect(theme.effect);
+}
+function mountWebsiteThemeEffect(effect){
+ let root=document.getElementById('site-theme-effects');if(!root){root=document.createElement('div');root.id='site-theme-effects';root.className='site-theme-effects';document.body.appendChild(root);}
+ if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)effect='none';
+ if(effect==='none'){root.innerHTML='';root.style.display='none';return;}
+ root.style.display='block';
+ const chars={snow:['❄','❅','❆'],petals:['✿','❀','❁'],sparkles:['✦','✧','⋆'],stars:['✦','✧','★'],hearts:['♥','♡'],confetti:['✦','●','◆'],bats:['🦇'],bubbles:['○','◌'],leaves:['🍂','🍁'],sunshine:['✦','☀']},items=chars[effect]||[];
+ root.innerHTML=Array.from({length:effect==='snow'?36:20},(_,n)=>{const left=(n*37+13)%100,duration=(effect==='snow'?7:9)+(n%9),delay=-(n%13),size=(effect==='snow'?10:10)+(n%14);return '<span class="site-theme-particle" style="left:'+left+'%;animation-duration:'+duration+'s;animation-delay:'+delay+'s;font-size:'+size+'px">'+items[n%items.length]+'</span>';}).join('');
+}
 async function loadAdminWebsiteSettings(){
  const box=document.getElementById('admin-website-settings-form');if(!box)return;
  try{
